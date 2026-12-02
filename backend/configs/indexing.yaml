@@ -26,6 +26,7 @@ index:
   output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/V3C_vllm
   index_name: keyframe.faiss
   metadata_name: metadata.csv
+  expected_dimension: 1024  # Qwen application output; native model output is 2048.
   type: hnsw
   metric: cosine
   hnsw_m: 32

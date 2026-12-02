@@ -219,7 +219,8 @@ class PortableIndexTests(unittest.TestCase):
         cells = [''.join(c['source']) for c in notebook['cells'] if c['cell_type'] == 'code']
         validation = next(c for c in cells if 'def embedding_members(' in c)
         check = next(c for c in cells if '# Clear previous readiness' in c)
-        build = next(c for c in cells if 'matrix, metadata = build_matrix_and_metadata(' in c)
+        conversion = next(c for c in cells if '# Convert/recover local data' in c)
+        build = next(c for c in cells if 'built = build_faiss_artifacts(' in c)
         query = next(c for c in cells if 'chosen = np.random.default_rng(42)' in c)
         package = next(c for c in cells if "archive = REPO.parent / 'event-retrieval-system.zip'" in c)
         with tempfile.TemporaryDirectory() as directory:
@@ -256,7 +257,7 @@ class PortableIndexTests(unittest.TestCase):
             exec(validation, ns)
             with patch('src.utils.config.BACKEND_ROOT', backend), \
                  patch('src.retrieval.indexer.faiss.index_builder.BACKEND_ROOT', backend):
-                for cell in (check, build, query, package):
+                for cell in (check, conversion, build, query, package):
                     exec(cell, ns)
             self.assertTrue(ns['QUERY_OK'])
             result = pd.read_csv(reports/'queries.csv')

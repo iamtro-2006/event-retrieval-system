@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import re
+import shutil
+import tempfile
 
 import faiss
 import numpy as np
@@ -187,6 +189,8 @@ def build_matrix_and_metadata(
 	collection: str | None = None,
 	source_groups: list[str] | None = None,
 	video_ids: list[str] | None = None,
+	_paths: list[Path] | None = None,
+	_show_progress: bool = True,
 ):
 	embeddings_root = Path(embeddings_root)
 	keyframes_root = Path(keyframes_root)
@@ -195,7 +199,7 @@ def build_matrix_and_metadata(
 	keyframes_root = keyframes_root if keyframes_root.is_absolute() else BACKEND_ROOT / keyframes_root
 	map_root = map_root if map_root.is_absolute() else BACKEND_ROOT / map_root
 
-	embedding_paths = collect_embedding_files(embeddings_root)
+	embedding_paths = _paths if _paths is not None else collect_embedding_files(embeddings_root)
 	if source_groups:
 		allowed = {group.casefold() for group in source_groups}
 		embedding_paths = [path for path in embedding_paths
@@ -214,7 +218,7 @@ def build_matrix_and_metadata(
 	current_video = None
 	image_names = set()
 
-	for embedding_path in tqdm(embedding_paths, desc="Load embeddings", unit="file"):
+	for embedding_path in tqdm(embedding_paths, desc="Load embeddings", unit="file", disable=not _show_progress):
 		dataset, video_id, parsed = parse_embedding_path(
 			embedding_path=embedding_path,
 			embeddings_root=embeddings_root,
@@ -338,4 +342,140 @@ def save_faiss_index(
 	persisted.to_csv(metadata_path, index=False, encoding="utf-8-sig")
 
 	return index_path, metadata_path
+
+
+def available_memory_bytes() -> int | None:
+	"""Best-effort Linux/Colab available RAM, including container limits."""
+	limits = []
+	try:
+		for line in Path('/proc/meminfo').read_text().splitlines():
+			if line.startswith('MemAvailable:'):
+				limits.append(int(line.split()[1]) * 1024)
+	except (OSError, ValueError):
+		pass
+	for limit_name, used_name in (
+		('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory.current'),
+		('/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/memory/memory.usage_in_bytes'),
+	):
+		try:
+			limit = int(Path(limit_name).read_text().strip())
+			used = int(Path(used_name).read_text().strip())
+			limits.append(max(0, limit - used))
+		except (OSError, ValueError):
+			pass
+	return min(limits) if limits else None
+
+
+def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
+		output_dir, index_cfg, collection=None, source_groups=None, video_ids=None,
+		batch_size=1024, backend_root=None, memory_budget_bytes=None):
+	"""Build FAISS + CSV + normalized FP32 cache without a full source matrix.
+
+	Only one bounded batch and one video's file inventory are materialized.
+	The FAISS index itself still needs RAM; reject clearly oversized builds.
+	"""
+	root = Path(backend_root or BACKEND_ROOT)
+	def absolute(value):
+		path = Path(value)
+		return path if path.is_absolute() else root / path
+	embeddings_root = absolute(embeddings_root)
+	output = absolute(output_dir)
+	if batch_size < 1:
+		raise ValueError('batch_size must be positive')
+	if not embeddings_root.is_dir():
+		raise FileNotFoundError(embeddings_root)
+	allowed = {v.casefold() for v in source_groups} if source_groups else None
+	selected = set(video_ids) if video_ids is not None else None
+	folders = []
+	for group in sorted(embeddings_root.iterdir()):
+		if not group.is_dir() or group.name.casefold() in {'asr', 'caption'}:
+			continue
+		if allowed is not None and group.name.casefold() not in allowed:
+			continue
+		for video in sorted(group.iterdir()):
+			if video.is_dir() and (selected is None or video.name in selected):
+				folders.append(video)
+	counts = [(folder, sum(1 for _ in folder.glob('*.npy')))
+		for folder in tqdm(folders, desc='Count embedding files', unit='video')]
+	counts = [(folder, count) for folder, count in counts if count]
+	total = sum(count for _, count in counts)
+	if not total:
+		raise RuntimeError('No embedding files for the selected scope')
+	first = next(counts[0][0].glob('*.npy'))
+	dimension = int(np.load(first, allow_pickle=False).size)
+	if dimension < 1:
+		raise ValueError(f'Empty embedding: {first}')
+	expected_dimension = index_cfg.get('expected_dimension')
+	if expected_dimension is not None and dimension != int(expected_dimension):
+		raise ValueError(f'Expected {expected_dimension}-dimensional source files, got {dimension}. Convert old vectors before building.')
+	kind = str(index_cfg.get('type', 'hnsw')).lower()
+	metric = str(index_cfg.get('metric', 'cosine')).lower()
+	m = int(index_cfg.get('hnsw_m', 32))
+	index_bytes = total * (dimension * 4 + (8 * m + 192 if kind == 'hnsw' else 0))
+	# Allow for index capacity growth, temporary batches and Python overhead.
+	estimated_ram = int(index_bytes * 1.5) + min(batch_size, total) * dimension * 4 * 5 + 256 * 2**20
+	budget = memory_budget_bytes if memory_budget_bytes is not None else available_memory_bytes()
+	print(f'[BUILD] {total:,} vectors x {dimension} | batch={batch_size} | estimated RAM={estimated_ram/2**30:.2f} GiB', flush=True)
+	if budget is not None:
+		print(f'[BUILD] available RAM={budget/2**30:.2f} GiB', flush=True)
+		if estimated_ram > budget:
+			raise MemoryError('FAISS index is too large for available RAM even with batch loading. '
+				'Reduce the selected video range or use a runtime with more RAM; index settings were not changed.')
+	output.mkdir(parents=True, exist_ok=True)
+	required_disk = index_bytes + total * dimension * 4 + total * 1024 + 256 * 2**20
+	if required_disk > shutil.disk_usage(output).free:
+		raise OSError('Insufficient disk for staged FAISS, metadata and FP32 cache')
+	names = (index_cfg.get('index_name', 'keyframe.faiss'),
+		index_cfg.get('metadata_name', 'metadata.csv'), 'vectors_fp32.npy')
+	if any(Path(name).name != name for name in names) or len(set(names)) != 3:
+		raise ValueError('Artifact names must be distinct filenames')
+	index = None
+	written = 0
+	with tempfile.TemporaryDirectory(prefix='.faiss-build-', dir=output) as temporary:
+		stage = Path(temporary)
+		cache = np.lib.format.open_memmap(stage / names[2], mode='w+', dtype=np.float32,
+			shape=(total, dimension))
+		try:
+			with (stage / names[1]).open('w', encoding='utf-8-sig', newline='') as stream, \
+				tqdm(total=total, desc='Load/add FAISS + save cache', unit='vector') as progress:
+				for folder, expected in counts:
+					paths = sorted(folder.glob('*.npy'))
+					if len(paths) != expected:
+						raise RuntimeError(f'Source changed during build: {folder}')
+					for start in range(0, len(paths), batch_size):
+						batch, metadata = build_matrix_and_metadata(
+							embeddings_root, absolute(keyframes_root), absolute(map_keyframes_root),
+							collection=collection, _paths=paths[start:start+batch_size], _show_progress=False)
+						if batch.shape[1] != dimension or not np.isfinite(batch).all() or np.any(np.linalg.norm(batch, axis=1) <= 1e-12):
+							raise ValueError(f'Invalid vector batch in {folder}')
+						if index is None:
+							index = create_faiss_index(batch, metric=metric, index_type=kind,
+								hnsw_m=m, ef_construction=index_cfg.get('ef_construction', 200),
+								ef_search=index_cfg.get('ef_search', 64))
+						else:
+							if metric == 'cosine':
+								faiss.normalize_L2(batch)
+							index.add(batch)
+						cache[written:written+len(batch)] = batch
+						for column in METADATA_PATH_COLUMNS:
+							metadata[column] = metadata[column].map(lambda value: portable_data_path(value, root))
+						metadata.to_csv(stream, index=False, header=written == 0)
+						written += len(batch)
+						progress.update(len(batch))
+						del batch, metadata
+					cache.flush()
+			if written != total or index.ntotal != total:
+				raise RuntimeError('Source/index/cache row count changed during build')
+			print('[BUILD] Writing FAISS index to disk...', flush=True)
+			faiss.write_index(index, str(stage / names[0]))
+		finally:
+			cache.flush()
+			cache._mmap.close()
+			del cache, index
+		for name in names:
+			os.replace(stage / name, output / name)
+	print('[BUILD] Saved FAISS + relative metadata + FP32 cache', flush=True)
+	return dict(index_path=output/names[0], metadata_path=output/names[1],
+		vector_cache_path=output/names[2], vectors=total, dimension=dimension,
+		estimated_ram_bytes=estimated_ram)
 

@@ -10,17 +10,32 @@ import torch
 from src.embedding_extraction.models.backends.base import LoadedModel
 from src.embedding_extraction.models.backends.sentence_transformer_image import (
     SentenceTransformerImageEncoder,
+    validate_image_batch,
 )
-from src.embedding_extraction.models.backends.qwen_vllm import QwenVllmEncoder, resolve_engine
+from src.embedding_extraction.models.backends.qwen_vllm import (
+    QwenVllmEncoder, resolve_engine, MODEL_ID, EMBEDDING_DIM, NATIVE_EMBEDDING_DIM,
+)
+from src.embedding_extraction.utils.similarity import truncate_normalize
 from src.utils.device import resolve_device
-
-
-MODEL_ID = "Qwen/Qwen3-VL-Embedding-2B"
-EMBEDDING_DIM = 2048
 
 
 class Qwen3VLEncoder(SentenceTransformerImageEncoder):
     engine = "sentence_transformer"
+
+    def _project(self, values, count):
+        vectors = np.asarray(values, dtype=np.float32)
+        if vectors.shape != (count, NATIVE_EMBEDDING_DIM):
+            raise ValueError(f'Expected native Qwen embeddings ({count}, {NATIVE_EMBEDDING_DIM}), got {vectors.shape}')
+        return validate_image_batch(truncate_normalize(vectors, EMBEDDING_DIM), count, EMBEDDING_DIM)
+
+    @torch.inference_mode()
+    def encode_image_paths(self, paths):
+        if not paths:
+            return np.empty((0, EMBEDDING_DIM), dtype=np.float32)
+        values = self.model.encode([{'image': str(path)} for path in paths],
+            batch_size=len(paths), convert_to_numpy=True,
+            normalize_embeddings=False, show_progress_bar=False)
+        return self._project(values, len(paths))
 
     @torch.inference_mode()
     def encode_text(self, texts: list[str]) -> torch.Tensor:
@@ -30,18 +45,10 @@ class Qwen3VLEncoder(SentenceTransformerImageEncoder):
             texts,
             batch_size=len(texts),
             convert_to_numpy=True,
-            normalize_embeddings=True,
+            normalize_embeddings=False,
             show_progress_bar=False,
         )
-        vectors = np.asarray(values, dtype=np.float32)
-        if vectors.shape != (len(texts), EMBEDDING_DIM):
-            raise ValueError(f"Expected Qwen3-VL queries ({len(texts)}, {EMBEDDING_DIM}), got {vectors.shape}")
-        if not np.isfinite(vectors).all():
-            raise ValueError("Qwen3-VL query embeddings contain NaN/Inf")
-        norms = np.linalg.norm(vectors, axis=1)
-        if not np.allclose(norms, 1.0, atol=1e-3, rtol=0):
-            raise ValueError(f"Qwen3-VL query L2 norms outside tolerance: {norms.min()}..{norms.max()}")
-        return torch.from_numpy(np.ascontiguousarray(vectors))
+        return torch.from_numpy(self._project(values, len(texts)))
 
 
 def load(
@@ -84,8 +91,8 @@ def load(
         model_kwargs={"torch_dtype": torch.float16 if effective_precision == "fp16" else torch.float32},
     ).eval()
     actual_dim = model.get_sentence_embedding_dimension()
-    if actual_dim is not None and actual_dim != EMBEDDING_DIM:
-        raise ValueError(f"{MODEL_ID} dimension {actual_dim}, expected {EMBEDDING_DIM}")
+    if actual_dim is not None and actual_dim != NATIVE_EMBEDDING_DIM:
+        raise ValueError(f"{MODEL_ID} native dimension {actual_dim}, expected {NATIVE_EMBEDDING_DIM}")
     return LoadedModel(
         model=Qwen3VLEncoder(
             model,

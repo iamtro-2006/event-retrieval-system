@@ -10,7 +10,7 @@ FastAPI phục vụ tìm kiếm video theo nội dung hình ảnh (semantic), ch
 - `configs/app.yaml` định nghĩa dataset, model semantic đang bật, index, media roots và tính năng runtime. `configs/ocr_extraction.yaml` và `configs/asr_extraction.yaml` được nạp cho OCR/ASR lúc chạy; `embeddings.yaml`, `indexing.yaml`, `kf_extraction.yaml` phục vụ pipeline offline.
 - Media local được xếp theo loại và dataset: `../data/keyframes/{V3C,LHE}/`, `../data/videos/{V3C,LHE}/`, `../data/map_keyframes/{V3C,LHE}/`. API phục vụ các root này qua `/keyframes`, `/videos`, `/mapkeyframes` khi thư mục tồn tại lúc khởi động. Frontend có thể trỏ mỗi loại media sang host riêng.
 - Một model chỉ dùng được khi `enabled`, checkpoint và index tương ứng đều sẵn sàng. API có thể khởi động khi thiếu model/index, nhưng endpoint tìm kiếm của dataset không build được sẽ trả 503. OCR/ASR phụ thuộc Elasticsearch và có thể vắng mặt.
-- `Qwen/Qwen3-VL-Embedding-2B` là model semantic ảnh/text duy nhất của cả V3C và LHE, dùng vLLM qua server riêng. Mỗi dataset có FAISS index 2048 chiều riêng; xem [README gốc](../README.md#cấu-trúc-dữ-liệu-v3c-và-lhe). OCR dùng pipeline khác.
+- `Qwen/Qwen3-VL-Embedding-2B` là model semantic ảnh/text duy nhất của cả V3C và LHE, dùng vLLM qua server riêng. Model trả native 2048 chiều; adapter dùng chung lấy 1024 chiều đầu rồi normalize lại cho text/ảnh. Mỗi dataset có FAISS/cache 1024 chiều riêng. Chuyển file 2048 cũ và build lại index/cache trước khi dùng backend mới; xem [pipeline](docs/PIPELINE_GUIDE.md). OCR dùng pipeline khác.
 
 ## Cài và chạy
 

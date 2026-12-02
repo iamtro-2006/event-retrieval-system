@@ -14,10 +14,12 @@ import numpy as np
 import torch
 
 from src.embedding_extraction.models.backends.sentence_transformer_image import validate_image_batch
+from src.embedding_extraction.utils.similarity import (truncate_normalize,
+    QWEN_NATIVE_DIMENSION as NATIVE_EMBEDDING_DIM,
+    QWEN_EMBEDDING_DIMENSION as EMBEDDING_DIM)
 
 
 MODEL_ID = "Qwen/Qwen3-VL-Embedding-2B"
-EMBEDDING_DIM = 2048
 DEFAULT_URL = "http://127.0.0.1:8001/v1"
 INSTRUCTION = "Represent the user's input."
 
@@ -83,12 +85,9 @@ class QwenVllmEncoder:
         response.raise_for_status()
         values = response.json()["data"][0]["embedding"]
         vector = np.asarray(values, dtype=np.float32)
-        if vector.shape != (EMBEDDING_DIM,) or not np.isfinite(vector).all():
+        if vector.shape != (NATIVE_EMBEDDING_DIM,) or not np.isfinite(vector).all():
             raise ValueError(f"Invalid Qwen vLLM embedding: shape={vector.shape}")
-        norm = float(np.linalg.norm(vector))
-        if norm <= 0:
-            raise ValueError("Qwen vLLM returned a zero vector")
-        return validate_image_batch([vector / norm], 1, EMBEDDING_DIM)[0]
+        return validate_image_batch([truncate_normalize(vector, EMBEDDING_DIM)], 1, EMBEDDING_DIM)[0]
 
     def encode_image_paths(self, paths: list[Path]) -> np.ndarray:
         if not paths:

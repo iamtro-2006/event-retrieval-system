@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from src.embedding_extraction.utils.similarity import QWEN_EMBEDDING_DIMENSION
 
 from src.retrieval.segment_data import (
     SegmentMaps, build_maps, fingerprint, load_indexable_segments, load_segments,
@@ -49,6 +50,8 @@ class SegmentIndex:
         if meta.get('engine') != 'vllm' or self.model_name != QWEN_MODEL_ID:
             raise RuntimeError(f'{source} index must use {QWEN_MODEL_ID} via vLLM; rebuild segment data')
         self.index = faiss.read_index(str(folder / f'{source}.faiss'))
+        if self.index.d != QWEN_EMBEDDING_DIMENSION:
+            raise RuntimeError(f'{source} index has {self.index.d} dimensions; rebuild with {QWEN_EMBEDDING_DIMENSION}-dimensional vectors')
         self.vectors = np.load(folder / 'vectors_fp32.npy', mmap_mode='r')
         if len(self.records) != self.index.ntotal or self.vectors.shape != (len(self.records), self.index.d):
             raise RuntimeError('Segment index/metadata/vector mismatch')

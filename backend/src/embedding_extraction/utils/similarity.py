@@ -15,8 +15,56 @@ same model that produced those image vectors.
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import tempfile
 
 import numpy as np
+
+QWEN_NATIVE_DIMENSION = 2048
+QWEN_EMBEDDING_DIMENSION = 1024
+
+
+def truncate_normalize(embeddings: np.ndarray, dimension: int) -> np.ndarray:
+    """Take a Matryoshka prefix and L2-normalize AFTER slicing, in FP32."""
+    values = np.asarray(embeddings, dtype=np.float32)
+    if values.ndim not in (1, 2) or dimension < 1 or values.shape[-1] < dimension:
+        raise ValueError(f'Cannot truncate shape {values.shape} to {dimension} dimensions')
+    if not np.isfinite(values).all():
+        raise ValueError('Embedding contains NaN/Inf')
+    prefix = np.array(values[..., :dimension], dtype=np.float32, order='C', copy=True)
+    norms = np.linalg.norm(prefix, axis=-1, keepdims=True)
+    if not np.isfinite(norms).all() or np.any(norms <= 1e-12):
+        raise ValueError('Embedding prefix has a zero or invalid norm')
+    return np.ascontiguousarray(prefix / norms)
+
+
+def convert_embedding_file(path: str | Path, dimension: int = QWEN_EMBEDDING_DIMENSION,
+                           native_dimension: int = QWEN_NATIVE_DIMENSION) -> str:
+    """Convert one old file atomically; never rewrite a valid target-dimension file."""
+    path = Path(path)
+    vector = np.load(path, allow_pickle=False)
+    if vector.ndim not in (1, 2) or (vector.ndim == 2 and vector.shape[0] != 1):
+        raise ValueError(f'Expected one vector, got {vector.shape}')
+    if vector.dtype.kind != 'f' or not np.isfinite(vector).all():
+        raise ValueError('Expected a finite floating-point embedding')
+    size = vector.shape[-1]
+    if size == dimension:
+        if not np.allclose(np.linalg.norm(vector.astype(np.float32), axis=-1), 1., atol=1e-3, rtol=0):
+            raise ValueError(f'{dimension}-dimensional vector is not normalized')
+        return 'unchanged'
+    if size != native_dimension:
+        raise ValueError(f'Expected {native_dimension} or {dimension} dimensions, got {size}')
+    projected = truncate_normalize(vector, dimension)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name+'.', suffix='.partial', delete=False) as stream:
+            temporary = Path(stream.name)
+            np.save(stream, projected, allow_pickle=False)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return 'converted'
 
 
 def normalize(embeddings: np.ndarray) -> np.ndarray:

@@ -20,6 +20,12 @@ No ASR Elasticsearch connection is created at startup. Legacy ES ASR scripts rem
 
 ## Search
 
+Qwen adapters now return normalized 1024-dimensional prefixes of native
+2048-dimensional text/image vectors. Visual and ASR/caption indexes/caches must
+be rebuilt from converted 1024 files; no change to scope, mapping or ranking
+algorithms. Legacy 2048 indexes fail dimension validation. The contract is
+covered by `tests.test_qwen_dimensions` and the offline pipeline guide.
+
 Visual metadata paths on disk are relative to `backend/`; the index loader
 resolves them once before passing records to retrievers. Scope, frame identity,
 FAISS row order and scoring are unchanged. Copy FAISS, metadata and FP32 cache

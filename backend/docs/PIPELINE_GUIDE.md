@@ -29,6 +29,36 @@ data/
 
 ## Build FAISS và vector cache
 
+### Qwen 1024 chiều
+
+Adapter Qwen dùng chung cho offline và query text/ảnh xuất 1024 chiều FP32 đã
+normalize: kiểm tra vector native 2048, lấy prefix 1024 rồi normalize L2 lại.
+Nhánh vLLM và SentenceTransformer cùng quy tắc; không sửa trọng số model hoặc
+giả định đổi khai báo dimension sẽ tự đổi tensor. ASR/caption mới cũng nhận
+1024 từ adapter; segment index cũ 2048 cần build lại, không được trộn hai loại.
+
+File NPY 2048 đã có được chuyển từng file bằng `convert_embedding_file` trong
+`src/embedding_extraction/utils/similarity.py`. Chỉ file 2048 được ghi lại
+nguyên tử thành 1024 đã normalize; file 1024 hợp lệ không bị ghi lại. File sai
+shape, NaN/Inf, prefix zero hoặc 1024 chưa normalize bị báo lỗi và giữ nguyên.
+Không cần chạy model hay tải ZIP gốc lại. ZIP cache gốc không bị sửa.
+
+Notebook `package_v3c1_colab.ipynb` có thêm cell sau kiểm kê, trước build để
+chuyển file và khôi phục biến từ `inventory.csv` sau restart. Chạy cell này
+rồi bước 3/4/5; không giải nén lại ZIP gốc sau khi chuyển nếu không định chạy
+lại conversion. Cell kiểm kê nguồn nhận 1024 hoặc legacy 2048; builder Qwen
+chỉ nhận file 1024 theo `index.expected_dimension`.
+
+Builder ghi FAISS, CSV và cache theo batch 1024 vector, không giữ ma trận toàn
+dataset hay reconstruct cache bằng cách load thêm một index. RAM chủ yếu dành
+cho FAISS; preflight kiểm RAM khả dụng (gồm giới hạn container trên Linux) và
+disk trước build. Không tự đổi loại index, metric hoặc HNSW settings. Đây là
+ước lượng phòng ngừa, không bảo đảm tránh mọi OOM. Không sửa thứ tự ID/metadata.
+
+Kiểm thử: `python -m unittest tests.test_qwen_dimensions tests.test_portable_index -v`.
+Các notebook khác không cập nhật trong thay đổi này; những cell còn bắt buộc
+2048 phải được cập nhật trước khi chạy chúng với bộ dữ liệu 1024.
+
 ### Di chuyển bộ index giữa các nền tảng
 
 Giữ nguyên `backend/configs/` và cây `data/` của repo. Metadata visual mới

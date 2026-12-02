@@ -11,7 +11,7 @@ from src.retrieval.segment_data import (SegmentMaps, build_maps, fingerprint,
 
 
 def main():
-    from src.embedding_extraction.models.backends.qwen_vllm import MODEL_ID
+    from src.embedding_extraction.models.backends.qwen_vllm import MODEL_ID, EMBEDDING_DIM
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dataset', choices=['v3c', 'lhe'], required=True)
@@ -59,7 +59,7 @@ def main():
 
             all_indexable_records = [record for _, file_records in source_files for record in file_records]
             records = []
-            index = faiss.IndexFlatIP(2048)
+            index = faiss.IndexFlatIP(EMBEDDING_DIM)
             if embeddings_root is not None:
                 artifact_root = embeddings_root / source / args.dataset.upper()
                 for video_id, file_records in source_files:
@@ -72,7 +72,7 @@ def main():
                         vector_path = video_vector_dir / f'{segment_number:06d}.npy'
                         try:
                             vector = np.load(vector_path, allow_pickle=False)
-                            if vector.shape != (2048,) or not np.isfinite(vector).all():
+                            if vector.shape != (EMBEDDING_DIM,) or not np.isfinite(vector).all():
                                 raise ValueError(f'invalid vector shape/content: {vector.shape}')
                             if not np.isclose(np.linalg.norm(vector), 1.0, atol=1e-3, rtol=0):
                                 raise ValueError('vector is not normalized')
@@ -104,6 +104,8 @@ def main():
                         print(f'{source}: embedded/indexed {completed}', flush=True)
             if index.ntotal != len(records):
                 raise RuntimeError(f'{source} FAISS/metadata row mismatch: {index.ntotal} != {len(records)}')
+            if not records:
+                raise RuntimeError(f'{source}: no valid {EMBEDDING_DIM}-dimensional vectors; convert legacy files before building')
             folder = (root / 'database' / 'faiss_qwen3_vl_embedding_2b_vllm'
                       / source / args.dataset.upper())
             folder.mkdir(parents=True, exist_ok=True)

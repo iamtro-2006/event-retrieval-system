@@ -176,7 +176,7 @@ class PathContractTests(unittest.TestCase):
                 target=data/folder/'V3C';target.mkdir(parents=True)
                 (target/'00001.json').write_text(json.dumps([{field:'test', 'start':0,'end':2}]))
                 vectors=data/'embeddings/model'/source/'V3C/00001';vectors.mkdir(parents=True)
-                np.save(vectors/'000000.npy',np.eye(1,2048,dtype=np.float32)[0])
+                np.save(vectors/'000000.npy',np.eye(1,1024,dtype=np.float32)[0])
             with patch('src.utils.config.BACKEND_ROOT',backend), patch.object(sys,'argv',[
                 'build-segment','--dataset','v3c','--data-root','../data','--embeddings-root','../data/embeddings/model']):
                 main()
@@ -184,7 +184,7 @@ class PathContractTests(unittest.TestCase):
             for source in ('asr','caption'):
                 loaded=SegmentIndex(moved,'v3c',source)
                 try:
-                    scores, ids = loaded.index.search(np.eye(1,2048,dtype=np.float32),1)
+                    scores, ids = loaded.index.search(np.eye(1,1024,dtype=np.float32),1)
                     self.assertEqual(int(ids[0,0]),0)
                     self.assertAlmostEqual(float(scores[0,0]),1.)
                 finally:

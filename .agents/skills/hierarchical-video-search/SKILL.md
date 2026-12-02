@@ -13,6 +13,8 @@ Call `list_capabilities` first. Use its available modes, source health, `scope_m
 
 If source health reports missing data, invalid metadata or path errors, report that source as unavailable. Do not guess alternate data locations or treat an old index as ready.
 
+An embedding-dimension mismatch is a source-readiness error requiring data/index preparation; do not change the requested search scope or silently substitute another model to bypass it.
+
 Identify the target subjects/actions, distinctive clues, required order or exact text, requested scope, and any user feedback. Separate required constraints from optional preferences. Keep unknown details unknown. Ask for clarification only when ambiguity materially changes the target or scope; do not invent an interpretation that silently drops a requirement.
 
 ## 2. Choose scope independently of search mode
