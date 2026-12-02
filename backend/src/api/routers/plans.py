@@ -226,7 +226,7 @@ def execute(plan, system, paths, video_ids=None, session=None, image_paths=None)
             image_paths = parent.get('image_paths', [])
     df = system.search_plan(plan, paths, scope, session, image_paths)
     records = _records_from_df(df)
-    results = [dict_to_result_FAST(r, paths.keyframes_root, paths.backend_dir, paths.dataset_key) for r in records]
+    results = [dict_to_result_FAST(r, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for r in records]
     return records, results
 
 

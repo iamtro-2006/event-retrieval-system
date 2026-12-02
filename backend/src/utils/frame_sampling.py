@@ -97,7 +97,7 @@ def _is_avc_end_marker(video: str, packet: dict, stream: dict,
 def _probe_video_timeline(video: str, size: int, mtime_ns: int) -> dict:
     """Demux packet PTS/flags without a CPU frame-decode pass.
 
-    Discard PTS and a verified duplicate-PTS AVC end marker at the tail are
+    Discard PTS and a byte-verified AVC end marker at the tail are
     excluded; original packet bytes still go to NVDEC. Matching counts do not
     prove per-frame PTS identity.
     """
@@ -128,7 +128,6 @@ def _probe_video_timeline(video: str, size: int, mtime_ns: int) -> dict:
         raise ValueError('Video packets contain missing/invalid PTS; cannot map sampled frames safely') from exc
     non_picture_count = 0
     if (len(timestamps) > 1 and retained[-1] is packets[-1]
-            and timestamps[-1] == np.max(timestamps[:-1])
             and _is_avc_end_marker(video, retained[-1], stream,
                                    info.get('format', {}).get('format_name', ''), size)):
         timestamps = timestamps[:-1].copy()

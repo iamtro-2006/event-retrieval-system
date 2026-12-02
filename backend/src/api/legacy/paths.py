@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from src.utils.config import resolve_data_path
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -41,8 +42,7 @@ def resolve_backend_path(backend_dir: Path, path_value: str | Path) -> Path:
     Returns:
         The absolute Path object.
     """
-    path = Path(normalize_path_text(path_value))
-    return path if path.is_absolute() else backend_dir / path
+    return resolve_data_path(path_value, backend_dir)
 
 
 class LegacyPaths:
@@ -59,7 +59,3 @@ class LegacyPaths:
         self.keyframes_root = resolve_backend_path(backend_dir, cfg["paths"]["keyframes_root"])
         self.videos_root = resolve_backend_path(backend_dir, cfg["paths"]["videos_root"])
         self.map_keyframe_root = resolve_backend_path(backend_dir, cfg["paths"]["map_keyframe_path"])
-        if not self.map_keyframe_root.exists():
-            legacy = self.map_keyframe_root.parent.parent / "map_keyframes"
-            if legacy.exists():
-                self.map_keyframe_root = legacy

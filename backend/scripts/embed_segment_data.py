@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import numpy as np
 
@@ -23,11 +24,11 @@ def main():
     if args.batch_size < 1:
         parser.error('--batch-size must be positive')
 
-    data_root = args.data_root.resolve()
+    data_root = resolve_data_path(args.data_root)
     output_root = args.output_root or (
         data_root / 'embeddings' / 'embeddings_qwen3_vl_embedding_2b_vllm')
     if not output_root.is_absolute():
-        output_root = (Path.cwd() / output_root).resolve()
+        output_root = resolve_data_path(output_root)
 
     source_files = list(load_segment_files(data_root, args.dataset, args.source))
     if args.video_ids:

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from src.utils.config import resolve_data_path
 
 from src.retrieval.index.factory import build_faiss_index, build_index_manager_from_config
 from src.retrieval.retriever.asr_search.factory import build_asr_search_pipeline
@@ -58,8 +59,7 @@ def _resolve_backend_path(value: str | Path) -> str:
     path_text = str(value).replace("\\", "/")
     if _looks_like_url(path_text):
         return path_text
-    path = Path(path_text)
-    return str(path if path.is_absolute() else BACKEND_DIR / path)
+    return str(resolve_data_path(path_text, BACKEND_DIR))
 
 
 def _resolve_known_paths(obj: Any) -> Any:

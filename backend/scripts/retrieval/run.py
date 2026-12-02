@@ -6,6 +6,7 @@ import yaml
 
 from src.retrieval.indexer.faiss.build_pipeline import BuildFaissIndexPipeline
 from src.retrieval.indexer.faiss.vector_cache import build_vector_cache, normalize_dtype
+from src.utils.config import resolve_data_path, relativize_metadata
 
 
 def load_yaml(path: Path) -> dict[str, object]:
@@ -19,8 +20,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", default=None, help="Physical dataset collection to build (v3c or lhe).")
     parser.add_argument("--embeddings-root", default=None, help="Override the selected dataset's embeddings input for build-index.")
     parser.add_argument("--output-dir", default=None, help="Override the selected dataset's FAISS output directory for build-index.")
-    parser.add_argument("--task", choices=["build-index", "build-vector-cache"], default="build-index")
-    parser.add_argument("--output", default=None, help="Optional override output path for vector cache.")
+    parser.add_argument("--task", choices=["build-index", "build-vector-cache", "relativize-metadata"], default="build-index")
+    parser.add_argument("--metadata-path", help="Input CSV for explicit metadata conversion.")
+    parser.add_argument("--source-backend", help="Original absolute backend directory used to build the old CSV.")
+    parser.add_argument("--output", default=None, help="Output path for vector cache or converted metadata CSV.")
     parser.add_argument("--dtype", default=None, help="Optional override dtype for vector cache (float16 or float32).")
     parser.add_argument("--batch-size", type=int, default=50_000, help="Batch size for vector cache creation.")
     parser.add_argument("--no-normalize", action="store_true", help="Do not normalize reconstructed vectors when building cache.")
@@ -29,6 +32,20 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.task == "relativize-metadata":
+        if not args.metadata_path or not args.source_backend or not args.output:
+            raise ValueError("Metadata conversion requires --metadata-path, --source-backend and --output")
+        import pandas as pd
+        source, destination = resolve_data_path(args.metadata_path), resolve_data_path(args.output)
+        if source == destination:
+            raise ValueError("Use a separate output CSV; verify it before replacing old metadata")
+        metadata = pd.read_csv(source, dtype={"collection": str, "dataset": str,
+            "video_id": str, "keyframe_id": str, "source_name": str})
+        converted = relativize_metadata(metadata, args.source_backend)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        converted.to_csv(destination, index=False, encoding="utf-8-sig")
+        print(f"Converted {len(converted)} rows: {destination}. FAISS and vector cache are unchanged.")
+        return
     cfg_path = Path(args.config)
     if not cfg_path.is_absolute():
         cfg_path = Path(__file__).resolve().parents[2] / cfg_path
@@ -73,8 +90,8 @@ def main() -> None:
                 raise ValueError(f"Unknown dataset '{dataset_key}'. Available datasets: {sorted(available)}")
             model_key = selected["model_key"]
             index_dir = available[dataset_key]["semantic_models"][model_key]["index_dir"]
-            index_path = f"{str(index_dir).rstrip('/\\\\')}/keyframe.faiss"
-            cache_path = f"{index_dir}/vectors_fp32.npy"
+            index_path = str(Path(index_dir) / "keyframe.faiss")
+            cache_path = str(Path(index_dir) / "vectors_fp32.npy")
         faiss_cfg = {
             "index_path": index_path,
             "vector_cache_path": cache_path,

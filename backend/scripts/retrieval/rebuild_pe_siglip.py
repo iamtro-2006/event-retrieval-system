@@ -25,6 +25,8 @@ REPO = Path(__file__).resolve().parents[3]
 BACKEND = REPO / "backend"
 sys.path.insert(0, str(BACKEND))
 
+from src.utils.config import portable_data_path
+
 from src.retrieval.indexer.faiss.index_builder import (  # noqa: E402
     find_keyframe_path,
     parse_embedding_path,
@@ -115,9 +117,9 @@ def build(dataset: str, model: str, batch_size: int, threads: int) -> None:
                 "frame_idx": map_row.get("frame_idx", parsed.get("frame_idx_from_name")),
                 "timestamp_sec": map_row.get("timestamp_sec", map_row.get("timestamp")),
                 "fps": map_row.get("fps"),
-                "keyframe_path": str(keyframe_path),
-                "embedding_path": str(path),
-                "map_path": str(map_root / group / f"{video_id}.csv"),
+                "keyframe_path": portable_data_path(keyframe_path),
+                "embedding_path": portable_data_path(path),
+                "map_path": portable_data_path(map_root / group / f"{video_id}.csv"),
             })
             if (position + 1 - written) == batch_size or position + 1 == count:
                 size = position + 1 - written

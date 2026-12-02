@@ -185,7 +185,7 @@ async def lifespan(app: FastAPI):
     # Type-first URLs expose data/<kind>/<DATASET>/... from the local API.
     # Each kind can later move to a separate host without changing API results.
     for kind, attr in (("keyframes", "keyframes_root"), ("videos", "videos_root"), ("mapkeyframes", "map_keyframe_root")):
-        parents = {getattr(paths, attr).parent.resolve() for paths in runtime_paths.values()}
+        parents = {getattr(paths, attr).resolve() for paths in runtime_paths.values()}
         if len(parents) == 1:
             parent = parents.pop()
             if parent.exists():

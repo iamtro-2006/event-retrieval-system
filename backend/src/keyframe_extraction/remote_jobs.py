@@ -1,6 +1,6 @@
-"""V3C SFTP / LHE Drive download, ZIP, upload and isolated cleanup."""
+"""V3C Drive/SFTP and LHE Drive download, ZIP, upload and isolated cleanup."""
 import csv
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import zipfile
 import subprocess
@@ -14,6 +14,17 @@ VIDEO_EXTENSIONS = frozenset({
     '.ogv', '.ogg', '.rm', '.rmvb', '.dv', '.divx', '.qt', '.nut', '.nsv', '.amv',
 })
 VIDEO_EXTENSION_PRIORITY = {ext: rank for rank, ext in enumerate(('.mp4', '.mov', '.mkv', '.webm', '.avi'))}
+
+
+def v3c_range_selection(start_id, end_id):
+    """Translate the notebook's inclusive global ID range into V3C collections."""
+    if (type(start_id) is not int or type(end_id) is not int
+            or not 1 <= start_id <= end_id <= 28450):
+        raise ValueError('V3C range must satisfy 1 <= START_VIDEO_ID <= END_VIDEO_ID <= 28450')
+    ranges = {name: (max(start_id, lower), min(end_id, upper))
+              for name, (lower, upper) in V3C_LIMITS.items()
+              if start_id <= upper and end_id >= lower}
+    return list(ranges), ranges
 
 
 def select_sftp_jobs(rclone, config_path, remote, collections, ranges, id_lists=None,
@@ -82,20 +93,84 @@ def select_sftp_jobs(rclone, config_path, remote, collections, ranges, id_lists=
     return jobs
 
 
+def _valid_drive_path(path, name):
+    return (isinstance(path, str) and bool(path) and '\\' not in path and ':' not in path
+            and not path.startswith('/') and '..' not in path.split('/')
+            and str(PurePosixPath(path)) == path and PurePosixPath(path).name == name)
+
+
+def select_gdrive_jobs(entries, collections, ranges, id_lists=None, completed=()):
+    """Select V3C IDs from a recursive Drive metadata listing; never download here.
+
+    Accept flat or nested video files named <five-digit ID>.<extension>. Apply the
+    same collection bounds and explicit-list precedence as SFTP. Missing IDs or
+    ambiguous preferred encodings fail before starting any downloads.
+    """
+    selected = {}
+    for collection in dict.fromkeys(collections):
+        if collection not in V3C_LIMITS:
+            raise ValueError(f'Unknown V3C collection: {collection}')
+        lower, upper = V3C_LIMITS[collection]
+        explicit = (id_lists or {}).get(collection)
+        if explicit:
+            wanted = sorted({int(n) for n in explicit if lower <= int(n) <= upper})
+        else:
+            first, last = map(int, ranges[collection])
+            if first > last:
+                raise ValueError(f'Invalid range: {collection}')
+            wanted = range(max(first, lower), min(last, upper) + 1)
+        for number in wanted:
+            video_id = f'{number:05d}'
+            if f'{collection}/{video_id}' not in completed:
+                selected[video_id] = collection
+    candidates = {video_id: [] for video_id in selected}
+    for entry in entries:
+        name = entry.get('Name', '')
+        path = PurePosixPath(name)
+        if entry.get('IsDir', False) or path.stem not in selected or path.suffix.lower() not in VIDEO_EXTENSIONS:
+            continue
+        remote_path = entry.get('Path', name)
+        if not _valid_drive_path(remote_path, name):
+            raise ValueError(f'Invalid source Drive path: {remote_path}')
+        candidates[path.stem].append(entry)
+    jobs = []
+    for video_id, collection in selected.items():
+        matches = candidates[video_id]
+        if not matches:
+            raise ValueError(f'Missing source Drive video: {collection}/{video_id}')
+        rank = lambda e: VIDEO_EXTENSION_PRIORITY.get(PurePosixPath(e['Name']).suffix.lower(), len(VIDEO_EXTENSION_PRIORITY))
+        best_rank = min(map(rank, matches))
+        preferred = [e for e in matches if rank(e) == best_rank]
+        if len(preferred) != 1:
+            raise ValueError(f'Ambiguous source Drive video: {video_id} ({len(preferred)} candidates)')
+        entry = preferred[0]
+        size = entry.get('Size', 0)
+        if type(size) is not int or size <= 0:
+            raise ValueError(f'Invalid source video size: {entry["Name"]}')
+        jobs.append(dict(source_name=entry['Name'], video_id=video_id, group='V3C',
+                         collection=collection, source_kind='gdrive', source_bytes=size,
+                         remote_path=entry.get('Path', entry['Name'])))
+    return jobs
+
+
 def _valid_job(job):
     name, video_id = job['source_name'], job['video_id']
     if Path(name).name != name or Path(name).stem != video_id:
         return False
     if job['group'] == 'LHE':
         return name in set(range_names(1, 75)) and job.get('source_kind', 'drive') == 'drive'
-    if job['group'] != 'V3C' or job.get('source_kind') != 'sftp':
+    if job['group'] != 'V3C' or job.get('source_kind') not in {'sftp', 'gdrive'}:
         return False
     collection = job.get('collection')
     if collection not in V3C_LIMITS or len(video_id) != 5 or not video_id.isascii() or not video_id.isdigit():
         return False
     lower, upper = V3C_LIMITS[collection]
-    return (lower <= int(video_id) <= upper and Path(name).suffix.lower() in VIDEO_EXTENSIONS
-            and job.get('remote_path') == f'{collection}/videos/{video_id}/{name}')
+    if not (lower <= int(video_id) <= upper and Path(name).suffix.lower() in VIDEO_EXTENSIONS):
+        return False
+    if job['source_kind'] == 'gdrive':
+        return (_valid_drive_path(job.get('remote_path'), name)
+                and type(job.get('source_bytes')) is int and job['source_bytes'] > 0)
+    return job.get('remote_path') == f'{collection}/videos/{video_id}/{name}'
 
 
 def range_names(start_id, end_id):
@@ -167,7 +242,8 @@ def download_remote_video(job, jobs_root, rclone, config_path, remote,
              '--retries', '3', '--multi-thread-streams', '8', '--multi-thread-cutoff', '32M'])
     else:
         run([rclone, '--config', config_path, '--drive-root-folder-id', download_root_id,
-             '--checksum', '--retries', '3', 'copyto', f"{remote}:{job['source_name']}", video])
+             '--checksum', '--retries', '3', 'copyto',
+             f"{remote}:{job.get('remote_path', job['source_name'])}", video])
     if (not video.is_file() or video.stat().st_size == 0
             or (not is_sftp and video.stat().st_size != job['source_bytes'])):
         raise ValueError(f'Download missing or wrong size: {video}')

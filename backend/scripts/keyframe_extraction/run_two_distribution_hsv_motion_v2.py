@@ -10,6 +10,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from src.utils.config import resolve_data_path
+
 from scripts.keyframe_extraction.run_statistical_hsv_motion import (
     REPO_ROOT, _bhattacharyya, _foreground_centroid, _hsv_histogram,
     _keyframe_rows, _scene_rows,
@@ -106,7 +108,7 @@ def localize(current, current_scores, reference_scores, required):
 
 def main():
     args, started = parse_args(), time.perf_counter()
-    video, root = args.video.resolve(), args.output_dir.resolve()
+    video, root = resolve_data_path(args.video), resolve_data_path(args.output_dir)
     image_dir = root / "keyframes" / video.parent.name / video.stem
     scene_path = root / "scenes" / video.parent.name / f"{video.stem}.csv"
     map_path = root / "map_keyframes" / video.parent.name / f"{video.stem}.csv"

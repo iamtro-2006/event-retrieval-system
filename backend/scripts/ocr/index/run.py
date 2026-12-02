@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import yaml
 
@@ -14,15 +15,14 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 
 
 def resolve_backend_path(path_value: str | Path) -> Path:
-    path = Path(str(path_value).replace("\\", "/"))
-    return path if path.is_absolute() else BACKEND_DIR / path
+    return resolve_data_path(path_value, BACKEND_DIR)
 
 
 def load_config(dataset: str) -> dict:
     config_path = BACKEND_DIR / "configs" / "ocr_extraction.yaml"
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
-    with Path(os.environ.get("CONFIG_PATH", BACKEND_DIR / "configs" / "app.yaml")).open("r", encoding="utf-8") as f:
+    with resolve_backend_path(os.environ.get("CONFIG_PATH", BACKEND_DIR / "configs" / "app.yaml")).open("r", encoding="utf-8") as f:
         app_cfg = yaml.safe_load(f) or {}
     available = app_cfg.get("datasets", {}).get("available", {})
     if dataset not in available:

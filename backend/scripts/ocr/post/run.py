@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import yaml
 
@@ -28,7 +29,7 @@ def load_config(path: Path) -> dict[str, object]:
 
 def main() -> None:
     args = parse_args()
-    cfg_path = Path(args.config)
+    cfg_path = resolve_data_path(args.config)
 
     cfg = load_config(cfg_path)
     logger = setup_logger(

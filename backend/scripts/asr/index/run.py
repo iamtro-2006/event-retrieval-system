@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import yaml
 
@@ -13,8 +14,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 
 
 def resolve_backend_path(path_value: str | Path) -> Path:
-    path = Path(str(path_value).replace("\\", "/"))
-    return path if path.is_absolute() else BACKEND_DIR / path
+    return resolve_data_path(path_value, BACKEND_DIR)
 
 
 def load_config(dataset: str) -> dict:

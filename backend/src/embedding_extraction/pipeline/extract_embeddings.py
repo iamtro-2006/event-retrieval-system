@@ -5,6 +5,7 @@ import logging
 
 import numpy as np
 from tqdm import tqdm
+from src.utils.config import resolve_data_path
 
 from src.embedding_extraction.models.embedder import (
     load_embedding_model,
@@ -30,12 +31,12 @@ class ExtractEmbeddingPipeline:
 
         model_cfg = cfg["model"]
 
-        self.input_root = Path(cfg["input_keyframes_root"])
-        self.output_root = Path(cfg["output_embeddings_root"])
+        self.input_root = resolve_data_path(cfg["input_keyframes_root"])
+        self.output_root = resolve_data_path(cfg["output_embeddings_root"])
         # When several models share one config (cfg["models"]: [...]), each
         # model's embeddings are written under its own subfolder so they
         # never collide, keyed by "key" (falls back to the model name).
-        output_subdir = "embeddings_" + (model_cfg.get("key") or model_cfg["name"]) + ("_vllm" if model_cfg.get("engine") == "vllm" else "")
+        output_subdir = "embeddings_" + (model_cfg.get("key") or model_cfg["name"])
 
         self.batch_size = int(model_cfg["batch_size"])
         self.normalize = bool(model_cfg.get("normalize", True))
@@ -221,5 +222,5 @@ def run_multi_model(
             pipeline.run()
         except Exception as e:
             logger.exception("Model '%s' failed, skipping: %s", model_key, e)
-            if models is not None:
+            if models is not None or model_cfg.get("backend") == "qwen3_vl_embedding":
                 raise

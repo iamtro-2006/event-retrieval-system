@@ -9,6 +9,7 @@ import pandas as pd
 from PIL import Image, ImageOps
 
 from .palette import palette_indices
+from src.utils.config import resolve_data_path, resolve_metadata_paths
 
 GRID_SIZE = 5
 
@@ -41,15 +42,17 @@ def extract_grid(image: Image.Image, grid_size: int = GRID_SIZE) -> np.ndarray:
 def resolve_frame_path(row: dict, metadata_path: Path, keyframes_root: Path | None = None) -> Path:
     raw = str(row.get("keyframe_path") or row.get("path") or "").strip()
     candidate = Path(raw)
-    choices = [candidate]
-    if not candidate.is_absolute():
-        choices.extend([metadata_path.parent / candidate, Path.cwd() / candidate])
-        if keyframes_root:
-            choices.append(keyframes_root / candidate)
+    choices = []
     if keyframes_root:
         video_id = str(row.get("video_id") or "")
+        dataset = str(row.get("dataset") or "")
         filename = candidate.name or f"{int(row.get('keyframe_id_int', row.get('keyframe_id', 0))):06d}.jpg"
-        choices.append(keyframes_root / video_id / filename)
+        if dataset:
+            choices.append(keyframes_root / dataset / video_id / filename)
+        else:
+            choices.append(keyframes_root / video_id / filename)
+    if raw:
+        choices.append(resolve_data_path(raw))
     for choice in choices:
         if choice.is_file():
             return choice.resolve()
@@ -57,10 +60,12 @@ def resolve_frame_path(row: dict, metadata_path: Path, keyframes_root: Path | No
 
 
 def extract_metadata(metadata_path: str | Path, output_path: str | Path, keyframes_root: str | Path | None = None, workers: int | None = None) -> dict:
-    metadata_path = Path(metadata_path).resolve()
-    output_path = Path(output_path).resolve()
-    root = Path(keyframes_root).resolve() if keyframes_root else None
-    metadata = pd.read_csv(metadata_path)
+    metadata_path = resolve_data_path(metadata_path)
+    output_path = resolve_data_path(output_path)
+    root = resolve_data_path(keyframes_root) if keyframes_root else None
+    metadata = pd.read_csv(metadata_path, dtype={"dataset": str, "video_id": str,
+                                               "keyframe_id": str, "source_name": str})
+    metadata = resolve_metadata_paths(metadata)
     grids = np.empty((len(metadata), GRID_SIZE * GRID_SIZE), dtype=np.uint8)
     identities = []
     failures = []

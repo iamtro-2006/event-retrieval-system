@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import yaml
 
@@ -13,8 +14,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 
 
 def backend_path(value: str) -> Path:
-    path = Path(value)
-    return path if path.is_absolute() else BACKEND_DIR / path
+    return resolve_data_path(value, BACKEND_DIR)
 
 
 def main() -> None:
@@ -34,8 +34,8 @@ def main() -> None:
 
     dataset = app_cfg["datasets"]["available"][args.dataset]
     group = args.dataset.upper()
-    input_dir = args.input_dir or backend_path(dataset["videos_root"]) / group
-    output_dir = args.output_dir or backend_path(dataset["root"]) / "asr" / group
+    input_dir = backend_path(args.input_dir) if args.input_dir is not None else backend_path(dataset["videos_root"]) / group
+    output_dir = backend_path(args.output_dir) if args.output_dir is not None else backend_path(dataset["root"]) / "asr" / group
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logger = logging.getLogger("asr_extraction")

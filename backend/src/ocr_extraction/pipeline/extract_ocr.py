@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import cv2
 from PIL import Image
@@ -49,9 +50,9 @@ class ExtractOCRPipeline:
 
         extraction_cfg = cfg["extraction"]
 
-        self.input_root = Path(extraction_cfg["input_keyframes_root"])
-        self.output_root = Path(extraction_cfg["output_root"])
-        self.visualize_dir = extraction_cfg.get("visualize_dir")
+        self.input_root = resolve_data_path(extraction_cfg["input_keyframes_root"])
+        self.output_root = resolve_data_path(extraction_cfg["output_root"])
+        self.visualize_dir = resolve_data_path(extraction_cfg["visualize_dir"]) if extraction_cfg.get("visualize_dir") else None
 
         self.batch_size = int(extraction_cfg.get("batch_size", 16))
         self.num_workers = int(extraction_cfg.get("num_workers", 0))
@@ -87,7 +88,7 @@ class ExtractOCRPipeline:
                     repo_id=qwen_cfg.get("repo_id", "mradermacher/Qwen3-VL-4B-Instruct-Uncensored-GGUF"),
                     filename=qwen_cfg.get("filename"),
                     mmproj_filename=qwen_cfg.get("mmproj_filename"),
-                    local_dir=qwen_cfg.get("local_dir"),
+                    local_dir=str(resolve_data_path(qwen_cfg["local_dir"])) if qwen_cfg.get("local_dir") else None,
                     n_ctx=int(qwen_cfg.get("n_ctx", 4096)),
                     n_gpu_layers=int(qwen_cfg.get("n_gpu_layers", -1)),
                     logger=self.logger,
@@ -118,7 +119,7 @@ class ExtractOCRPipeline:
                 self.vietocr_predictor = load_vietocr_model(
                     base_config=vietocr_cfg.get("base_config", "vgg_transformer"),
                     device=vietocr_cfg.get("device", model_cfg.get("device", "cpu")),
-                    weights_path=vietocr_cfg.get("weights_path"),
+                    weights_path=str(resolve_data_path(vietocr_cfg["weights_path"])) if vietocr_cfg.get("weights_path") else None,
                     logger=self.logger,
                 )
 

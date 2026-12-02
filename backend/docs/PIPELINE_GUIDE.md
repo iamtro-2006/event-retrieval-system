@@ -29,6 +29,69 @@ data/
 
 ## Build FAISS và vector cache
 
+### Di chuyển bộ index giữa các nền tảng
+
+Giữ nguyên `backend/configs/` và cây `data/` của repo. Metadata visual mới
+lưu `keyframe_path`, `embedding_path`, `map_path` tương đối từ `backend/`,
+dùng dấu `/`, ví dụ `../data/keyframes/V3C/00001/000123.jpg`. Builder resolve
+input/output từ backend, không theo cwd. `FaissIndex` resolve metadata một
+lần khi nạp trước khi tạo records cho các retriever. Temporal không tự đoán
+root từ vị trí module.
+
+Config và các tham số đường dẫn của pipeline dùng chung mốc `backend/`;
+đường dẫn tuyệt đối được phép dùng làm input/output lúc chạy. Artifact metadata
+visual trên đĩa chỉ lưu relative. Loader không dò root khác, không tự sửa metadata
+cũ và không kiểm tra xem bản dữ liệu cũ còn tồn tại để dùng thay bản hiện tại.
+File thiếu vẫn là lỗi dữ liệu thiếu. Dữ liệu trên ổ Windows khác backend cần
+đưa về cấu trúc repo trước khi xuất relative.
+
+Nếu có metadata cũ chứa absolute, chuyển CSV riêng một lần bằng backend gốc
+được chỉ định rõ, kể cả backend gốc đã bị xóa hoặc thuộc nền tảng khác:
+
+```bash
+python -m scripts.retrieval.run --task relativize-metadata --metadata-path ../data/database/old-metadata.csv --source-backend /content/event-retrieval-system/backend --output ../data/database/metadata-relative.csv
+```
+
+Với nguồn Windows, dùng `--source-backend "D:/event-retrieval-system/backend"`.
+Lệnh không đổi FAISS, vector cache, ID hoặc thứ tự dòng; không ghi đè CSV đầu vào.
+Sau khi kiểm tra output, thay CSV metadata tương ứng bằng bản đã chuyển. Không
+chạy chuyển đổi lại cho output notebook mới: notebook đã xuất đúng relative.
+
+Chuyển cùng bộ `keyframe.faiss`, `metadata.csv`, `vectors_fp32.npy`: ID và thứ
+tự dòng phải khớp nhau. Cache FP32 dùng lại giữa các máy; không tạo lại theo
+CPU/GPU. Đổi dữ liệu/thứ tự index mới cần xuất lại bộ tương ứng. Môi trường
+đích cần FAISS tương thích.
+
+Notebook `package_v3c1_colab.ipynb`: tải embedding/map từ Drive → kiểm tra và
+giải nén → build visual FAISS/cache → reload, self-query 10 vector và đo thời
+gian → đóng `event-retrieval-system.zip`. ZIP có trực tiếp `data/`; giải nén
+vào gốc repo đích. Không tải ảnh/video hoặc publish public tự động. Đóng toàn
+bộ data hiện có, kể cả range khác; cache tải/credentials nằm ngoài data.
+Warm-up tách khỏi 10 query đo; không đo encode ảnh/text hay chất lượng semantic.
+Kiểm thử relocation/cache/temporal: `python -m unittest tests.test_portable_index -v`.
+Kiểm thử preprocess, color, HTTP media và segment index:
+`python -m unittest tests.test_path_contract -v`.
+
+Luồng OCR mặc định thống nhất: `data/keyframes` → `data/ocr_raw` (extract) →
+`data/ocr` (postprocess) → Elasticsearch. Trong mỗi thư mục, giữ nhóm V3C/LHE
+và video ID. Config nằm tại `backend/configs/ocr_extraction.yaml`; chạy extract,
+post và index từ backend bằng `python -m scripts.ocr.extract.run`,
+`python -m scripts.ocr.post.run`, `python -m scripts.ocr.index.run --dataset v3c`.
+Thay đổi config không di chuyển/xóa dữ liệu OCR cũ. Nếu đã có JSON hoàn chỉnh,
+đặt chúng dưới `data/ocr/<DATASET>/` để index, không cần trích xuất lại ảnh.
+ZIP data không chứa Docker volume Elasticsearch: máy đích cần nạp JSON vào
+Elasticsearch hoặc phục hồi ES snapshot riêng. Không cần chạy OCR lại từ đầu.
+
+Qwen đặt hậu tố thư mục theo engine thực tế đã load, chỉ một lần:
+`embeddings_qwen3_vl_embedding_2b_vllm/keyframe/<DATASET>/<video>/<frame>.npy`.
+Nếu log notebook hiện `_vllm_vllm` rồi báo thiếu vector, cập nhật
+`src/embedding_extraction/pipeline/extract_embeddings.py` trong checkout Kaggle;
+đó là lỗi đường dẫn output, không chứng minh ZIP keyframe hỏng. Lỗi extraction
+Qwen được truyền ra CLI để job không báo thành công khi chưa ghi đủ vector.
+Notebook host build lại visual FAISS và cache từ vector vừa tải mỗi lần chạy
+cell chuẩn bị index, tránh dùng index của range cũ. Khi tự build lại FAISS ngoài
+notebook, cần build lại cache cùng lần để giữ đúng thứ tự vector/metadata.
+
 Chạy từ thư mục `backend/` sau khi có embedding `.npy` và map CSV:
 
 ```bash

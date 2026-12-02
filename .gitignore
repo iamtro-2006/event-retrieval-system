@@ -29,3 +29,8 @@ backend/notebooks/.resolve-output.txt
 
 # Local scope regression dependencies
 .scope-test-deps/
+.runtime-python/
+.runtime-tools/
+
+# Local SAM3 notebook overlays, instance masks and reports.
+**/sam3_output/

@@ -27,7 +27,7 @@ class TemporalMatch:
 def _load_embedding(path: str | Path) -> np.ndarray:
     path = Path(path)
     if not path.is_absolute():
-        path = Path(__file__).resolve().parents[2] / path
+        raise ValueError("Temporal embedding paths must be resolved when loading index metadata")
     emb = np.asarray(np.load(path), dtype=np.float32).reshape(-1)
     norm = np.linalg.norm(emb)
     return emb / norm if norm > 1e-12 else emb

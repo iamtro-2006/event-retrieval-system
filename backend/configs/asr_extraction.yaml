@@ -11,7 +11,7 @@ elasticsearch:
 
 
 dataset:
-  root: "data/processed/asr"
+  root: "../data/asr"
 
 # Offline extraction via scripts.asr.extract.run. Video/output paths come from
 # datasets.* in app.yaml, matching scripts.asr.index.run.

@@ -1,5 +1,7 @@
 """Offline checks for V3C SFTP selection and isolated sequential jobs."""
 from pathlib import Path
+import ast
+import json
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -10,6 +12,103 @@ from src.keyframe_extraction import remote_jobs as jobs
 
 
 class RemoteJobTests(unittest.TestCase):
+    def test_global_v3c_range_uses_requested_ids_and_crosses_collections(self):
+        groups, ranges = jobs.v3c_range_selection(2017, 2095)
+        self.assertEqual(groups, ['V3C1'])
+        self.assertEqual(ranges, {'V3C1': (2017, 2095)})
+        entries = [dict(Name=f'{n:05d}.mp4', Size=10) for n in range(2017, 2096)]
+        selected = jobs.select_gdrive_jobs(entries, groups, ranges)
+        self.assertEqual([j['video_id'] for j in selected], [f'{n:05d}' for n in range(2017, 2096)])
+        self.assertEqual(jobs.v3c_range_selection(7475, 7476),
+                         (['V3C1', 'V3C2'], {'V3C1': (7475, 7475), 'V3C2': (7476, 7476)}))
+        for first, last in [(0, 1), (2, 1), (1, 28451), (True, 2)]:
+            with self.assertRaises(ValueError): jobs.v3c_range_selection(first, last)
+
+    def test_gdrive_selection_bounds_lists_nested_paths_and_preference(self):
+        entries = [dict(Name='07476.mov', Path='V3C2/videos/07476/07476.mov', Size=12),
+                   dict(Name='07476.MP4', Path='videos/07476.MP4', Size=20),
+                   dict(Name='07477.mp4', Size=30),
+                   dict(Name='07477.srt', Size=2)]
+        selected = jobs.select_gdrive_jobs(entries, ['V3C2'], {'V3C2': (7470, 7477)})
+        self.assertEqual([j['source_name'] for j in selected], ['07476.MP4', '07477.mp4'])
+        self.assertEqual(selected[0]['remote_path'], 'videos/07476.MP4')
+        self.assertTrue(all(jobs._valid_job(j) for j in selected))
+        selected = jobs.select_gdrive_jobs(entries, ['V3C2'], {}, {'V3C2': [7477, 1]})
+        self.assertEqual([j['video_id'] for j in selected], ['07477'])
+        self.assertEqual(jobs.select_gdrive_jobs([], ['V3C2'], {},
+                         {'V3C2': [7477]}, completed={'V3C2/07477'}), [])
+
+    def test_gdrive_rejects_missing_ambiguous_empty_and_unsafe_sources(self):
+        good = dict(Name='00001.mp4', Size=5)
+        for entries, message in [([], 'Missing'), ([good, good], 'Ambiguous'),
+                                 ([dict(good, Size=0)], 'Invalid source video size'),
+                                 ([dict(good, Path='../00001.mp4')], 'Invalid source Drive path')]:
+            with self.subTest(entries=entries), self.assertRaisesRegex(ValueError, message):
+                jobs.select_gdrive_jobs(entries, ['V3C1'], {'V3C1': (1, 1)})
+
+    def test_gdrive_download_uses_drive_config_path_and_verifies_size(self):
+        job = jobs.select_gdrive_jobs([dict(Name='07476.mp4', Path='videos/07476.mp4', Size=5)],
+                                     ['V3C2'], {'V3C2': (7476, 7476)})[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            def run(args):
+                calls.append(args)
+                Path(args[-1]).write_bytes(b'video')
+            work, video = jobs.download_remote_video(job, tmp, 'rclone', 'drive.conf',
+                'iamtro', 'source-id', 'output-id', run)
+            self.assertEqual(video.read_bytes(), b'video')
+            self.assertIn('source-id', calls[0])
+            self.assertEqual(calls[0][1:3], ['--config', 'drive.conf'])
+            self.assertEqual(calls[0][-2], 'iamtro:videos/07476.mp4')
+            with self.assertRaisesRegex(ValueError, 'wrong size'):
+                jobs.download_remote_video(dict(job, source_bytes=6), tmp, 'rclone', 'drive.conf',
+                    'iamtro', 'source-id', 'output-id', run)
+            with self.assertRaisesRegex(ValueError, 'Invalid source job'):
+                jobs.download_remote_video(job, tmp, 'rclone', 'drive.conf',
+                    'iamtro', 'output-id', 'output-id', run)
+
+    def test_notebook_defaults_and_source_routing_without_sftp_config(self):
+        nb = json.loads((Path(__file__).resolve().parents[1]/'notebooks/vlm_keyframes.ipynb').read_text(encoding='utf-8'))
+        config = ast.parse(''.join(nb['cells'][1]['source']))
+        assignments = {n.targets[0].id: ast.literal_eval(n.value) for n in config.body
+                       if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                       and isinstance(n.value, ast.Constant)}
+        self.assertEqual(assignments['DOWNLOAD_SOURCE'], 'gdrive')
+        self.assertEqual(assignments['V3C_DOWNLOAD_ROOT_FOLDER_ID'], '1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il')
+        setup = 'RCLONE_CONFIG=' + ''.join(nb['cells'][5]['source']).split('RCLONE_CONFIG=', 1)[1]
+        for mode in ('gdrive', 'sftp'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                drive_config = root/'drive.conf'
+                drive_config.write_text('test')
+                sftp_config = root/'optional-sftp.conf'
+                if mode == 'sftp': sftp_config.write_text('test')
+                env = dict(WORK=root, RCLONE_CONFIG_SOURCE=drive_config,
+                           RCLONE_SFTP_CONFIG_SOURCE=sftp_config, DATASET='V3C',
+                           DOWNLOAD_SOURCE=mode, DOWNLOAD_ROOT_FOLDER_ID='source-id',
+                           UPLOAD_ROOT_FOLDER_ID='output-id', SFTP_REMOTE='stfp',
+                           SFTP_VIDEO_SUBDIR='videos', DATASET_GROUPS=['V3C2'],
+                           VIDEO_ID_RANGES={'V3C2': (7476, 7476)}, VIDEO_ID_LIST={},
+                           START_VIDEO_ID=2017, END_VIDEO_ID=2095,
+                           v3c_range_selection=jobs.v3c_range_selection,
+                           rclone='rclone', RCLONE_REMOTE='iamtro', json=json)
+                import shutil
+                import subprocess
+                env.update(shutil=shutil, subprocess=subprocess)
+                with patch.object(jobs, 'select_gdrive_jobs', return_value=[dict(source_name='07476.mp4')]) as drive, \
+                        patch.object(jobs, 'select_sftp_jobs', return_value=[dict(source_name='07476.mp4')]) as sftp, \
+                        patch.object(subprocess, 'check_output', return_value='[]') as listing:
+                    env.update(select_gdrive_jobs=drive, select_sftp_jobs=sftp)
+                    exec(setup, env)
+                    self.assertEqual(drive.call_count, int(mode == 'gdrive'))
+                    self.assertEqual(sftp.call_count, int(mode == 'sftp'))
+                    self.assertEqual(listing.call_count, int(mode == 'gdrive'))
+                    selected_args = (drive if mode == 'gdrive' else sftp).call_args.args
+                    self.assertEqual(selected_args[-2:], (['V3C1'], {'V3C1': (2017, 2095)}))
+                    if mode == 'gdrive':
+                        self.assertIsNone(env['SFTP_CONFIG'])
+                        self.assertIn('--recursive', listing.call_args.args[0])
+
     def test_video_batches_download_then_extract_then_upload(self):
         records = [dict(source_name=f'{i}.mp4', video_id=str(i)) for i in range(5)]
         events = []

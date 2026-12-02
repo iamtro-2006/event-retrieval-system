@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import re
 
 import faiss
 import numpy as np
 import pandas as pd
 from tqdm.auto import tqdm
+from src.utils.config import BACKEND_ROOT, METADATA_PATH_COLUMNS, portable_data_path
 
 
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"]
@@ -26,7 +28,7 @@ def collect_embedding_files(embeddings_root: str | Path) -> list[Path]:
 	# Shared Qwen storage also contains source-specific ASR/caption trees.
 	# The visual index builder must only ingest dataset/video/frame vectors.
 	return sorted(path for path in embeddings_root.rglob("*.npy")
-	              if path.relative_to(embeddings_root).parts[0].casefold() not in {"asr", "caption"})
+				  if path.relative_to(embeddings_root).parts[0].casefold() not in {"asr", "caption"})
 
 
 def parse_keyframe_stem(stem: str) -> dict:
@@ -89,6 +91,7 @@ def find_keyframe_path(
 	dataset: str,
 	video_id: str,
 	parsed: dict,
+	image_names: set[str] | None = None,
 ) -> Path:
 	video_dir = keyframes_root / dataset / video_id
 
@@ -101,7 +104,8 @@ def find_keyframe_path(
 	for name in candidate_names:
 		for ext in IMAGE_EXTENSIONS:
 			path = video_dir / f"{name}{ext}"
-			if path.exists():
+			found = os.path.normcase(path.name) in image_names if image_names is not None else path.exists()
+			if found:
 				return path
 
 	return video_dir / f"{parsed['keyframe_id_str']}.jpg"
@@ -126,7 +130,12 @@ def load_map_row(
 	map_path: Path,
 	video_id: str,
 	parsed: dict,
+	map_cache: dict | None = None,
 ) -> dict:
+	key = (map_path, video_id)
+	if map_cache is not None and key in map_cache:
+		by_id, by_frame = map_cache[key]
+		return by_id.get(parsed["keyframe_id_int"], by_frame.get(parsed.get("frame_idx_from_name"), {}))
 	if not map_path.exists():
 		return {}
 
@@ -144,6 +153,17 @@ def load_map_row(
 
 	keyframe_id = parsed["keyframe_id_int"]
 	frame_idx = parsed.get("frame_idx_from_name")
+
+	if map_cache is not None:
+		by_id, by_frame = {}, {}
+		for row in df.to_dict(orient="records"):
+			if "keyframe_id" in row:
+				by_id.setdefault(int(row["keyframe_id"]), row)
+			if "frame_idx" in row and pd.notna(row["frame_idx"]):
+				by_frame.setdefault(int(row["frame_idx"]), row)
+		map_cache.clear()  # Paths are sorted by video; bound memory to one map.
+		map_cache[key] = (by_id, by_frame)
+		return by_id.get(keyframe_id, by_frame.get(frame_idx, {}))
 
 	if "keyframe_id" in df.columns:
 		rows = df[df["keyframe_id"].astype(int) == int(keyframe_id)]
@@ -166,28 +186,43 @@ def build_matrix_and_metadata(
 	map_keyframes_root: str | Path,
 	collection: str | None = None,
 	source_groups: list[str] | None = None,
+	video_ids: list[str] | None = None,
 ):
 	embeddings_root = Path(embeddings_root)
 	keyframes_root = Path(keyframes_root)
 	map_root = Path(map_keyframes_root)
+	embeddings_root = embeddings_root if embeddings_root.is_absolute() else BACKEND_ROOT / embeddings_root
+	keyframes_root = keyframes_root if keyframes_root.is_absolute() else BACKEND_ROOT / keyframes_root
+	map_root = map_root if map_root.is_absolute() else BACKEND_ROOT / map_root
 
 	embedding_paths = collect_embedding_files(embeddings_root)
 	if source_groups:
 		allowed = {group.casefold() for group in source_groups}
 		embedding_paths = [path for path in embedding_paths
 			if path.relative_to(embeddings_root).parts[0].casefold() in allowed]
+	if video_ids is not None:
+		selected = set(video_ids)
+		embedding_paths = [path for path in embedding_paths
+						   if path.relative_to(embeddings_root).parts[1] in selected]
 
 	if not embedding_paths:
 		raise RuntimeError(f"No embedding files found in: {embeddings_root} for source groups {source_groups}")
 
 	vectors = []
 	records = []
+	map_cache = {}
+	current_video = None
+	image_names = set()
 
 	for embedding_path in tqdm(embedding_paths, desc="Load embeddings", unit="file"):
 		dataset, video_id, parsed = parse_embedding_path(
 			embedding_path=embedding_path,
 			embeddings_root=embeddings_root,
 		)
+		if (dataset, video_id) != current_video:
+			current_video = (dataset, video_id)
+			video_dir = keyframes_root / dataset / video_id
+			image_names = {os.path.normcase(p.name) for p in video_dir.iterdir()} if video_dir.is_dir() else set()
 
 		embedding = np.load(embedding_path).astype(np.float32).reshape(-1)
 		vectors.append(embedding)
@@ -203,12 +238,14 @@ def build_matrix_and_metadata(
 			dataset=dataset,
 			video_id=video_id,
 			parsed=parsed,
+			image_names=image_names,
 		)
 
 		map_row = load_map_row(
 			map_path=map_path,
 			video_id=video_id,
 			parsed=parsed,
+			map_cache=map_cache,
 		)
 
 		records.append({
@@ -244,6 +281,10 @@ def create_faiss_index(
 	if matrix.ndim != 2:
 		raise ValueError(f"Matrix must be 2D, got shape={matrix.shape}")
 	matrix = np.ascontiguousarray(matrix, dtype=np.float32)
+	if not matrix.size or not np.isfinite(matrix).all():
+		raise ValueError("Embedding matrix must be non-empty and contain only finite values")
+	if np.any(np.linalg.norm(matrix, axis=1) <= 1e-12):
+		raise ValueError("Embedding matrix contains zero vectors")
 	dim = matrix.shape[1]
 	metric_name = str(metric).lower()
 	metric_type = faiss.METRIC_INNER_PRODUCT if metric_name == "cosine" else faiss.METRIC_L2
@@ -276,15 +317,25 @@ def save_faiss_index(
 	output_dir: str | Path,
 	index_name: str,
 	metadata_name: str,
+	backend_root: Path | None = None,
 ):
+	root = Path(backend_root or BACKEND_ROOT)
 	output_dir = Path(output_dir)
+	if not output_dir.is_absolute():
+		output_dir = root / output_dir
 	output_dir.mkdir(parents=True, exist_ok=True)
 
 	index_path = output_dir / index_name
 	metadata_path = output_dir / metadata_name
 
 	faiss.write_index(index, str(index_path))
-	metadata.to_csv(metadata_path, index=False, encoding="utf-8-sig")
+	persisted = metadata.copy()
+	for column in METADATA_PATH_COLUMNS:
+		if column in persisted:
+			persisted[column] = persisted[column].map(
+				lambda value: portable_data_path(value, root) if pd.notna(value) and str(value).strip() else value
+			)
+	persisted.to_csv(metadata_path, index=False, encoding="utf-8-sig")
 
 	return index_path, metadata_path
 

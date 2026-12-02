@@ -59,8 +59,8 @@ class KeyframeExtractionPipeline:
                 or not 0 <= self.cfg.keyframe.final_similarity_threshold <= 1):
             raise ValueError('keyframe.final_similarity_threshold must be in [0,1]')
         selection_policy = dict(method='p3_timestamp_quality_v2', budget=None,
-                                shot_mode='clean_shot',
-                                dedup_scope='adjacent_clean_shots_only',
+                                shot_mode='all_ranges_as_general_v1',
+                                dedup_scope='adjacent_shots_only',
                                 final_similarity_threshold=self.cfg.keyframe.final_similarity_threshold,
                                 max_scene_seconds=self.cfg.keyframe.max_scene_seconds,
                                 min_hist_bins=self.cfg.keyframe.min_hist_bins,
@@ -98,7 +98,7 @@ class KeyframeExtractionPipeline:
             map_path = self.maps_dir / video_group / f"{stem}.csv"
             image_dir = self.images_dir / video_group / stem
 
-            raw_scene_path = self.output_dir / '.cache' / 'omni_clean_shot_timeline_v2' / video_group / f'{stem}.scenes.txt'
+            raw_scene_path = self.output_dir / '.cache' / 'omni_general_shot_timeline_v1' / video_group / f'{stem}.scenes.txt'
             if raw_scene_path.exists() and self.cfg.omni.skip_existing:
                 self.logger.info("Reuse scenes: %s", scene_path)
                 scenes = self._load_scenes(raw_scene_path)
@@ -116,7 +116,8 @@ class KeyframeExtractionPipeline:
                 self.cfg.keyframe.max_scene_gap_frames,
             )
             del timeline
-            self.logger.info('Quality + embedding plan: %d/%d frames at %.3g FPS in clean shots',
+            self.logger.info('Omni shots treated as general: %d', len(scenes))
+            self.logger.info('Quality + embedding plan: %d/%d frames at %.3g FPS in general shots',
                              len(plan['frame_indexes']),plan['source_total_frames'],sample_fps)
             cached = load_quality_sampled_cache(
                 feature_path, plan, scenes, self.cfg.keyframe.min_hist_bins,

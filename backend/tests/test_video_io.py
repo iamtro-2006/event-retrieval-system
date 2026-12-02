@@ -197,6 +197,23 @@ class DisplayTimelineTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'unique increasing'):
                         self.probe(packets, video=video, stream=stream | overrides, format_name=fmt)
 
+    def test_distinct_pts_tail_marker_excluded_but_picture_retained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / '00481.mp4'
+            kwargs = dict(video=video, stream=dict(codec_name='h264', is_avc='true',
+                                                  nal_length_size='4'), format_name='mp4')
+            packets = [dict(pts_time=str(t)) for t in [.04, .12, .08, .16]]
+            packets[-1].update(size='5', pos='0')
+            for nal in (b'\x0a', b'\x0b', b'\x01', b'\x05'):
+                with self.subTest(nal=nal):
+                    video.write_bytes(b'\x00\x00\x00\x01' + nal)
+                    result, _ = self.probe(packets, **kwargs)
+                    marker = nal in (b'\x0a', b'\x0b')
+                    np.testing.assert_allclose(result['timestamps'],
+                                               [0., .04, .08] if marker else [0., .04, .08, .12])
+                    self.assertEqual(result['packet_count'], 4)
+                    self.assertEqual(result['non_picture_count'], int(marker))
+
     def test_end_marker_does_not_hide_another_duplicate_or_bad_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / 'test.mp4'

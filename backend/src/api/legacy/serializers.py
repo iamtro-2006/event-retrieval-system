@@ -19,6 +19,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from src.api.legacy.paths import resolve_backend_path
+from src.utils.config import resolve_data_path
 
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
@@ -139,7 +140,7 @@ def resolve_keyframe_path_from_dict(item: dict[str, Any], keyframes_root: Path, 
 
     if keyframe_path:
         keyframe_path = keyframe_path.replace("\\", "/")
-        resolved = resolve_backend_path(backend_dir, keyframe_path)
+        resolved = resolve_data_path(keyframe_path, backend_dir)
         if resolved.exists():
             return str(resolved).replace("\\", "/")
         # The media may live only on a separate host. Keep its source group
@@ -276,7 +277,7 @@ def serialize_matched_sequence(
     return rows
 
 
-def dict_to_result_FAST(item: dict[str, Any], keyframes_root: Path, backend_dir: Path, collection: str = "") -> dict[str, Any]:
+def dict_to_result_FAST(item: dict[str, Any], keyframes_root: Path, backend_dir: Path, collection: str = "", videos_root: Path | None = None) -> dict[str, Any]:
     """High-performance serialization of a metadata row to an API response dictionary."""
     get = item.get  # Localize method lookup for C-speed access
 
@@ -290,7 +291,7 @@ def dict_to_result_FAST(item: dict[str, Any], keyframes_root: Path, backend_dir:
     if not image_rel_path:
         image_rel_path = f"{dataset}/{video_id}/{frame_id_text}.jpg" if dataset else f"{video_id}/{frame_id_text}.jpg"
 
-    videos_root = _videos_root_for_collection(keyframes_root, collection)
+    videos_root = Path(videos_root) if videos_root is not None else _videos_root_for_collection(keyframes_root, collection)
     raw_v_path = find_video_path_from_dict(item, videos_root)
     video_rel_path = _relative_to_media_root(raw_v_path, videos_root)
     if not video_rel_path:

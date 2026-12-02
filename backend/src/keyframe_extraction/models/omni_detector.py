@@ -10,15 +10,6 @@ import torch
 from tqdm import tqdm
 
 
-def clean_shot_ranges(ranges, intra_labels, general_id):
-    """Match OmniShotCut.inference(mode='clean_shot') without host RGB decoding.
-
-    Upstream clean_shot keeps general intra labels and returns ranges only.
-    Source ranges are end-exclusive; conversion to inclusive happens below.
-    """
-    return [span for span, label in zip(ranges, intra_labels) if label == general_id]
-
-
 @contextmanager
 def _cuda_inputs(engine, windows):
     """Only used in a sequential worker; restore upstream globals even on error."""
@@ -48,7 +39,6 @@ def load_omni_detector(cfg):
 def detect_omni_scenes(video: Path, scene_path: Path, cfg, backend: str = 'nvdec',
                        model_cache=None) -> np.ndarray:
     from omnishotcut import engine
-    from omnishotcut.label_correspondence import unique_intra_label_mapping
     detector = (load_omni_detector(cfg) if model_cache is None
                 else model_cache.omni(cfg, load_omni_detector))
     try:
@@ -68,19 +58,18 @@ def detect_omni_scenes(video: Path, scene_path: Path, cfg, backend: str = 'nvdec
                 # the iterable and validation transform so frames stay on CUDA.
                 with tqdm(windows, total=count, desc='OmniShotCut NVDEC', unit='window') as bar, \
                      _cuda_inputs(engine,bar):
-                    ranges, labels, _ = engine._windows_to_ranges(
+                    ranges, _, _ = engine._windows_to_ranges(
                         range(total), detector._model, args, overlap,
                     )
-                # Same postprocessing as public mode='clean_shot', with bounded
-                # GPU windows instead of its full-video host decode/resize.
-                ranges = clean_shot_ranges(ranges, labels, unique_intra_label_mapping['general'])
+                # Treat every detected range as a general shot for keyframe
+                # extraction, regardless of the model's predicted intra label.
         else:
             from src.utils.omni_progress import inference_with_progress
-            ranges = inference_with_progress(detector, video, overlap=cfg.overlap, mode='clean_shot')
+            ranges, _, _ = inference_with_progress(detector, video, overlap=cfg.overlap, mode='default')
         scenes = np.asarray([[int(a), int(b)-1] for a, b in ranges
                              if b > a], dtype=np.int32).reshape(-1, 2)
         if not len(scenes):
-            raise RuntimeError('OmniShotCut returned no clean shots')
+            raise RuntimeError('OmniShotCut returned no shots')
         if np.any(scenes < 0) or np.any(scenes[:, 0] > scenes[:, 1]):
             raise RuntimeError('Invalid OmniShotCut ranges')
         scene_path.parent.mkdir(parents=True, exist_ok=True)

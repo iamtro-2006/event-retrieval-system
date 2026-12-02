@@ -42,11 +42,23 @@ class VlmP3Tests(unittest.TestCase):
                         KeyframeExtractionPipeline(cfg, logging.getLogger('test')).run([Path('test.mp4')])
                     load.assert_not_called()
 
-    def test_clean_shot_matches_upstream_label_filter(self):
-        from src.keyframe_extraction.models.omni_detector import clean_shot_ranges
+    def test_all_predicted_labels_retained_as_general_shots(self):
+        from src.keyframe_extraction.models.omni_detector import detect_omni_scenes
         ranges = [[0, 10], [10, 15], [15, 30]]
-        self.assertEqual(clean_shot_ranges(ranges, [0, 1, 0], 0), [[0, 10], [15, 30]])
-        self.assertEqual(clean_shot_ranges(ranges, [1, 2, 1], 0), [])
+        detector = Mock()
+        models = Mock()
+        models.omni.return_value = detector
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(sys.modules, {'omnishotcut': SimpleNamespace(engine=Mock())}), \
+                patch('src.utils.omni_progress.inference_with_progress',
+                      return_value=(ranges, [0, 1, 2], [0, 1, 1])) as infer:
+            path = Path(tmp) / 'scenes.txt'
+            result = detect_omni_scenes(Path('test.mp4'), path,
+                                        SimpleNamespace(overlap=10), backend='cpu',
+                                        model_cache=models)
+            np.testing.assert_array_equal(result, [[0, 9], [10, 14], [15, 29]])
+            np.testing.assert_array_equal(np.loadtxt(path, dtype=int), result)
+            self.assertEqual(infer.call_args.kwargs['mode'], 'default')
 
     def test_timestamp_regions_are_30_seconds(self):
         times = np.arange(1650) / 30.
@@ -208,7 +220,7 @@ class ResidentModelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.dict(sys.modules, {'omnishotcut': codec, 'omnishotcut.label_correspondence': labels}), \
                 patch.object(omni, 'load_omni_detector', return_value=detector) as load, \
-                patch('src.utils.omni_progress.inference_with_progress', return_value=[[0, 2]]) as infer, \
+                patch('src.utils.omni_progress.inference_with_progress', return_value=([[0, 2]], [0], [0])) as infer, \
                 patch('torch.cuda.empty_cache') as empty:
             for i in range(2):
                 result = omni.detect_omni_scenes(Path(f'{i}.mp4'), Path(tmp)/f'{i}.txt',

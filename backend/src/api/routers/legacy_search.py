@@ -150,7 +150,7 @@ def _serialize_result_frame(results_df: pd.DataFrame, paths: LegacyPaths) -> lis
         "color_score",
     ] if c in results_df.columns]
     records = results_df[cols_to_keep].to_dict(orient="records")
-    return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key) for rec in records]
+    return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for rec in records]
 
 
 @router.get("/api/frame-info")
@@ -166,7 +166,7 @@ async def get_frame_info(
 
     def _fetch():
         row = find_metadata_row(clip_index, video_id, keyframe_id)
-        return dict_to_result_FAST(row.to_dict(), paths.keyframes_root, paths.backend_dir, paths.dataset_key)
+        return dict_to_result_FAST(row.to_dict(), paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root)
 
     return await run_in_threadpool(_fetch)
 
@@ -229,7 +229,7 @@ async def get_video_preview(
             values = pd.to_numeric(rows[time_col], errors="coerce")
             target_sec = float(timestamp_ms) / 1000.0
             row = rows.loc[(values - target_sec).abs().idxmin()]
-        result = dict_to_result_FAST(row.to_dict(), paths.keyframes_root, paths.backend_dir, paths.dataset_key)
+        result = dict_to_result_FAST(row.to_dict(), paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root)
         if timestamp_ms is not None:
             result["is_preview_timestamp"] = True
             result["timestamp"] = float(timestamp_ms) / 1000.0
@@ -263,7 +263,7 @@ async def get_video_keyframes(
         if rows.empty:
             raise HTTPException(status_code=404, detail=f"Video not found: {video_id}")
         items = build_video_keyframes(rows.to_dict(orient="records"), lambda record:
-            dict_to_result_FAST(record, paths.keyframes_root, paths.backend_dir, paths.dataset_key))
+            dict_to_result_FAST(record, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root))
         return {"video_id": str(video_id), "keyframes": items}
     return await run_in_threadpool(_fetch)
 
@@ -394,7 +394,7 @@ async def search_api(
                 "asr_score", "segment_id", "playback_start",
             ] if c in results_df.columns]
             records = results_df[cols_to_keep].to_dict(orient="records")
-            return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key) for rec in records]
+            return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for rec in records]
 
         results = await run_in_threadpool(_serialize_results)
     except Exception as exc:
@@ -704,7 +704,7 @@ async def search_fusion_api(
     try:
         def _serialize_results():
             records = fused_df.to_dict(orient="records")
-            return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key) for rec in records]
+            return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for rec in records]
 
         results = await run_in_threadpool(_serialize_results)
     except Exception as exc:
@@ -760,7 +760,7 @@ async def get_surrounding_frames(
 
         frames = []
         for rec in records:
-            item = dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key)
+            item = dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root)
             item["is_surround_center"] = safe_int(item.get("frame_id"), -1) == target_keyframe_id
             item["surround_offset"] = safe_int(item.get("frame_id"), 0) - target_keyframe_id
             frames.append(item)
@@ -819,7 +819,7 @@ async def similarity_search_api(
         }
 
     def _parse():
-        return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key) for rec in df_results.to_dict(orient="records")]
+        return [dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for rec in df_results.to_dict(orient="records")]
 
     results = await run_in_threadpool(_parse)
 
@@ -827,5 +827,5 @@ async def similarity_search_api(
         "query": f"similarity:{payload.video_id}/{payload.frame_id:06d}",
         "search_mode": "similarity", "model_key": resolved_model_key,
         "latency_ms": latency_ms, "count": len(results),
-        "source": dict_to_result_FAST(source_dict_data, paths.keyframes_root, paths.backend_dir, paths.dataset_key), "results": results,
+        "source": dict_to_result_FAST(source_dict_data, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root), "results": results,
     }

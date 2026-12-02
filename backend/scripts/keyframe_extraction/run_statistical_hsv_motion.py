@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import shutil
 import time
+import sys
 
 import av
 import cv2
@@ -15,6 +16,8 @@ import pandas as pd
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT / "backend"))
+from src.utils.config import resolve_data_path
 
 
 def parse_args() -> argparse.Namespace:
@@ -214,8 +217,8 @@ def _keyframe_rows(scene_rows: list[dict[str, object]], video_id: str, fps: floa
 
 def main() -> None:
     args = parse_args()
-    video = args.video.resolve()
-    output_root = args.output_dir.resolve()
+    video = resolve_data_path(args.video)
+    output_root = resolve_data_path(args.output_dir)
     image_dir = output_root / "keyframes" / video.parent.name / video.stem
     map_path = output_root / "map_keyframes" / video.parent.name / f"{video.stem}.csv"
     scene_path = output_root / "scenes" / video.parent.name / f"{video.stem}.csv"

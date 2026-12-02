@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 import yaml
 
@@ -17,8 +18,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 
 
 def backend_path(value: str | Path) -> Path:
-    path = Path(value)
-    return path if path.is_absolute() else BACKEND_DIR / path
+    return resolve_data_path(value, BACKEND_DIR)
 
 
 def main() -> None:
@@ -41,9 +41,9 @@ def main() -> None:
         app_cfg = yaml.safe_load(file) or {}
     dataset = app_cfg["datasets"]["available"][args.dataset]
     group = args.dataset.upper()
-    input_dir = args.input_dir or backend_path(dataset["videos_root"]) / group
-    scenes_dir = args.scenes_dir or backend_path(dataset["root"]) / "scenes" / group
-    output_dir = args.output_dir or backend_path(dataset["root"]) / "captions" / group
+    input_dir = backend_path(args.input_dir) if args.input_dir is not None else backend_path(dataset["videos_root"]) / group
+    scenes_dir = backend_path(args.scenes_dir) if args.scenes_dir is not None else backend_path(dataset["root"]) / "scenes" / group
+    output_dir = backend_path(args.output_dir) if args.output_dir is not None else backend_path(dataset["root"]) / "captions" / group
 
     level = logging.INFO if verbose_logging() else logging.WARNING
     logging.basicConfig(level=level, stream=sys.stdout,

@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from src.utils.config import resolve_data_path
 from typing import Callable
 
 from tqdm import tqdm
@@ -137,8 +138,8 @@ class PostOCRPipeline:
 
         pp_cfg = cfg["post_process"]
 
-        self.input_root = Path(pp_cfg["input_root"])
-        self.output_root = Path(pp_cfg["output_root"])
+        self.input_root = resolve_data_path(pp_cfg["input_root"])
+        self.output_root = resolve_data_path(pp_cfg["output_root"])
         self.skip_existing = bool(pp_cfg.get("skip_existing", False))
 
         # --- Buoc 2a/2b/2c (MOI, dac thu VLM) -- bat/tat rieng tung buoc,
@@ -213,7 +214,7 @@ class PostOCRPipeline:
                     f"'hunspell', hoac 'combined')."
                 )
 
-            domain_vocab_path = pc_cfg.get("domain_vocab_path")
+            domain_vocab_path = resolve_data_path(pc_cfg["domain_vocab_path"]) if pc_cfg.get("domain_vocab_path") else None
             if domain_vocab_path and Path(domain_vocab_path).exists():
                 self.domain_vocab = load_domain_vocab(domain_vocab_path)
                 self.logger.info(
@@ -227,7 +228,7 @@ class PostOCRPipeline:
                     domain_vocab_path,
                 )
 
-            bigram_path = pc_cfg.get("bigram_table_path")
+            bigram_path = resolve_data_path(pc_cfg["bigram_table_path"]) if pc_cfg.get("bigram_table_path") else None
             self.bigram_table = bigram_rerank.load_bigram_table(
                 bigram_path if bigram_path else bigram_rerank.DEFAULT_BIGRAM_PATH
             )

@@ -20,6 +20,16 @@ No ASR Elasticsearch connection is created at startup. Legacy ES ASR scripts rem
 
 ## Search
 
+Visual metadata paths on disk are relative to `backend/`; the index loader
+resolves them once before passing records to retrievers. Scope, frame identity,
+FAISS row order and scoring are unchanged. Copy FAISS, metadata and FP32 cache
+together. See `PIPELINE_GUIDE.md` for legacy absolute paths and packaging;
+run `python -m unittest tests.test_portable_index -v` for relocation checks.
+Absolute paths in old visual metadata require explicit CSV conversion with the
+original backend directory; the loader does not infer or probe another data
+root. `tests.test_path_contract` covers preprocess, color identities, segment
+artifact relocation, configured video roots and both HTTP media URL styles.
+
 Caption segments first receive every keyframe inside their shot. A keyframe outside all shots is assigned to the caption with the nearest start/end boundary. ASR segments receive one representative keyframe from each caption shot they overlap; if an ASR segment overlaps no shot, it receives the nearest keyframe before and after the segment when available. A frame can belong to multiple segments. CSV stores relation and offset. Playback starts at ASR start even when the thumbnail is later. The API regenerates these maps at startup; existing text embeddings do not need rebuilding when only mapping policy changes.
 
 Caption extraction defaults to `extraction.shot_source: keyframes`: `--scenes-dir` must contain the final scene files emitted by keyframe extraction. Missing files cause an explicit error; even `--overwrite` never reruns or overwrites the shared scene detector output. Legacy detection is available only with `shot_source: detect`. Each source scene is one complete caption window, with no 10-second splitting, minimum-duration removal, or final duplicate merging. Profiles `24x448`, `16x448`, `12x448` set maximum sampled frames per scene input; sampling spans the entire scene. Default is `16x448`; the 24-frame profile reserves at least 8192 context tokens. Short scenes can yield fewer frames. Uniform-frame filtering can still omit a scene, so sharing boundaries does not guarantee every scene has a caption. Existing V3C captions must be regenerated from matching scene artifacts; no missing boundaries are inferred from keyframe spacing. `notebooks/extract_caption.ipynb` downloads matching scene files using `SCENES_ROOT_FOLDER_ID` or `SCENES_LOCAL_SOURCE` and selects `CAPTION_PROFILE` before running extraction.

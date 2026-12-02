@@ -8,7 +8,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from src.utils.config import load_config
+from src.utils.config import load_config, resolve_data_path
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,8 +36,8 @@ def main() -> None:
     if args.video is None and (args.method != 'vlm' or args.input_dir is None):
         raise SystemExit("--video is required, or use --method vlm --input-dir")
 
-    video = args.video.resolve() if args.video else None
-    output_dir = args.output_dir.resolve()
+    video = resolve_data_path(args.video) if args.video else None
+    output_dir = resolve_data_path(args.output_dir)
 
     if args.method == "distribution":
         # Keep the statistically strongest pipeline as the single distribution entrypoint.
@@ -76,7 +76,7 @@ def main() -> None:
         config_path = BACKEND_ROOT / config_path
     cfg = load_config(config_path)
     if args.input_dir is not None:
-        cfg.paths.input_dir = args.input_dir.resolve()
+        cfg.paths.input_dir = resolve_data_path(args.input_dir)
     elif args.video is not None:
         cfg.paths.input_dir = video.parent
     cfg.paths.output_dir = output_dir

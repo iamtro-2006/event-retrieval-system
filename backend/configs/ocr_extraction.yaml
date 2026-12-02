@@ -17,7 +17,7 @@ elasticsearch:
 
 # Root folder of per-video OCR json files: <root>/<dataset>/<video_id>.json
 dataset:
-  root: "data/processed/ocr"
+  root: "../data/ocr"
 
 # =========================================================
 # Mock data generation (used by scripts/ocr/mock_data.py)
@@ -36,10 +36,10 @@ mock:
 # OCR Extraction (used by scripts/ocr/extract/run.py)
 # =========================================================
 extraction:
-  input_keyframes_root: "data/processed/keyframes"
-  output_root: "data/processed/ocr"
+  input_keyframes_root: "../data/keyframes"
+  output_root: "../data/ocr_raw"
 
-  visualize_dir: "data/processed/ocr_visuals"
+  visualize_dir: "../data/ocr_visuals"
   visualized: false
 
   batch_size: 24
@@ -104,8 +104,8 @@ extraction:
 # Post-OCR processing (runs on extracted JSON without rerunning OCR)
 # =========================================================
 post_process:
-  input_root: "../data/ocr_new"
-  output_root: "../data/ocr_post"
+  input_root: "../data/ocr_raw"
+  output_root: "../data/ocr"
   skip_existing: false
 
   dedupe: true

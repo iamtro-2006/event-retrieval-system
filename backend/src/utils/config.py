@@ -3,7 +3,83 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import os
+import ntpath
+import posixpath
+from pathlib import PureWindowsPath, PurePosixPath
 import yaml
+
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+METADATA_PATH_COLUMNS = ("keyframe_path", "embedding_path", "map_path")
+
+
+def resolve_data_path(value: str | Path, backend_root: Path | None = None) -> Path:
+    """Resolve config/input paths from backend/, without guessing another root."""
+    root = Path(os.path.abspath(backend_root or BACKEND_ROOT))
+    text = str(value).replace("\\", "/")
+    path = Path(text)
+    absolute = path.is_absolute() or PureWindowsPath(text).is_absolute() or PurePosixPath(text).is_absolute()
+    if absolute:
+        if not path.is_absolute():
+            raise ValueError(f"Cannot use a foreign absolute path on this platform: {text}")
+        return path
+    return Path(os.path.abspath(root / path))
+
+
+def portable_data_path(value: str | Path, backend_root: Path | None = None) -> str:
+    """Serialize a path relative to backend/ with platform-independent slashes."""
+    root = Path(os.path.abspath(backend_root or BACKEND_ROOT))
+    path = Path(str(value).replace("\\", "/"))
+    if not path.is_absolute():
+        path = root / path
+    return Path(os.path.relpath(os.path.abspath(path), root)).as_posix()
+
+
+def resolve_metadata_paths(metadata, backend_root: Path | None = None):
+    """Normalize a loaded table once, before retrievers receive its records."""
+    metadata = metadata.copy()
+    for column in METADATA_PATH_COLUMNS:
+        if column in metadata:
+            # Resolve unique strings once; map_path is shared by many frames.
+            values = metadata[column].dropna().unique()
+            for value in values:
+                text = str(value).replace("\\", "/")
+                if PureWindowsPath(text).is_absolute() or PurePosixPath(text).is_absolute():
+                    raise ValueError(
+                        f"Metadata {column} must be relative to backend/: {text}. "
+                        "Convert old metadata explicitly with scripts.retrieval.run "
+                        "--task relativize-metadata --source-backend <original backend path>."
+                    )
+            lookup = {v: str(resolve_data_path(v, backend_root)) for v in values if str(v).strip()}
+            metadata[column] = metadata[column].map(lambda v: lookup.get(v, v))
+    return metadata
+
+
+def relativize_metadata(metadata, source_backend: str | Path):
+    """Explicitly convert an old CSV using its original backend, without file probing."""
+    original = str(source_backend).replace("\\", "/")
+    windows = PureWindowsPath(original).is_absolute()
+    if not windows and not PurePosixPath(original).is_absolute():
+        raise ValueError("source_backend must be the original absolute backend directory")
+    result = metadata.copy()
+    def convert(value):
+        if not isinstance(value, str) or not value.strip():
+            return value
+        text = value.replace("\\", "/")
+        if PureWindowsPath(text).is_absolute():
+            if not windows:
+                raise ValueError(f"Path and source backend use different platforms: {text}")
+            return ntpath.relpath(text, original).replace("\\", "/")
+        if PurePosixPath(text).is_absolute():
+            if windows:
+                raise ValueError(f"Path and source backend use different platforms: {text}")
+            return posixpath.relpath(text, original)
+        return text
+    for column in METADATA_PATH_COLUMNS:
+        if column in result:
+            result[column] = result[column].map(convert)
+    return result
 
 
 @dataclass
@@ -94,8 +170,8 @@ def _as_bool(value: Any, default: bool = False) -> bool:
 
 
 def load_config(config_path: str | Path) -> AppConfig:
-    config_path = Path(config_path).resolve()
-    root = config_path.parent.parent
+    config_path = resolve_data_path(config_path)
+    root = BACKEND_ROOT
     raw: dict[str, Any] = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
 
     project = raw.get("project", {})

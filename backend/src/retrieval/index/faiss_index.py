@@ -38,6 +38,7 @@ import torch
 from PIL import Image
 
 from src.embedding_extraction.models.registry import load_model
+from src.utils.config import resolve_metadata_paths
 
 # Cột metadata FAISS copy nguyên văn khi enrich OCR/ASR hits (orchestrator.py),
 # để OCR/ASR trả về shape giống hệt semantic search.
@@ -185,6 +186,7 @@ class FaissIndex:
                 f"rows={len(self.metadata)}, ntotal={self.index.ntotal}"
             )
 
+        self.metadata = resolve_metadata_paths(self.metadata)
         self.metadata.reset_index(drop=True, inplace=True)
         self.metadata["_faiss_id"] = np.arange(len(self.metadata), dtype=np.int64)
         self.metadata_records: list[dict] = self.metadata.to_dict(orient="records")
@@ -210,6 +212,11 @@ class FaissIndex:
                 )
         self.preprocess = loaded.preprocess
         self.embedding_dim = loaded.embedding_dim
+        if self.embedding_dim != self.index.d:
+            raise ValueError(
+                f"Model/index dimension mismatch for '{self.model_key}': "
+                f"model={self.embedding_dim}, index={self.index.d}"
+            )
         self.supports_text = loaded.supports_text
         if vector_cache_mode is None:
             vector_cache_mode = "ram" if bool(cache_index_vectors) else "none"

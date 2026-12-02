@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from src.utils.config import resolve_data_path
 
 from src.retrieval.segment_data import (SegmentMaps, build_maps, fingerprint,
                                         load_segment_files, load_segments)
@@ -19,7 +20,7 @@ def main():
     parser.add_argument('--batch-size', type=int, default=8)
     parser.add_argument('--sources', nargs='+', choices=['asr', 'caption'], default=['asr', 'caption'])
     parser.add_argument('--embeddings-root', type=Path,
-                        help='Optional Qwen root containing <source>/<DATASET>/<video_id>/<segment_number>.npy vectors')
+                        help='Qwen root relative to backend/ (or absolute), containing <source>/<DATASET>/<video_id>/<segment_number>.npy vectors')
     parser.add_argument('--maps-only', action='store_true')
     parser.add_argument('--fallback-tau', type=float, default=5.)
     parser.add_argument('--fallback-right-weight', type=float, default=2.)
@@ -29,7 +30,7 @@ def main():
     if args.batch_size < 1:
         parser.error('--batch-size must be positive')
 
-    root = args.data_root.resolve()
+    root = resolve_data_path(args.data_root)
     print('Mapping:', build_maps(root, args.dataset, args.fallback_tau, args.fallback_right_weight), flush=True)
     if args.maps_only:
         return
@@ -39,9 +40,7 @@ def main():
     from src.embedding_extraction.models.backends.qwen_vllm import QwenVllmEncoder
     from src.retrieval.indexer.faiss.vector_cache import build_vector_cache
 
-    embeddings_root = args.embeddings_root
-    if embeddings_root is not None and not embeddings_root.is_absolute():
-        embeddings_root = root / embeddings_root
+    embeddings_root = resolve_data_path(args.embeddings_root) if args.embeddings_root is not None else None
     encoder = QwenVllmEncoder() if embeddings_root is None else None
     try:
         for source in args.sources:

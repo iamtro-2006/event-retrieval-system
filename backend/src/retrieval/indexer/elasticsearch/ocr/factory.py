@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from src.utils.config import resolve_data_path
 from typing import Any
 
 import yaml
@@ -12,7 +13,7 @@ from src.retrieval.indexer.elasticsearch.ocr.repository import OCRRepository
 
 def load_ocr_config(config_path: str | Path = "configs/ocr_extraction.yaml") -> dict[str, Any]:
     """Load the OCR configuration YAML file."""
-    config_path = Path(config_path)
+    config_path = resolve_data_path(config_path)
     with config_path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 

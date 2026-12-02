@@ -26,6 +26,7 @@ import torch
 
 from src.embedding_extraction.models.backends.base import EncoderWrapper, LoadedModel
 from src.utils.device import resolve_device
+from src.utils.config import resolve_data_path
 
 
 def _canonical_model_name(model_name: str) -> str:
@@ -35,7 +36,7 @@ def _canonical_model_name(model_name: str) -> str:
 
 def _import_official_package(repo_path: str | None = None):
     if repo_path:
-        resolved = Path(repo_path).expanduser().resolve()
+        resolved = resolve_data_path(Path(repo_path).expanduser())
         if not resolved.exists():
             raise FileNotFoundError(
                 f"Perception Models repo not found at '{resolved}'. "

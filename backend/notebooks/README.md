@@ -1,6 +1,9 @@
 # Notebooks
 
-- `vlm_keyframes.ipynb`: từng video Drive → OmniShotCut clean_shot → timestamp 3 FPS / vùng tối đa 30 giây → GPU quality + PE-Core-L14-336 → P3 common/medoid/unique + MMR budget=None → dedup cosine >0,96 chỉ giữa shot kề nhau → JPG → scene cuối → ZIP/upload/cleanup.
+- `package_v3c1_colab.ipynb`: Colab CPU, ID 00001–07475, chỉ map + Qwen/vLLM embedding. Chuẩn bị repo cập nhật tại `/content/event-retrieval-system`, config rclone tại `/content/rclone.conf`. Năm bước: tải → kiểm kê/validate/giải nén đúng cây data → build FAISS/metadata relative/cache FP32 → reload và test 10 query có warm-up, thời gian từng query/mean/min/max → đóng `event-retrieval-system.zip` chứa trực tiếp `data/`. Mặc định dừng nếu thiếu/hỏng, chỉ cho thiếu khi bật rõ `SKIP_MISSING_VIDEOS`. ZIP chứa toàn bộ data hiện có, gồm các range cũ; giải nén vào gốc repo đích. Không cần token Kaggle, không publish public. Cache tải ở ngoài repo/data; cần đủ chỗ cho data, index/cache và ZIP cuối. Các file `package_v3c1_*_cell.py` là cell rời của luồng cũ, không dùng để thay cell của notebook năm bước này.
+
+- [`visual_grounding/sam3_visual_grounding.ipynb`](visual_grounding/sam3_visual_grounding.ipynb): thử nghiệm SAM3 trên tập ảnh, chọn class tự nhập hoặc vocab LVIS rút gọn 618 object / 7.416 prompt màu; plot mask + bbox + nhãn. [Hướng dẫn và bảng mapping](visual_grounding/README.md). Độc lập với pipeline VLM keyframe và search API.
+- `vlm_keyframes.ipynb`: từng video Drive → OmniShotCut mọi khoảng coi là general → timestamp 3 FPS / vùng tối đa 30 giây → GPU quality + PE-Core-L14-336 → P3 common/medoid/unique + MMR budget=None → dedup cosine >0,96 chỉ giữa shot kề nhau → JPG → scene cuối → ZIP/upload/cleanup.
 - `compress_video.ipynb`: tải từng video từ Drive nguồn, NVDEC → CUDA resize → HEVC NVENC 480p, upload vào `videos/` của Drive đích. Cell cuối in tiến độ rclone và FFmpeg.
 - `extract_embedding.ipynb`: chọn `DATASET=V3C` hoặc `DATASET=LHE`, trích xuất Qwen3-VL-Embedding-2B qua vLLM từ ZIP keyframe và upload ZIP vector.
 - `extract_ocr_paddle.ipynb`: tải ZIP keyframe theo dải video ID từ Drive, clone nhánh `vbs-dev`, cài PP-OCRv6 trong venv riêng để tránh xung đột NCCL với Torch GPU của Kaggle, dùng model chọn trong `configs/ocr_extraction.yaml`, rồi upload JSON OCR thô theo lô 10 video.
@@ -16,7 +19,7 @@ Caption speed labels: sau shot detection, SpeedPredictor gắn nhãn toàn bộ 
 ## VLM keyframes trên Kaggle T4
 
 `vlm_keyframes.ipynb` là notebook duy nhất cho bản VLM mới hợp nhất V3C.
-Luồng canonical: OmniShotCut clean_shot → lấy mẫu theo PTS 3 FPS → GPU quality
+Luồng canonical: OmniShotCut mọi khoảng coi là general → lấy mẫu theo PTS 3 FPS → GPU quality
 + PE-Core-L14-336 → P3 common/medoid/unique, MMR budget=None → dedup cosine
 >0.96 chỉ giữa shot kề nhau → CUDA JPEG → scene/map → ZIP/upload/cleanup.
 Giữ clean shot gốc, vùng sampling tối đa 30 giây; không gộp shot ngắn và không
@@ -25,16 +28,22 @@ fallback nonflat. Không còn notebook thử nghiệm V3C hoặc đường clust
 
 ### Chạy notebook
 
-1. Config: chọn `DATASET="V3C"` hoặc `LHE`; mặc định V3C2 07476–07485.
-   `DATASET_GROUPS`, `VIDEO_ID_RANGES`, `VIDEO_ID_LIST` chọn nguồn V3C (list ghi đè range).
-   LHE dùng START_VIDEO_ID/END_VIDEO_ID trong 1..75. Pipeline ID `vlm-p3-quality-v2`.
+1. Config: chọn `DATASET="V3C"` hoặc `LHE`; cả hai dùng `START_VIDEO_ID`,
+   `END_VIDEO_ID` (gồm hai đầu). Mặc định V3C 02017–02095; V3C cho phép 1..28450,
+   tự xác định V3C1/V3C2/V3C3 kể cả range qua ranh giới collection. LHE cho phép
+   1..75. Đổi range thì chạy lại cell config và cell rclone để tạo lại `jobs`,
+   sau đó mới chạy cell xử lý. Pipeline ID `vlm-p3-quality-v2`.
 2. Cài trực tiếp vào Python Kaggle, dùng scientific/PyTorch stack sẵn có.
-3. Rclone: V3C dùng SFTP config `/kaggle/input/datasets/khanho/sftp-rclone/rclone.conf`,
+3. Rclone: mặc định `DOWNLOAD_SOURCE='gdrive'`. V3C tải từ Drive nguồn
+   `1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il`, hỗ trợ file `<ID>.<extension>` ở root
+   hoặc thư mục con. Cả Drive và SFTP đều dùng `START_VIDEO_ID`, `END_VIDEO_ID`;
+   thiếu video, file rỗng hoặc có nhiều bản cùng mức ưu tiên sẽ báo lỗi trước khi tải.
+   Chỉ khi đặt `DOWNLOAD_SOURCE='sftp'` mới cần SFTP config `/kaggle/input/datasets/khanho/sftp-rclone/rclone.conf`,
    remote `stfp`, layout `V3C1|V3C2|V3C3/videos/<ID>/<ID>.<extension>`.
    ID giới hạn trong collection, ưu tiên MP4 → MOV → MKV → WEBM → AVI;
    liệt kê đệ quy theo chunk 200, dự phòng từng folder. Hỗ trợ các đuôi trong
    `remote_jobs.VIDEO_EXTENSIONS`; nhận đuôi không đảm bảo codec được NVDEC hỗ trợ.
-   LHE dùng Drive nguồn `1yPb3EQBPKfKtlP0PGGZHmKDF3pghnRCN`, tên `LHE##.mp4`.
+   LHE dùng `DOWNLOAD_SOURCE='gdrive'`, Drive nguồn `1yPb3EQBPKfKtlP0PGGZHmKDF3pghnRCN`, tên `LHE##.mp4`.
    Drive đích `11__IfRj1eLK4GZWEeNLs1SQK-DowEU1K`, remote `iamtro`;
    gắn rclone.conf hoặc Kaggle Secret `RCLONE_CONFIG`. SFTP/Drive dùng config riêng.
 4. Giải nén source canonical nhúng sẵn, kiểm tra imports/CUDA. Không cần clone repo.
@@ -48,7 +57,7 @@ fallback nonflat. Không còn notebook thử nghiệm V3C hoặc đường clust
 ### Model, timeline và input
 
 OmniShotCut v1.5 pin revision, cùng overlap/padding/stitching upstream;
-clean_shot lọc intra label general. Omni và PE-Core load lazy một lần, cùng giữ
+Mọi khoảng detect được coi là general cho trích keyframe; không lọc theo intra label dự đoán. Omni và PE-Core load lazy một lần, cùng giữ
 trên GPU 0 qua các video và batch, inference tuần tự. Worker đóng khi xong/lỗi/interrupt.
 NVDEC decode/RGB, resize/normalize, quality, embedding và nvJPEG chạy GPU;
 P3/k-medoids/AUCC, demux/điều phối, ZIP STORE và ghi byte ảnh dùng CPU.
@@ -62,10 +71,10 @@ Resize/color conversion có thể lệch OpenCV/PIL, không bảo đảm kết q
 Dedup ưu tiên quality rồi frame sớm, chỉ so với ảnh đã giữ; không gộp bắc cầu.
 
 Timeline dùng ffprobe packet PTS/flags, không decode CPU để kiểm tra.
-Loại packet discard; chỉ bỏ PTS trùng cuối của AVC MP4/MOV khi byte NAL xác nhận
+Loại packet discard; bỏ packet cuối của AVC MP4/MOV khi byte NAL xác nhận
 end-of-sequence/stream. Duplicate khác và mismatch frame vẫn báo lỗi.
 SimpleDecoder giới hạn batch cuối theo display total; ThreadedDecoder kiểm tra EOF.
-Raw shot cache ở `.cache/omni_clean_shot_timeline_v2/`; scene inclusive chỉ được
+Raw shot cache ở `.cache/omni_general_shot_timeline_v1/`; scene inclusive chỉ được
 publish sau export và chỉ giữ shot có keyframe cuối, map publish sau cùng.
 
 Codec/profile không hỗ trợ T4 NVDEC (DNxHD/ProRes, H.264 10-bit/4:4:4,
@@ -133,3 +142,12 @@ SpeedPredictor, prefix timelapse/slow-motion và JSON bốn trường giữ nguy
 Frame caption được lọc trước resize bằng histogram **RGB 8×8×8, [0,256)** trên toàn frame, cùng cách chia bin của quality gate keyframe; gồm cả giá trị kênh 255. Chỉ áp dụng tiêu chí màu này, không thêm lọc độ nét/sáng/tương phản. Ngưỡng caption theo yêu cầu là **<5 thì loại, ≥5 giữ**, khác điều kiện `>5` ở gate keyframe. Không resize trước khi đếm vì nội suy có thể tạo thêm màu. Giữ nguyên tập mẫu 1.5 FPS, không lấy bù hoặc lặp frame; timestamp các frame còn lại vẫn là thời gian gốc.
 
 Khi VERBOSE_LOGS=True, `CAPTION-FILTER` in frame index/timestamp/bin count cho frame bị loại và tổng sampled/kept/dropped; mặc định các dòng này ẩn. Shot bị loại hết frame mẫu không gọi generate và không xuất segment; toàn video bị loại thì JSON là `[]` hợp lệ. Checkpoint nội bộ vẫn đánh dấu cửa sổ skipped để resume đúng vị trí và không lệch nhãn speed ở shot sau; JSON cuối chỉ có bốn trường cũ. Run ID và checkpoint signature chứa version/ngưỡng filter để tách khỏi kết quả trước khi lọc.
+
+## Visual search chỉ có embedding và map
+
+- [`visual_search_kaggle.ipynb`](visual_search_kaggle.ipynb): trỏ `INPUT_DATA_ROOT` trực tiếp V3C1 đã attach. Mặc định copy embedding/map sang Working bằng 8 luồng I/O (`COPY_WORKERS`), có inventory, progress và bỏ qua file local đúng kích thước trong cùng snapshot. `COPY_INPUT_TO_WORKING=False` dùng Input trực tiếp để đối chiếu. `PRELOAD_ALL_MAPS=True` preload dictionary map trước khi đọc vector. Ma trận FP32 có checkpoint/checksum theo video; raw cache không bị normalize in-place. Tạo `keyframe.faiss`, `metadata.csv`, `vectors_fp32.npy` dưới Working; runtime dùng memmap FP32, tắt NPY fallback, giữ thuật toán/ranking. Working cần đủ bản copy nguồn + ma trận raw + FAISS/cache; kiểm tra trước copy. Progress ở các vòng lặp lớn; xuất `copy-build-timings.json` gồm tổng copy + build và từng giai đoạn. Kiểm thử local bảo đảm tính đúng, không thay phép đo Kaggle. `PREPARED_CACHE_ROOT` tùy chọn tái dùng cache hoàn chỉnh cùng nguồn/config; dữ liệu Working mất khi reset nếu chưa Save Output.
+- Điền `KEYFRAME_EMBEDDINGS_FOLDER_ID`, `MAP_KEYFRAMES_FOLDER_ID`, chọn `DATASET` và range inclusive. Nguồn chứa trực tiếp `<video_id>.zip` / `<video_id>.csv`; ZIP chứa `<video_id>/<keyframe_id>.npy`. Mặc định bỏ qua video thiếu cặp và báo danh sách; đặt `SKIP_MISSING_VIDEOS=False` để bắt buộc đủ range. Không có cặp nào thì dừng.
+- Data riêng tại `/kaggle/working/visual-search-data`; chạy lại cell tải thay nguồn local bằng range mới, chạy lại cell build để đồng bộ index/cache. Cần GPU Qwen vLLM để encode query. Cell host tự kiểm tra model và search thật trước khi mở ngrok; dừng cell để đóng dịch vụ.
+- UI dùng Semantic, tắt Reasoning. Không tải JPG/video; dùng media host riêng để hiển thị ảnh/video. Kaggle Secret `RCLONE_CONFIG` hoặc file config Input dùng để đọc Drive, `NGROK_AUTHTOKEN` tùy chọn để mở URL API.
+- File Drive trùng tên: notebook visual chọn bản có ModTime mới nhất, hòa thì chọn theo ID ổn định; log ModTime/ID và tải bằng `rclone backend copyid` để tránh lấy nhầm file trùng tên. Không xóa hay sửa file trên Drive.
+- Tải/giải nén visual song song theo video, `DOWNLOAD_WORKERS=8` mặc định (1..64). Log Ready theo thứ tự hoàn tất. Gặp lỗi/interrupt hủy job chưa chạy và chờ worker đang chạy kết thúc trước khi cell trả về.
