@@ -156,7 +156,7 @@ Chạy tuần tự:
    tới config Input; hoặc tạo Kaggle Secret `RCLONE_CONFIG` chứa nội dung config.
    `LOCAL_ARCHIVE` tùy chọn dùng ZIP đã attach, bỏ qua tải Drive.
 2. Lấy source nhánh `vbs-dev`, cài dependencies. Bật Internet và GPU Kaggle.
-3. Tải một ZIP vào `/kaggle/working/ers-downloads/`; kiểm tra kích thước,
+3. Tải một ZIP vào `/kaggle/tmp/event-retrieval-system/ers-downloads/`; kiểm tra kích thước,
    MD5 từ Drive nếu có và SHA256. Có thể điền `EXPECTED_ZIP_SHA256` từ Colab.
 4. Giải nén các mục `data/...` vào `/kaggle/working/event-retrieval-system/data/`.
    Giữ nguyên FAISS, metadata relative và `vectors_fp32.npy`; không build,
@@ -168,14 +168,22 @@ Chạy tuần tự:
 ZIP đúng checksum được dùng lại. Giải nén bị gián đoạn có thể chạy tiếp:
 file cùng kích thước được đối chiếu CRC rồi mới bỏ qua. Bộ ZIP khác không
 được tự trộn vào data có sẵn; dùng repo Working mới nếu đổi snapshot.
-Trạng thái, credentials và runtime config nằm ngoài data/; notebook không
+Credentials, ZIP, cache Hugging Face/uv và venv vLLM nằm trong scratch
+`/kaggle/tmp/event-retrieval-system/`; trạng thái và runtime config nằm ngoài
+data/. ZIP cũ ở Working được chuyển sang scratch, kiểm checksum khi phải copy
+khác filesystem; nguồn chỉ xóa sau khi copy đúng. Notebook không
 sửa CSV metadata hoặc file config trong repo. Runtime dùng cache FP32 memmap,
 tắt NPY fallback. Thuật toán search của backend giữ nguyên.
 
-Working cần đủ ZIP + dữ liệu giải nén + packages/model. Có kiểm tra disk và
-`DISK_RESERVE_GIB` mặc định 8 GiB; đây chỉ là dự phòng, không bảo đảm đủ mọi
-runtime. Attach ZIP làm Kaggle Input giúp tiết kiệm một bản ZIP trong Working.
-Giải nén vẫn tạo nhiều file local; tránh được tải từng file nhỏ qua mạng.
+Working chứa repo và toàn bộ dữ liệu giải nén; ZIP/model caches/venv nằm ở
+scratch để tránh chiếm saved output. Không cắt ZIP hay bỏ embedding nguồn.
+`DISK_RESERVE_GIB=0` mặc định không cộng dự phòng giả; vẫn kiểm tra dung lượng
+thật trước tải/giải nén. Scratch là session-only, không bảo đảm một quota cố
+định hoặc vô hạn. Kaggle phân biệt scratch và saved output; `disk_usage` có
+thể không phản ánh mọi quota của nền tảng. ZIP attach qua `LOCAL_ARCHIVE`
+vẫn được đọc tại Input. Giải nén vẫn tạo nhiều file local; tránh được tải
+từng file nhỏ qua mạng. Nếu phiên đã có venv cũ trong Working, notebook mới
+không tự xóa venv đó.
 
 UI dùng Semantic, tắt Reasoning. ZIP có ảnh/video thì dùng media local đúng
 cây data/; ZIP chỉ có embedding/map/index thì cần media host riêng để hiển thị.
