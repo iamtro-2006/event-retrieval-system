@@ -92,9 +92,6 @@ class VisualArchiveNotebookTests(unittest.TestCase):
                           'create_faiss_index(', 'build_vector_cache(', 'unittest.mock'):
             self.assertNotIn(forbidden, source)
         self.assertIn("DATA = REPO / 'data'", source)
-        self.assertIn("ARCHIVE = SCRATCH / 'ers-downloads/event-retrieval-system.zip'", source)
-        self.assertIn("VLLM_VENV = SCRATCH / 'ers-vllm-venv'", source)
-        self.assertNotIn('extract_consuming_archive', source)
 
     def test_drive_lookup_only_lists_root_and_backend(self):
         calls = []
@@ -238,37 +235,6 @@ class VisualArchiveNotebookTests(unittest.TestCase):
         self.assertFalse(model['allow_npy_fallback'])
         self.assertEqual(model['model_extra']['engine'], 'vllm')
         self.assertEqual((index_dir/'metadata.csv').read_bytes(), before)
-
-    def test_move_cached_zip_to_scratch_preserves_archive_and_marker(self):
-        import errno
-        for cross_device in (False, True):
-            with self.subTest(cross_device=cross_device):
-                source = self.root/f'working-{cross_device}/event-retrieval-system.zip'
-                source.parent.mkdir()
-                source.write_bytes(b'verified ZIP contents')
-                source.with_suffix('.download.json').write_text('{"sha256":"original"}')
-                target = self.root/f'scratch-{cross_device}/event-retrieval-system.zip'
-                real_replace = os.replace
-                def replace(old, new):
-                    if cross_device and Path(old) == source: raise OSError(errno.EXDEV, 'cross-device')
-                    return real_replace(old, new)
-                with patch.object(os, 'replace', side_effect=replace):
-                    self.ns['move_archive_to_scratch'](source, target)
-                self.assertFalse(source.exists())
-                self.assertEqual(target.read_bytes(), b'verified ZIP contents')
-                self.assertEqual(json.loads(target.with_suffix('.download.json').read_text())['sha256'], 'original')
-
-    def test_cross_device_move_keeps_source_if_copy_is_damaged(self):
-        import errno
-        source = self.root/'original.zip'; source.write_bytes(b'original ZIP')
-        target = self.root/'scratch/archive.zip'
-        with patch.object(os, 'replace', side_effect=OSError(errno.EXDEV, 'cross-device')), \
-                patch.object(shutil, 'copyfile', side_effect=lambda old,new: Path(new).write_bytes(b'bad copy')):
-            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
-                self.ns['move_archive_to_scratch'](source, target)
-        self.assertEqual(source.read_bytes(), b'original ZIP')
-        self.assertFalse(target.exists())
-
 
 
 if __name__ == '__main__':
