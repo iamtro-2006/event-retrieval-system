@@ -56,8 +56,11 @@ disk trước build. Không tự đổi loại index, metric hoặc HNSW setting
 ước lượng phòng ngừa, không bảo đảm tránh mọi OOM. Không sửa thứ tự ID/metadata.
 
 Kiểm thử: `python -m unittest tests.test_qwen_dimensions tests.test_portable_index -v`.
-Các notebook khác không cập nhật trong thay đổi này; những cell còn bắt buộc
-2048 phải được cập nhật trước khi chạy chúng với bộ dữ liệu 1024.
+Notebook `visual_search_kaggle.ipynb` tải ZIP đã build từ Drive rồi giải nén
+vào repo/data, kiểm tra và dùng lại bộ FAISS/metadata/cache 1024, không build lại.
+Xem [hướng dẫn notebook](../notebooks/README.md#visual-backend-dùng-zip-đã-build).
+Các notebook khác chưa đồng bộ; những cell còn bắt buộc 2048 phải được cập nhật
+trước khi chạy chúng với bộ dữ liệu 1024.
 
 ### Di chuyển bộ index giữa các nền tảng
 

@@ -143,11 +143,43 @@ Frame caption được lọc trước resize bằng histogram **RGB 8×8×8, [0,
 
 Khi VERBOSE_LOGS=True, `CAPTION-FILTER` in frame index/timestamp/bin count cho frame bị loại và tổng sampled/kept/dropped; mặc định các dòng này ẩn. Shot bị loại hết frame mẫu không gọi generate và không xuất segment; toàn video bị loại thì JSON là `[]` hợp lệ. Checkpoint nội bộ vẫn đánh dấu cửa sổ skipped để resume đúng vị trí và không lệch nhãn speed ở shot sau; JSON cuối chỉ có bốn trường cũ. Run ID và checkpoint signature chứa version/ngưỡng filter để tách khỏi kết quả trước khi lọc.
 
-## Visual search chỉ có embedding và map
+## Visual backend dùng ZIP đã build
 
-- [`visual_search_kaggle.ipynb`](visual_search_kaggle.ipynb): trỏ `INPUT_DATA_ROOT` trực tiếp V3C1 đã attach. Mặc định copy embedding/map sang Working bằng 8 luồng I/O (`COPY_WORKERS`), có inventory, progress và bỏ qua file local đúng kích thước trong cùng snapshot. `COPY_INPUT_TO_WORKING=False` dùng Input trực tiếp để đối chiếu. `PRELOAD_ALL_MAPS=True` preload dictionary map trước khi đọc vector. Ma trận FP32 có checkpoint/checksum theo video; raw cache không bị normalize in-place. Tạo `keyframe.faiss`, `metadata.csv`, `vectors_fp32.npy` dưới Working; runtime dùng memmap FP32, tắt NPY fallback, giữ thuật toán/ranking. Working cần đủ bản copy nguồn + ma trận raw + FAISS/cache; kiểm tra trước copy. Progress ở các vòng lặp lớn; xuất `copy-build-timings.json` gồm tổng copy + build và từng giai đoạn. Kiểm thử local bảo đảm tính đúng, không thay phép đo Kaggle. `PREPARED_CACHE_ROOT` tùy chọn tái dùng cache hoàn chỉnh cùng nguồn/config; dữ liệu Working mất khi reset nếu chưa Save Output.
-- Điền `KEYFRAME_EMBEDDINGS_FOLDER_ID`, `MAP_KEYFRAMES_FOLDER_ID`, chọn `DATASET` và range inclusive. Nguồn chứa trực tiếp `<video_id>.zip` / `<video_id>.csv`; ZIP chứa `<video_id>/<keyframe_id>.npy`. Mặc định bỏ qua video thiếu cặp và báo danh sách; đặt `SKIP_MISSING_VIDEOS=False` để bắt buộc đủ range. Không có cặp nào thì dừng.
-- Data riêng tại `/kaggle/working/visual-search-data`; chạy lại cell tải thay nguồn local bằng range mới, chạy lại cell build để đồng bộ index/cache. Cần GPU Qwen vLLM để encode query. Cell host tự kiểm tra model và search thật trước khi mở ngrok; dừng cell để đóng dịch vụ.
-- UI dùng Semantic, tắt Reasoning. Không tải JPG/video; dùng media host riêng để hiển thị ảnh/video. Kaggle Secret `RCLONE_CONFIG` hoặc file config Input dùng để đọc Drive, `NGROK_AUTHTOKEN` tùy chọn để mở URL API.
-- File Drive trùng tên: notebook visual chọn bản có ModTime mới nhất, hòa thì chọn theo ID ổn định; log ModTime/ID và tải bằng `rclone backend copyid` để tránh lấy nhầm file trùng tên. Không xóa hay sửa file trên Drive.
-- Tải/giải nén visual song song theo video, `DOWNLOAD_WORKERS=8` mặc định (1..64). Log Ready theo thứ tự hoàn tất. Gặp lỗi/interrupt hủy job chưa chạy và chờ worker đang chạy kết thúc trước khi cell trả về.
+[`visual_search_kaggle.ipynb`](visual_search_kaggle.ipynb) tải duy nhất
+`backend/event-retrieval-system.zip` từ root Drive cấu hình ở cell đầu.
+Mặc định remote `iamtro:`, root ID `1Who2mUUJOMii-oSCFa3THj911QHPWs7L`.
+Notebook chọn đúng file bằng ID; thiếu hoặc trùng tên thì báo lỗi.
+
+Chạy tuần tự:
+
+1. Cell cấu hình: chọn `DATASET='v3c'`, đường dẫn `RCLONE_CONFIG_SOURCE`
+   tới config Input; hoặc tạo Kaggle Secret `RCLONE_CONFIG` chứa nội dung config.
+   `LOCAL_ARCHIVE` tùy chọn dùng ZIP đã attach, bỏ qua tải Drive.
+2. Lấy source nhánh `vbs-dev`, cài dependencies. Bật Internet và GPU Kaggle.
+3. Tải một ZIP vào `/kaggle/working/ers-downloads/`; kiểm tra kích thước,
+   MD5 từ Drive nếu có và SHA256. Có thể điền `EXPECTED_ZIP_SHA256` từ Colab.
+4. Giải nén các mục `data/...` vào `/kaggle/working/event-retrieval-system/data/`.
+   Giữ nguyên FAISS, metadata relative và `vectors_fp32.npy`; không build,
+   chuyển chiều hoặc encode lại dữ liệu. Kiểm tra CRC khi giải nén.
+5. Kiểm tra index/cache 1024, số dòng metadata, đường dẫn relative, map video,
+   đối chiếu vector cache/FAISS và self-query tối đa 10 mẫu. Sau đó khởi động
+   Qwen vLLM và API, chạy query text thật có đo thời gian trước khi mở ngrok.
+
+ZIP đúng checksum được dùng lại. Giải nén bị gián đoạn có thể chạy tiếp:
+file cùng kích thước được đối chiếu CRC rồi mới bỏ qua. Bộ ZIP khác không
+được tự trộn vào data có sẵn; dùng repo Working mới nếu đổi snapshot.
+Trạng thái, credentials và runtime config nằm ngoài data/; notebook không
+sửa CSV metadata hoặc file config trong repo. Runtime dùng cache FP32 memmap,
+tắt NPY fallback. Thuật toán search của backend giữ nguyên.
+
+Working cần đủ ZIP + dữ liệu giải nén + packages/model. Có kiểm tra disk và
+`DISK_RESERVE_GIB` mặc định 8 GiB; đây chỉ là dự phòng, không bảo đảm đủ mọi
+runtime. Attach ZIP làm Kaggle Input giúp tiết kiệm một bản ZIP trong Working.
+Giải nén vẫn tạo nhiều file local; tránh được tải từng file nhỏ qua mạng.
+
+UI dùng Semantic, tắt Reasoning. ZIP có ảnh/video thì dùng media local đúng
+cây data/; ZIP chỉ có embedding/map/index thì cần media host riêng để hiển thị.
+Kaggle Secret `NGROK_AUTHTOKEN` tùy chọn để mở URL API. Dừng cell host để đóng
+API và tiến trình vLLM do cell khởi động. Kiểm thử local helpers bằng
+`python -m unittest tests.test_visual_archive_notebook -v`; không thay cho
+chạy Drive/GPU thật trên Kaggle.
