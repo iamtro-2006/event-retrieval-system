@@ -158,7 +158,7 @@ Chạy tuần tự:
 2. Lấy source nhánh `vbs-dev`, cài dependencies. Bật Internet và GPU Kaggle.
 3. Tải một ZIP vào `/kaggle/tmp/ers-downloads/`; kiểm tra kích thước,
    MD5 từ Drive nếu có và SHA256. Có thể điền `EXPECTED_ZIP_SHA256` từ Colab.
-4. Giải nén các mục `data/...` vào `/kaggle/working/event-retrieval-system/data/`.
+4. Giải nén các mục `data/...` vào `/kaggle/tmp/event-retrieval-system/data/`.
    Giữ nguyên FAISS, metadata relative và `vectors_fp32.npy`; không build,
    chuyển chiều hoặc encode lại dữ liệu. Kiểm tra CRC khi giải nén.
 5. Kiểm tra index/cache 1024, số dòng metadata, đường dẫn relative, map video,
@@ -172,9 +172,11 @@ Trạng thái, credentials và runtime config nằm ngoài data/; notebook khôn
 sửa CSV metadata hoặc file config trong repo. Runtime dùng cache FP32 memmap,
 tắt NPY fallback. Thuật toán search của backend giữ nguyên.
 
-Working cần đủ ZIP + dữ liệu giải nén + packages/model. Có kiểm tra disk và
+Toàn bộ repo, data, ZIP, trạng thái và venv vLLM nằm dưới `/kaggle/tmp/`,
+không lưu làm notebook output khi kết thúc session. Scratch cần đủ ZIP + dữ
+liệu giải nén + packages/model. Có kiểm tra disk và
 `DISK_RESERVE_GIB` mặc định 8 GiB; đây chỉ là dự phòng, không bảo đảm đủ mọi
-runtime. Attach ZIP làm Kaggle Input giúp tiết kiệm một bản ZIP trong Working.
+runtime. Attach ZIP làm Kaggle Input giúp tiết kiệm một bản ZIP trong scratch.
 Giải nén vẫn tạo nhiều file local; tránh được tải từng file nhỏ qua mạng.
 
 UI dùng Semantic, tắt Reasoning. ZIP có ảnh/video thì dùng media local đúng
