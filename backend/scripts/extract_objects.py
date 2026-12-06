@@ -51,6 +51,8 @@ def main():
             output = folder / video / f'{key:06d}.json'
             if output.exists():
                 previous = validate(json.loads(output.read_text(encoding='utf-8')))
+                from scripts.keyframe_artifacts import validate_frame_reference
+                validate_frame_reference(previous, frame)
                 if (previous['dataset'], previous['video_id'], previous['keyframe_id']) != (args.dataset, video, key):
                     raise ValueError(f'Object identity does not match output path: {output}')
                 for obj in previous['objects']:

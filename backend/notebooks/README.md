@@ -17,6 +17,24 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 
 Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. Chạy lần lượt các cell: **tải toàn bộ range → embedding toàn bộ range → upload hết ZIP → upload CSV vào folder Drive riêng `map_shot`**. Không prefetch hoặc upload trong lúc embedding. `DOWNLOAD_WORKERS=3` chỉ áp dụng trong giai đoạn tải; `EMBED_WORKERS=2` chỉ áp dụng trong giai đoạn embedding. Model được giữ trên GPU 0 cho toàn range. Có progress bar riêng từng bước và thời gian probe/decode/model. Video nguồn được giữ lại. Notebook 08 lấy ZIP từ shot embedding root và CSV từ folder `map_shot`, lưu local ở `data/map_data/map_shot/<DATASET>/`. Vector cửa sổ cũ cần sinh lại rồi rebuild bước 08; bản cũ local được chuyển vào `legacy_shot_windows/`.
 
+## Đối chiếu producer và host (rà ngày 06/12/2026)
+
+| Notebook | Nguồn và kiểm tra nối dữ liệu |
+| --- | --- |
+| 00 | Chỉ nén media LHE, không phải nguồn video V3C cho 03/06. |
+| 01 | V3C tải từ `videos` trong catalog, upload về root V3C `1Who2mUUJOMii-oSCFa3THj911QHPWs7L`: `keyframes/`, `scenes/`, `embeddings/` PE PKL, `map_keyframes/`. PE PKL không phải Qwen NPY. Giao diện tải chỉ còn Drive. |
+| 02 | JPG từ `keyframes` → ZIP Qwen NPY vào `keyframe_embeddings`; hai root tách biệt. |
+| 03 | Video + scenes + map keyframe; không lấy ảnh keyframe thay cho 8 frame của shot. ZIP shot và CSV `map_shot` upload riêng. |
+| 04 | JPG từ `keyframes` + CSV từ `map_keyframes`; kiểm tra bộ ID trước extraction và đối chiếu frame/timestamp khi dùng object cache. |
+| 05 | JPG từ `keyframes` → OCR JSON; không đọc ZIP embedding làm ảnh. |
+| 06 | Cùng video Drive với 01/03 → transcript JSON. |
+| 07 | ASR JSON → NPY theo ordinal segment; video transcript rỗng vẫn có ZIP rỗng hợp lệ để host kiểm đủ range. |
+| 08 | Resolve đúng catalog cho JPG, Qwen keyframe/shot/ASR, OCR, object/mask và folder riêng `map_shot`. Kiểm tra JPG/map/NPY cùng ID; object khớp frame/timestamp; chỉ giải nén ZIP trong range. Build `map_asr` tại host từ transcript và map shot/keyframe. |
+| 09 → 10 | 09 lấy map và Qwen vector từ catalog, đóng map tại `data/map_data/map_keyframe/V3C/` để 10 đọc đúng cấu hình. Đây là nhánh visual riêng, không cung cấp đủ object/ASR/mask như 08. |
+| 90 / demo SAM3 | Tham khảo/legacy, không phải bước bắt buộc của luồng chính. |
+
+Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại checkout. Notebook 09 vẫn giữ checkout người dùng và kiểm tra khả năng tương thích; cập nhật thủ công nếu checkout quá cũ. Kiểm thử CPU dùng archive và dịch vụ giả để kiểm tra nguồn/đường dẫn/thứ tự; không xác nhận quyền truy cập hoặc nội dung hiện tại của Drive, tốc độ hay inference GPU. Catalog hiện chỉ có nguồn V3C đã được chỉ định; không tự lấy nguồn V3C để thay cho LHE chưa cấu hình.
+
 ## Notebook tùy chọn và tham khảo
 
 - [00 · Nén video NVENC](00_optional_compress_videos_nvenc_kaggle.ipynb): tùy chọn chuẩn bị media; không phải bước bắt buộc của retrieval.

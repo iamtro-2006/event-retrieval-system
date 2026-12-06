@@ -76,7 +76,8 @@ class RemoteJobTests(unittest.TestCase):
         self.assertEqual(assignments['DOWNLOAD_SOURCE'], 'gdrive')
         self.assertEqual(assignments['V3C_DOWNLOAD_ROOT_FOLDER_ID'], '1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il')
         setup = 'RCLONE_CONFIG=' + ''.join(nb['cells'][5]['source']).split('RCLONE_CONFIG=', 1)[1]
-        for mode in ('gdrive', 'sftp'):
+        # The public notebook is Drive-only; legacy SFTP helper tests remain separate.
+        for mode in ('gdrive',):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 drive_config = root/'drive.conf'
@@ -106,7 +107,7 @@ class RemoteJobTests(unittest.TestCase):
                     selected_args = (drive if mode == 'gdrive' else sftp).call_args.args
                     self.assertEqual(selected_args[-2:], (['V3C1'], {'V3C1': (2017, 2095)}))
                     if mode == 'gdrive':
-                        self.assertIsNone(env['SFTP_CONFIG'])
+                        self.assertNotIn('SFTP_CONFIG', env)
                         self.assertIn('--recursive', listing.call_args.args[0])
 
     def test_video_batches_download_then_extract_then_upload(self):

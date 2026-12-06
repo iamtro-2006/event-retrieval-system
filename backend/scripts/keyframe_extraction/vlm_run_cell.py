@@ -33,7 +33,7 @@ try:
             for job, result in process_video_batches(
                     pending, VIDEO_BATCH_SIZE, JOBS_ROOT, CONFIG, rclone, RCLONE_CONFIG, RCLONE_REMOTE,
                     DOWNLOAD_ROOT_FOLDER_ID, UPLOAD_ROOT_FOLDER_ID, run, extract_video,
-                    sftp_config=SFTP_CONFIG, sftp_remote=SFTP_REMOTE, upload_workers=UPLOAD_WORKERS):
+                    upload_workers=UPLOAD_WORKERS):
                 UPLOAD_DONE.add((job['group'], job['video_id']))
                 print(f'Uploaded {job["video_id"]}: {result["keyframes"]} images; local job removed.', flush=True)
 except Exception:

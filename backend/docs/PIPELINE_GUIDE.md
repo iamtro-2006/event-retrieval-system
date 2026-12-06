@@ -22,7 +22,9 @@ Composed query ghép ảnh + text ngay trong input model. Object có thể searc
 
 Tài liệu này mô tả pipeline offline. Search runtime dùng `search_scope.py` → `RetrievalSystem.search_plan` → `plan_search.py` → backend với `retriever/common/candidate_filter.py`. Scope video/frame được áp dụng trước top-k, không sửa index chung và không yêu cầu build lại embedding khi đổi phạm vi. Pool ID chỉ được giải trong session; không phải tên index/dataset.
 
-Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Mapping gần biên khi segment không có frame đại diện là chủ đích; không xóa fallback để chỉ giữ frame nằm trong shot.
+Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Notebook 08 kiểm tra bộ ID JPG/map_keyframe/NPY bằng `scripts/keyframe_artifacts.py` trước khi build; object JSON phải khớp frame_idx/timestamp trong map. Notebook 09 đóng gói map vào cùng đường dẫn canonical để notebook 10 nạp trực tiếp. ASR transcript rỗng vẫn cần ZIP rỗng từ notebook 07; thiếu transcript không được coi là transcript rỗng.
+
+Mapping gần biên khi segment không có frame đại diện là chủ đích; không xóa fallback để chỉ giữ frame nằm trong shot.
 
 ## Cây dữ liệu
 
