@@ -97,6 +97,10 @@ Normalize source weights once for the plan, then fuse visual/context with fixed 
 
 Legacy mode=hierarchical remains a compatibility recipe: top_down retrieves context then maps/limits candidates and ranks visual; bottom_up recalls frames then applies the same .1 fallback, unit scale and softmax segment pooling. Its OCR predicate runs after recall, unlike an explicit filter on an entire loaded pool. Object conditions in legacy semantic/hierarchical prefilter before recall. Explicit pipeline steps are preferred when these stages must be independently controlled.
 
+## Match planning effort to the request
+
+Before registering plans, assess the request's clarity and difficulty. For a simple request dominated by one signal, use the fewest justified plans and the cheapest sufficient steps. For vague or underspecified requests, also keep planning small: use the clearest available signal or ask one focused clarification when necessary; do not invent details or compensate with many expensive searches. For requests with clear, specific requirements, plan the retrieval, filters and context needed to find the best candidates. Add independent plans only for meaningfully different strategies. Use context scoring and reranking when they serve those requirements or the user explicitly requests them, not by default. Preserve every explicit constraint, scope and requested result count. These choices happen during planning; execute registered plans normally.
+
 ## Execute and refine
 
 Use register_plans for one or several justified independent strategies, then run_next_plan sequentially until the queue completes. Different plans produce independent selectable pools; do not combine them into a claimed verified answer. Preserve exact requirements and user-specified top_k within top_k_limit. Defaults may use 200 visual results or 70 segment-first results when the user did not specify a count.
