@@ -9,7 +9,7 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 | 01 | [Trích keyframe và scene](01_extract_keyframes_scenes_kaggle.ipynb) | Video → JPG, scenes và map keyframe |
 | 02 | [Embedding keyframe Qwen](02_embed_keyframes_qwen_vllm_kaggle.ipynb) | JPG → vector keyframe 1024 chiều |
 | 03 | [Embedding shot Qwen](03_embed_shots_qwen_vllm_kaggle.ipynb) | Video + scenes + map → vector shot và map_shot |
-| 04 | [Object và mask SAM3](04_extract_objects_sam3_kaggle.ipynb) | JPG + map → object JSON, mask, màu và counts |
+| 04 | [Object và mask YOLOE-26x](04_extract_objects_yoloe26x_kaggle.ipynb) | JPG + map → object JSON, mask, màu và counts |
 | 05 | [OCR PaddleOCR](05_extract_ocr_paddle_kaggle.ipynb) | JPG → OCR JSON |
 | 06 | [ASR Faster-Whisper](06_extract_asr_whisper_kaggle.ipynb) | Video → transcript JSON |
 | 07 | [Embedding ASR Qwen](07_embed_asr_qwen_vllm_kaggle.ipynb) | Transcript → vector ASR 1024 chiều |
@@ -31,7 +31,6 @@ Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian 
 | 07 | ASR JSON → NPY theo ordinal segment; video transcript rỗng vẫn có ZIP rỗng hợp lệ để host kiểm đủ range. |
 | 08 | Resolve đúng catalog cho JPG, Qwen keyframe/shot/ASR, OCR, object/mask và folder riêng `map_shot`. Kiểm tra JPG/map/NPY cùng ID; object khớp frame/timestamp; chỉ giải nén ZIP trong range. Build `map_asr` tại host từ transcript và map shot/keyframe. |
 | 09 → 10 | 09 lấy map và Qwen vector từ catalog, đóng map tại `data/map_data/map_keyframe/V3C/` để 10 đọc đúng cấu hình. Đây là nhánh visual riêng, không cung cấp đủ object/ASR/mask như 08. |
-| 90 / demo SAM3 | Tham khảo/legacy, không phải bước bắt buộc của luồng chính. |
 
 Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại checkout. Notebook 09 vẫn giữ checkout người dùng và kiểm tra khả năng tương thích; cập nhật thủ công nếu checkout quá cũ. Kiểm thử CPU dùng archive và dịch vụ giả để kiểm tra nguồn/đường dẫn/thứ tự; không xác nhận quyền truy cập hoặc nội dung hiện tại của Drive, tốc độ hay inference GPU. Catalog hiện chỉ có nguồn V3C đã được chỉ định; không tự lấy nguồn V3C để thay cho LHE chưa cấu hình.
 
@@ -40,18 +39,16 @@ Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại
 - [00 · Nén video NVENC](00_optional_compress_videos_nvenc_kaggle.ipynb): tùy chọn chuẩn bị media; không phải bước bắt buộc của retrieval.
 - [09 · Đóng gói visual index V3C1 trên Colab](09_package_v3c1_visual_index_colab.ipynb) và [10 · Host visual backend](10_host_visual_backend_kaggle.ipynb): luồng visual riêng, không cần chạy thêm sau bước 08 của backend đầy đủ.
 - [90 · Caption InternVL cũ](90_legacy_extract_captions_internvl.ipynb): legacy, không thuộc luồng chính.
-- [Demo SAM3 visual grounding](visual_grounding/01_demo_sam3_grounding.ipynb): thử nghiệm độc lập; extraction chính dùng bước 04.
 
 ## Chi tiết từng notebook
 
-Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shots_qwen_vllm_kaggle.ipynb` → shot trực tiếp; `04_extract_objects_sam3_kaggle.ipynb` → object JSON + mask + màu/counts; `06_extract_asr_whisper_kaggle.ipynb` và `07_embed_asr_qwen_vllm_kaggle.ipynb` → ASR; `08_build_indexes_host_backend_kaggle.ipynb` → tải/build/host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
+Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shots_qwen_vllm_kaggle.ipynb` → shot trực tiếp; `04_extract_objects_yoloe26x_kaggle.ipynb` → object JSON + mask + màu/counts; `06_extract_asr_whisper_kaggle.ipynb` và `07_embed_asr_qwen_vllm_kaggle.ipynb` → ASR; `08_build_indexes_host_backend_kaggle.ipynb` → tải/build/host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
 
-`90_legacy_extract_captions_internvl.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 thử nghiệm dưới visual_grounding được giữ để tham khảo, production dùng module object_extraction và vocab cấu hình.
+`90_legacy_extract_captions_internvl.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Ultralytics YOLOE-26x; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
 
 
 - `09_package_v3c1_visual_index_colab.ipynb`: Colab CPU, ID 00001–07475, chỉ map + Qwen/vLLM embedding. Chuẩn bị repo cập nhật tại `/content/event-retrieval-system`, config rclone tại `/content/rclone.conf`. Năm bước: tải → kiểm kê/validate/giải nén đúng cây data → build FAISS/metadata relative/cache FP32 → reload và test 10 query có warm-up, thời gian từng query/mean/min/max → đóng `event-retrieval-system.zip` chứa trực tiếp `data/`. Mặc định dừng nếu thiếu/hỏng, chỉ cho thiếu khi bật rõ `SKIP_MISSING_VIDEOS`. ZIP chứa toàn bộ data hiện có, gồm các range cũ; giải nén vào gốc repo đích. Không cần token Kaggle, không publish public. Cache tải ở ngoài repo/data; cần đủ chỗ cho data, index/cache và ZIP cuối. Các file `package_v3c1_*_cell.py` là cell rời của luồng cũ, không dùng để thay cell của notebook năm bước này.
 
-- [`visual_grounding/01_demo_sam3_grounding.ipynb`](visual_grounding/01_demo_sam3_grounding.ipynb): thử nghiệm SAM3 trên tập ảnh, chọn class tự nhập hoặc vocab LVIS rút gọn 618 object / 7.416 prompt màu; plot mask + bbox + nhãn. [Hướng dẫn và bảng mapping](visual_grounding/README.md). Độc lập với pipeline VLM keyframe và search API.
 - `01_extract_keyframes_scenes_kaggle.ipynb`: từng video Drive → OmniShotCut mọi khoảng coi là general → timestamp 3 FPS / vùng tối đa 30 giây → GPU quality + PE-Core-L14-336 → P3 common/medoid/unique + MMR budget=None → dedup cosine >0,96 chỉ giữa shot kề nhau → JPG → scene cuối → ZIP/upload/cleanup.
 - `00_optional_compress_videos_nvenc_kaggle.ipynb`: tải từng video từ Drive nguồn, NVDEC → CUDA resize → HEVC NVENC 480p, upload vào `videos/` của Drive đích. Cell cuối in tiến độ rclone và FFmpeg.
 - `02_embed_keyframes_qwen_vllm_kaggle.ipynb`: chọn `DATASET=V3C` hoặc `DATASET=LHE`, trích xuất Qwen3-VL-Embedding-2B qua vLLM từ ZIP keyframe và upload ZIP vector.
@@ -235,4 +232,5 @@ API và tiến trình vLLM do cell khởi động. Kiểm thử local helpers b�
 `python -m unittest tests.test_visual_archive_notebook -v`; không thay cho
 chạy Drive/GPU thật trên Kaggle.
 
-SAM3: cell setup của notebook 04 cài `einops` và kiểm tra import model builder/processor trước extraction. Nếu môi trường cũ báo thiếu `einops`, chạy `run([PYTHON, "-m", "pip", "install", "einops"])` rồi chạy lại extraction. Cảnh báo HF Hub chưa đăng nhập không phải lỗi thiếu dependency.
+
+Notebook 04 dùng `requirements-objects.txt`, workspace `/kaggle/tmp/retrieval-objects-yoloe26x` và venv Python 3.12 riêng. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.

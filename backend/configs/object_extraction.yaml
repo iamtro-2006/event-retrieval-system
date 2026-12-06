@@ -1,5 +1,10 @@
 # One schema; colors are measured from masks, never expanded into color prompts.
 vocabulary: configs/vocabularies/objects.txt
+model: yoloe-26x-seg.pt
+device: cuda:0
+half: true
+image_size: 640
+max_detections: 300
 confidence_threshold: 0.35
 minimum_mask_pixels: 16
 duplicate_mask_iou: 0.9

@@ -1,0 +1,10 @@
+# Offline YOLOE-26x environment; API/vLLM keep their own environments.
+ultralytics==8.4.228
+clip @ git+https://github.com/ultralytics/CLIP.git@7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40
+numpy>=1.26,<2
+opencv-python>=4.9,<4.12
+pillow>=10,<13
+scikit-learn>=1.5,<2
+pandas>=2.2,<3
+PyYAML>=6,<7
+tqdm>=4.66,<5

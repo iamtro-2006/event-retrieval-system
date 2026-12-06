@@ -72,7 +72,7 @@ class PreparationSetupTests(unittest.TestCase):
         expected = installer("01_extract_keyframes_scenes_kaggle.ipynb")
         for name in [
             "03_embed_shots_qwen_vllm_kaggle.ipynb",
-            "04_extract_objects_sam3_kaggle.ipynb",
+            "04_extract_objects_yoloe26x_kaggle.ipynb",
         ]:
             self.assertEqual(
                 ast.dump(ast.parse(installer(name))), ast.dump(ast.parse(expected))
