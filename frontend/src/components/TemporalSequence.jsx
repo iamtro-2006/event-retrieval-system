@@ -2,6 +2,8 @@ import { memo, useMemo } from "react";
 import { Images, ListPlus, Play, Search, Send } from "lucide-react";
 import HighlightedSnippet from "./HighlightedSnippet";
 import { VideoVotes } from "./VideoFilter";
+import RefineButton from './RefineButton';
+import ObjectOverlay from './ObjectOverlay';
 
 function makeFrameResult(result, frame, idx) {
   const frameId = Number(frame.frame_id ?? frame.keyframe_id ?? frame.keyframe_id_int ?? idx);
@@ -24,6 +26,7 @@ function makeFrameResult(result, frame, idx) {
     timestamp,
     similarity: score,
     matched_sequence: [],
+    mask_annotations: frame.mask_annotations ?? null,
   };
 }
 
@@ -89,6 +92,7 @@ const TemporalSequence = memo(function TemporalSequence({
                 <div className="temporal-frame-thumb">
                   <VideoVotes videoId={frameResult.video_id} />
                   <img src={frameResult.image_url} alt={`Event ${idx + 1}`} loading="lazy" decoding="async" />
+                  <ObjectOverlay result={frameResult} />
                   <span className="temporal-query-badge">E{idx + 1}</span>
                   <span className="temporal-score-badge">{Number(frameResult.similarity).toFixed(3)}</span>
                   <button
@@ -108,6 +112,7 @@ const TemporalSequence = memo(function TemporalSequence({
                   <span>{frameResult.timestamp.toFixed(2)}s</span>
                 </div>
                 <div className="temporal-frame-actions-row">
+                  <RefineButton result={frameResult} />
                   <button type="button" onClick={(e) => { e.stopPropagation(); onSimilaritySearch?.(frameResult); }}>
                     <Search size={12} /><span className="action-label">Similar</span>
                   </button>

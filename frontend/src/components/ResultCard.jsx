@@ -1,3 +1,5 @@
+import ObjectOverlay from './ObjectOverlay';
+import RefineButton from './RefineButton';
 import { memo, useCallback } from "react";
 import { Play, Send, Search, Images, ListPlus } from "lucide-react";
 import { VideoVotes } from "./VideoFilter";
@@ -72,7 +74,8 @@ const ResultCard = memo(function ResultCard({
           onLoad={onImgLoad}
         />
 
-        <span className="score-badge">{result.mock ? "MOCK" : `${score}%`}</span>
+        <ObjectOverlay key={result.id} result={result} />
+        <span className="score-badge">{result.mock ? "MOCK" : result.search_mode === "object" ? "Object match" : result.rerank_status === "completed" ? `Reranked #${index + 1}` : `${score}%`}</span>
         <VideoVotes videoId={result.video_id} />
 
         <button className="play-button" type="button" onClick={handlePlay}
@@ -122,6 +125,7 @@ const ResultCard = memo(function ResultCard({
           <div className="result-frame-label">{label}</div>
 
           <div className="result-actions-row">
+            <RefineButton result={result} />
             <button
               type="button"
               className="result-mini-btn"

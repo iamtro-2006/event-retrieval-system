@@ -8,6 +8,7 @@
     "dev:mock": "vite --mode mock --host 127.0.0.1",
     "build:mock": "vite build --mode mock",
     "test:agent": "node --test scripts/agent-stream.test.mjs scripts/agent-models.test.mjs",
+    "test:retrieval": "node --test scripts/retrieval-results.test.mjs",
     "test:video": "node --test scripts/video-keyframes.test.mjs",
     "build": "vite build",
     "lint": "eslint .",

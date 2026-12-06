@@ -2,10 +2,10 @@
 from dataclasses import dataclass
 
 
-MODES = ('semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color')
+MODES = ('semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object')
 SCOPE_MODES = {
     'dataset': list(MODES), 'videos': list(MODES), 'pool_videos': list(MODES),
-    'pool_frames': ['semantic', 'hierarchical'],
+    'pool_frames': ['semantic', 'hierarchical', 'object'],
 }
 
 

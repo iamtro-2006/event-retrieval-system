@@ -180,7 +180,7 @@ class PortableIndexTests(unittest.TestCase):
                     resolve_data_path('Z:/external/vector.npy', root)
 
     def test_colab_notebook_code_and_five_steps(self):
-        notebook = json.loads((Path(__file__).resolve().parents[1]/'notebooks/package_v3c1_colab.ipynb').read_text(encoding='utf-8'))
+        notebook = json.loads((Path(__file__).resolve().parents[1]/'notebooks/09_package_v3c1_visual_index_colab.ipynb').read_text(encoding='utf-8'))
         headings = []
         for cell in notebook['cells']:
             source = ''.join(cell['source'])
@@ -191,7 +191,7 @@ class PortableIndexTests(unittest.TestCase):
         self.assertEqual(len(headings), 5)
 
     def test_colab_rejects_corrupt_vectors_and_unsafe_members(self):
-        notebook = json.loads((Path(__file__).resolve().parents[1]/'notebooks/package_v3c1_colab.ipynb').read_text(encoding='utf-8'))
+        notebook = json.loads((Path(__file__).resolve().parents[1]/'notebooks/09_package_v3c1_visual_index_colab.ipynb').read_text(encoding='utf-8'))
         source = next(''.join(c['source']) for c in notebook['cells']
                       if c['cell_type'] == 'code' and 'def embedding_members(' in ''.join(c['source']))
         ns = dict(np=np, PurePosixPath=PurePosixPath, re=re, io=io)
@@ -215,7 +215,7 @@ class PortableIndexTests(unittest.TestCase):
     def test_colab_local_check_build_query_zip_and_failure_gate(self):
         """Execute notebook cells themselves with offline Drive archives."""
         backend_source = Path(__file__).resolve().parents[1]
-        notebook = json.loads((backend_source/'notebooks/package_v3c1_colab.ipynb').read_text(encoding='utf-8'))
+        notebook = json.loads((backend_source/'notebooks/09_package_v3c1_visual_index_colab.ipynb').read_text(encoding='utf-8'))
         cells = [''.join(c['source']) for c in notebook['cells'] if c['cell_type'] == 'code']
         validation = next(c for c in cells if 'def embedding_members(' in c)
         check = next(c for c in cells if '# Clear previous readiness' in c)

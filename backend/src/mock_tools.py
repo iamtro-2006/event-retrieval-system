@@ -236,6 +236,14 @@ class MockCatalog:
                     for idx, item in enumerate(sequence)
                 ]
             results.append(result)
+        if query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
+            # Explicit UI fixture, never inferred detections or actual SAM3 evidence.
+            for result in results[::2]:
+                result['mask_annotations'] = {'mock': True, 'image_size': {'width': 1000, 'height': 600}, 'objects': []}
+                for instance, x in enumerate((120, 560)):
+                    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="black"/><rect x="{x}" y="180" width="280" height="250" rx="30" fill="white"/></svg>'
+                    result['mask_annotations']['objects'].append({'id':instance,'label':'car','primary_color':'red',
+                        'bbox':[x,180,x+280,430], 'mask_url':'data:image/svg+xml,'+quote(svg)})
         return {"mock": True, "query": query, "original_query": query, "mode": mode,
                 "search_mode": mode, "model_key": model_key, "count": len(results),
                 "results": results, "latency_ms": 15, "notice": "Random ranking; not real retrieval."}

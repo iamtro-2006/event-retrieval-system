@@ -15,6 +15,8 @@ import { getAgentStatus } from "./api/agentAPI";
 import { VideoFilterProvider, VideoFilterBar, useVideoFilter } from "./components/VideoFilter";
 import SearchBar from "./components/SearchBar";
 import ResultToolbar from "./components/ResultToolbar";
+import { ResultActionsContext } from "./components/resultActions";
+import { countMaskFrames } from "./utils/objectMasks";
 import ResultGrid from "./components/ResultGrid";
 import GroupedResults from "./components/GroupedResults";
 import DetailPanel from "./components/DetailPanel";
@@ -69,7 +71,7 @@ function getErrorMessage(error, fallback = "Unexpected error") {
 }
 
 function focusMainComposer() {
-  requestAnimationFrame(() => document.querySelector(".search-wrapper textarea, .search-wrapper .inline-query-text-input")?.focus());
+  requestAnimationFrame(() => document.querySelector(".search-wrapper textarea")?.focus());
 }
 
 function toSubmissionItem(result, dataset) {
@@ -168,6 +170,7 @@ function RetrievalApp() {
   });
   const [columns, setColumns] = useState(4);
   const [grouped, setGrouped] = useState(false);
+  const [masksVisible, setMasksVisible] = useState(false);
   const [selected, setSelected] = useState(null);
   const [mockServer, setMockServer] = useState(false);
   const [agentAvailable, setAgentAvailable] = useState(false);
@@ -527,37 +530,39 @@ function RetrievalApp() {
     setQuery(composeQuery(nextClauses, nextConnectors));
   }, [clauseImages, queryClauses, queryConnectors]);
 
+  // ── Toast helpers ────────────────────────────────────
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimersRef.current.delete(id);
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (type, title, message = "") => {
+      const id = crypto.randomUUID();
+      setToasts((prev) => [...prev, { id, type, title, message }]);
+      playNotifySound(type);
+
+      const timer = setTimeout(() => dismissToast(id), 3200);
+      toastTimersRef.current.set(id, timer);
+    },
+    [dismissToast]
+  );
+
   const handleInsertClauseImages = useCallback((clauseIndex, offset, files) => {
     const accepted = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
-    if (!accepted.length) return;
+    if (!accepted.length) return false;
 
     const index = Math.max(0, Math.min(Number(clauseIndex) || 0, queryClauses.length - 1));
-    const clause = String(queryClauses[index] || "");
-    const splitAt = Math.max(0, Math.min(Number(offset) || 0, clause.length));
-    const nextClauses = [
-      ...queryClauses.slice(0, index),
-      clause.slice(0, splitAt),
-      clause.slice(splitAt),
-      ...queryClauses.slice(index + 1),
-    ];
-    const nextConnectors = [
-      ...queryConnectors.slice(0, index),
-      "AND",
-      ...queryConnectors.slice(index),
-    ];
+    if (accepted.length + clauseImages.flat().length > 6) {
+      pushToast('warning', 'Too many images', 'Attach at most 6 reference images');
+      return false;
+    }
     const attachments = accepted.map(createImageAttachment);
-    const nextImages = [
-      ...clauseImages.slice(0, index),
-      attachments,
-      [...(clauseImages[index] || [])],
-      ...clauseImages.slice(index + 1),
-    ];
-
-    setQueryClauses(nextClauses);
-    setQueryConnectors(nextConnectors);
-    setClauseImages(nextImages);
-    setQuery(composeQuery(nextClauses, nextConnectors));
-  }, [clauseImages, queryClauses, queryConnectors]);
+    setClauseImages(previous => previous.map((items, i) => i === index ? [...items, ...attachments] : items));
+    return true;
+  }, [clauseImages, queryClauses, pushToast]);
 
   const handleRemoveClauseImage = useCallback((clauseIndex, imageId) => {
     setClauseImages((previous) => previous.map((items, index) => {
@@ -689,26 +694,6 @@ function RetrievalApp() {
       toastTimers.clear();
     };
   }, []);
-
-  // ── Toast helpers ────────────────────────────────────
-  const dismissToast = useCallback((id) => {
-    const timer = toastTimersRef.current.get(id);
-    if (timer) clearTimeout(timer);
-    toastTimersRef.current.delete(id);
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  }, []);
-
-  const pushToast = useCallback(
-    (type, title, message = "") => {
-      const id = crypto.randomUUID();
-      setToasts((prev) => [...prev, { id, type, title, message }]);
-      playNotifySound(type);
-
-      const timer = setTimeout(() => dismissToast(id), 3200);
-      toastTimersRef.current.set(id, timer);
-    },
-    [dismissToast]
-  );
 
   const handleColorSearch = useCallback(async () => {
     const cells = selectedColorCells(colorGrid);
@@ -1327,12 +1312,30 @@ function RetrievalApp() {
     setModalOrder((prev) => [...prev.filter((x) => x !== "video"), "video"]);
   }, []);
 
+  const handleRefine = useCallback(async result => {
+    try {
+      const response = await fetch(result.image_url);
+      if (!response.ok) throw new Error('Could not load reference image');
+      const blob = await response.blob();
+      const name = result.frame_name || `${result.video_id}-${result.frame_id}.jpg`;
+      if (!handleInsertClauseImages(0, 0, [new File([blob], name, { type: blob.type || 'image/jpeg' })])) return;
+      if (!reasoningEnabled) setMode('text');
+      closeAllModals();
+      setPreviewOpen(false);
+      setSelected(null);
+      focusMainComposer();
+    } catch (error) { pushToast('warning', 'Cannot attach keyframe', error.message); }
+  }, [closeAllModals, handleInsertClauseImages, pushToast, reasoningEnabled]);
+  const resultActions = useMemo(() => ({ onRefine: handleRefine, masksVisible }), [handleRefine, masksVisible]);
+  const maskFrameCount = countMaskFrames(visibleResults);
+
   function modalLayer(name) {
     const index = modalOrder.indexOf(name);
     return index < 0 ? 0 : index + 1;
   }
 
   return (
+    <ResultActionsContext.Provider value={resultActions}>
     <div className={rootClassName}>
       <div className={`ambient-bg ${loading && !isHeavyDataset ? "ambient-searching" : ""}`} />
 
@@ -1380,7 +1383,6 @@ function RetrievalApp() {
             <>
               <section className="display-area">
                 <div className={`results-header ${resultsHeaderCollapsed ? "is-collapsed" : ""}`}>
-                  {!resultsHeaderCollapsed && <>
                     <ResultToolbar
                       model={model}
                       latency={latency}
@@ -1388,8 +1390,12 @@ function RetrievalApp() {
                       grouped={grouped}
                       onColumnsChange={handleColumnsChange}
                       onGroupedChange={handleGroupedChange}
+                      hasMasks={maskFrameCount > 0}
+                      masksVisible={masksVisible}
+                      onMasksToggle={() => setMasksVisible(value => !value)}
+                      collapsed={resultsHeaderCollapsed}
                     />
-
+                  {!resultsHeaderCollapsed && <>
                     <div className="query-summary">
                       <span>Query: <strong>{lastQuery}</strong></span>
                       <span className="query-summary-right">
@@ -1545,5 +1551,6 @@ function RetrievalApp() {
         <ToastHost toasts={toasts} />
       </div>
     </div>
+    </ResultActionsContext.Provider>
   );
 }

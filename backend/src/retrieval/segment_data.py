@@ -40,9 +40,33 @@ def choose_asr_fallback_frames(times, values, start, end):
     return result
 
 
+def keyframe_map_folder(root, dataset):
+    canonical = Path(root) / 'map_data' / 'map_keyframe' / dataset.upper()
+    return canonical if canonical.exists() else Path(root) / 'map_keyframes' / dataset.upper()
+
+
 def load_segment_files(root: Path, dataset: str, source: str):
     """Load segment records grouped by source JSON filename (without suffix)."""
-    folder = root / ('captions' if source == 'caption' else 'asr') / dataset.upper()
+    if source == 'shot':
+        for path in sorted((root / 'map_data/map_shot' / dataset.upper()).glob('*.csv')):
+            by_id = {}
+            with path.open(encoding='utf-8-sig', newline='') as stream:
+                for row in csv.DictReader(stream):
+                    sid = row['segment_id']
+                    prefix = f'{dataset.lower()}:{path.stem}:shot:'
+                    if not sid.startswith(prefix) or not sid[len(prefix):].isdigit():
+                        raise ValueError(f'Invalid shot identity: {sid}')
+                    start, end = float(row['start_time']), float(row['end_time'])
+                    if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+                        raise ValueError(f'Invalid shot interval: {path}')
+                    record = dict(segment_id=sid, video_id=path.stem, source='shot', text='Visual shot window',
+                                  start_time=start, end_time=end, speed='unknown')
+                    if sid in by_id and by_id[sid] != record:
+                        raise ValueError(f'Inconsistent shot map: {path}')
+                    by_id[sid] = record
+            yield path.stem, sorted(by_id.values(), key=lambda r: r['segment_id'])
+        return
+    folder = root / {'caption': 'captions', 'asr': 'asr', 'shot': 'shots'}[source] / dataset.upper()
     for path in sorted(folder.glob('*.json')):
         records = json.loads(path.read_text(encoding='utf-8'))
         if isinstance(records, dict):
@@ -74,7 +98,7 @@ def load_segments(root: Path, dataset: str, source: str):
 def load_indexable_segments(root: Path, dataset: str, source: str):
     """Load index documents, omitting caption shots with no mapped keyframe."""
     records = list(load_segments(root, dataset, source))
-    if source != 'caption' or not records:
+    if source not in ('caption', 'shot') or not records:
         return records
     maps = SegmentMaps(root, dataset, source, records)
     return [record for record in records if maps.forward.get(record['segment_id'])]
@@ -94,7 +118,7 @@ def build_maps(root: Path, dataset: str, tau=5., right_weight=2.):
         raise ValueError('Invalid fallback log parameters')
     import bisect
     target = root / 'map_data'
-    frame_folder = root / 'map_keyframes' / dataset.upper()
+    frame_folder = keyframe_map_folder(root, dataset)
     if not frame_folder.exists():
         raise FileNotFoundError(f'Missing keyframe maps for {dataset}: {frame_folder}')
     frames = {}
@@ -104,7 +128,8 @@ def build_maps(root: Path, dataset: str, tau=5., right_weight=2.):
         values = sorted((float(r['timestamp_sec']), str(r['keyframe_id'])) for r in rows)
         frames[path.stem] = ([v[0] for v in values], values)
 
-    caption_records = list(load_segments(root, dataset, 'caption'))
+    context_source = 'shot' if any((root / 'map_data/map_shot' / dataset.upper()).glob('*.csv')) else 'caption'
+    caption_records = list(load_segments(root, dataset, context_source))
     asr_records = list(load_segments(root, dataset, 'asr'))
     caption_groups = defaultdict(list)
     asr_groups = defaultdict(list)
@@ -188,7 +213,7 @@ def build_maps(root: Path, dataset: str, tau=5., right_weight=2.):
             for timestamp, key, relation, offset in candidates:
                 caption_rows[sid].append((timestamp, key, relation, offset, offset))
 
-    caption_count = write_source('caption', caption_records, caption_groups, caption_rows,
+    caption_count = write_source(context_source, caption_records, caption_groups, caption_rows,
                                  'inside_plus_nearest_boundary_and_empty_shot_two_sided_v3')
 
     # ASR shot representatives are selected from the frames already assigned
@@ -226,7 +251,7 @@ def build_maps(root: Path, dataset: str, tau=5., right_weight=2.):
 
     asr_count = write_source('asr', asr_records, asr_groups, asr_rows,
                              'shot_representative_or_two_sided_v2')
-    return {'asr': asr_count, 'caption': caption_count}
+    return {'asr': asr_count, context_source: caption_count}
 
 
 class SegmentMaps:

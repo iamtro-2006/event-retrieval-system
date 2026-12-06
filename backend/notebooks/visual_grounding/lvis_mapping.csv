@@ -1,0 +1,1205 @@
+lvis_id,lvis_name,object_label,action,reason
+1,aerosol_can,can,mapped,Common visual concept; subtype/synonym normalized or merged
+2,air_conditioner,air conditioner,mapped,Common visual concept; subtype/synonym normalized or merged
+3,airplane,airplane,mapped,Common visual concept; subtype/synonym normalized or merged
+4,alarm_clock,clock,mapped,Common visual concept; subtype/synonym normalized or merged
+5,alcohol,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+6,alligator,alligator,mapped,Common visual concept; subtype/synonym normalized or merged
+7,almond,nuts,mapped,Common visual concept; subtype/synonym normalized or merged
+8,ambulance,ambulance,mapped,Common visual concept; subtype/synonym normalized or merged
+9,amplifier,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+10,anklet,anklet,mapped,Common visual concept; subtype/synonym normalized or merged
+11,antenna,antenna,mapped,Common visual concept; subtype/synonym normalized or merged
+12,apple,apple,mapped,Common visual concept; subtype/synonym normalized or merged
+13,applesauce,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+14,apricot,fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+15,apron,apron,mapped,Common visual concept; subtype/synonym normalized or merged
+16,aquarium,aquarium,mapped,Common visual concept; subtype/synonym normalized or merged
+17,arctic_(type_of_shoe),shoe,mapped,Common visual concept; subtype/synonym normalized or merged
+18,armband,armband,mapped,Common visual concept; subtype/synonym normalized or merged
+19,armchair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+20,armoire,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+21,armor,armor,mapped,Common visual concept; subtype/synonym normalized or merged
+22,artichoke,artichoke,mapped,Common visual concept; subtype/synonym normalized or merged
+23,trash_can,trash can,mapped,Common visual concept; subtype/synonym normalized or merged
+24,ashtray,ashtray,mapped,Common visual concept; subtype/synonym normalized or merged
+25,asparagus,asparagus,mapped,Common visual concept; subtype/synonym normalized or merged
+26,atomizer,perfume bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+27,avocado,avocado,mapped,Common visual concept; subtype/synonym normalized or merged
+28,award,trophy,mapped,Common visual concept; subtype/synonym normalized or merged
+29,awning,awning,mapped,Common visual concept; subtype/synonym normalized or merged
+30,ax,axe,mapped,Common visual concept; subtype/synonym normalized or merged
+31,baboon,monkey,mapped,Common visual concept; subtype/synonym normalized or merged
+32,baby_buggy,stroller,mapped,Common visual concept; subtype/synonym normalized or merged
+33,basketball_backboard,basketball hoop,mapped,Common visual concept; subtype/synonym normalized or merged
+34,backpack,backpack,mapped,Common visual concept; subtype/synonym normalized or merged
+35,handbag,handbag,mapped,Common visual concept; subtype/synonym normalized or merged
+36,suitcase,suitcase,mapped,Common visual concept; subtype/synonym normalized or merged
+37,bagel,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+38,bagpipe,bagpipes,mapped,Common visual concept; subtype/synonym normalized or merged
+39,baguet,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+40,bait,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+41,ball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+42,ballet_skirt,skirt,mapped,Common visual concept; subtype/synonym normalized or merged
+43,balloon,balloon,mapped,Common visual concept; subtype/synonym normalized or merged
+44,bamboo,plant,mapped,Common visual concept; subtype/synonym normalized or merged
+45,banana,banana,mapped,Common visual concept; subtype/synonym normalized or merged
+46,Band_Aid,bandage,mapped,Common visual concept; subtype/synonym normalized or merged
+47,bandage,bandage,mapped,Common visual concept; subtype/synonym normalized or merged
+48,bandanna,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+49,banjo,banjo,mapped,Common visual concept; subtype/synonym normalized or merged
+50,banner,banner,mapped,Common visual concept; subtype/synonym normalized or merged
+51,barbell,barbell,mapped,Common visual concept; subtype/synonym normalized or merged
+52,barge,ship,mapped,Common visual concept; subtype/synonym normalized or merged
+53,barrel,barrel,mapped,Common visual concept; subtype/synonym normalized or merged
+54,barrette,hair clip,mapped,Common visual concept; subtype/synonym normalized or merged
+55,barrow,cart,mapped,Common visual concept; subtype/synonym normalized or merged
+56,baseball_base,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+57,baseball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+58,baseball_bat,baseball bat,mapped,Common visual concept; subtype/synonym normalized or merged
+59,baseball_cap,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+60,baseball_glove,baseball glove,mapped,Common visual concept; subtype/synonym normalized or merged
+61,basket,basket,mapped,Common visual concept; subtype/synonym normalized or merged
+62,basketball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+63,bass_horn,brass instrument,mapped,Common visual concept; subtype/synonym normalized or merged
+64,bat_(animal),bat animal,mapped,Common visual concept; subtype/synonym normalized or merged
+65,bath_mat,carpet,mapped,Common visual concept; subtype/synonym normalized or merged
+66,bath_towel,towel,mapped,Common visual concept; subtype/synonym normalized or merged
+67,bathrobe,robe,mapped,Common visual concept; subtype/synonym normalized or merged
+68,bathtub,bathtub,mapped,Common visual concept; subtype/synonym normalized or merged
+69,batter_(food),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+70,battery,battery,mapped,Common visual concept; subtype/synonym normalized or merged
+71,beachball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+72,bead,bead,mapped,Common visual concept; subtype/synonym normalized or merged
+73,bean_curd,tofu,mapped,Common visual concept; subtype/synonym normalized or merged
+74,beanbag,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+75,beanie,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+76,bear,bear,mapped,Common visual concept; subtype/synonym normalized or merged
+77,bed,bed,mapped,Common visual concept; subtype/synonym normalized or merged
+78,bedpan,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+79,bedspread,blanket,mapped,Common visual concept; subtype/synonym normalized or merged
+80,cow,cow,mapped,Common visual concept; subtype/synonym normalized or merged
+81,beef_(food),meat,mapped,Common visual concept; subtype/synonym normalized or merged
+82,beeper,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+83,beer_bottle,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+84,beer_can,can,mapped,Common visual concept; subtype/synonym normalized or merged
+85,beetle,beetle,mapped,Common visual concept; subtype/synonym normalized or merged
+86,bell,bell,mapped,Common visual concept; subtype/synonym normalized or merged
+87,bell_pepper,pepper,mapped,Common visual concept; subtype/synonym normalized or merged
+88,belt,belt,mapped,Common visual concept; subtype/synonym normalized or merged
+89,belt_buckle,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+90,bench,bench,mapped,Common visual concept; subtype/synonym normalized or merged
+91,beret,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+92,bib,bib,mapped,Common visual concept; subtype/synonym normalized or merged
+93,Bible,book,mapped,Common visual concept; subtype/synonym normalized or merged
+94,bicycle,bicycle,mapped,Common visual concept; subtype/synonym normalized or merged
+95,visor,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+96,billboard,sign,mapped,Common visual concept; subtype/synonym normalized or merged
+97,binder,binder,mapped,Common visual concept; subtype/synonym normalized or merged
+98,binoculars,binoculars,mapped,Common visual concept; subtype/synonym normalized or merged
+99,bird,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+100,birdfeeder,bird feeder,mapped,Common visual concept; subtype/synonym normalized or merged
+101,birdbath,bird bath,mapped,Common visual concept; subtype/synonym normalized or merged
+102,birdcage,bird cage,mapped,Common visual concept; subtype/synonym normalized or merged
+103,birdhouse,birdhouse,mapped,Common visual concept; subtype/synonym normalized or merged
+104,birthday_cake,cake,mapped,Common visual concept; subtype/synonym normalized or merged
+105,birthday_card,card,mapped,Common visual concept; subtype/synonym normalized or merged
+106,pirate_flag,flag,mapped,Common visual concept; subtype/synonym normalized or merged
+107,black_sheep,sheep,mapped,Common visual concept; subtype/synonym normalized or merged
+108,blackberry,berry,mapped,Common visual concept; subtype/synonym normalized or merged
+109,blackboard,blackboard,mapped,Common visual concept; subtype/synonym normalized or merged
+110,blanket,blanket,mapped,Common visual concept; subtype/synonym normalized or merged
+111,blazer,jacket,mapped,Common visual concept; subtype/synonym normalized or merged
+112,blender,blender,mapped,Common visual concept; subtype/synonym normalized or merged
+113,blimp,airship,mapped,Common visual concept; subtype/synonym normalized or merged
+114,blinker,taillight,mapped,Common visual concept; subtype/synonym normalized or merged
+115,blouse,blouse,mapped,Common visual concept; subtype/synonym normalized or merged
+116,blueberry,berry,mapped,Common visual concept; subtype/synonym normalized or merged
+117,gameboard,board game,mapped,Common visual concept; subtype/synonym normalized or merged
+118,boat,boat,mapped,Common visual concept; subtype/synonym normalized or merged
+119,bob,sled,mapped,Common visual concept; subtype/synonym normalized or merged
+120,bobbin,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+121,bobby_pin,hair clip,mapped,Common visual concept; subtype/synonym normalized or merged
+122,boiled_egg,egg,mapped,Common visual concept; subtype/synonym normalized or merged
+123,bolo_tie,necktie,mapped,Common visual concept; subtype/synonym normalized or merged
+124,deadbolt,lock,mapped,Common visual concept; subtype/synonym normalized or merged
+125,bolt,bolt,mapped,Common visual concept; subtype/synonym normalized or merged
+126,bonnet,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+127,book,book,mapped,Common visual concept; subtype/synonym normalized or merged
+128,bookcase,bookcase,mapped,Common visual concept; subtype/synonym normalized or merged
+129,booklet,book,mapped,Common visual concept; subtype/synonym normalized or merged
+130,bookmark,bookmark,mapped,Common visual concept; subtype/synonym normalized or merged
+131,boom_microphone,microphone,mapped,Common visual concept; subtype/synonym normalized or merged
+132,boot,boot,mapped,Common visual concept; subtype/synonym normalized or merged
+133,bottle,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+134,bottle_opener,bottle opener,mapped,Common visual concept; subtype/synonym normalized or merged
+135,bouquet,flower,mapped,Common visual concept; subtype/synonym normalized or merged
+136,bow_(weapon),bow weapon,mapped,Common visual concept; subtype/synonym normalized or merged
+137,bow_(decorative_ribbons),ribbon bow,mapped,Common visual concept; subtype/synonym normalized or merged
+138,bow-tie,necktie,mapped,Common visual concept; subtype/synonym normalized or merged
+139,bowl,bowl,mapped,Common visual concept; subtype/synonym normalized or merged
+140,pipe_bowl,smoking pipe,mapped,Common visual concept; subtype/synonym normalized or merged
+141,bowler_hat,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+142,bowling_ball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+143,box,box,mapped,Common visual concept; subtype/synonym normalized or merged
+144,boxing_glove,boxing glove,mapped,Common visual concept; subtype/synonym normalized or merged
+145,suspenders,suspenders,mapped,Common visual concept; subtype/synonym normalized or merged
+146,bracelet,bracelet,mapped,Common visual concept; subtype/synonym normalized or merged
+147,brass_plaque,plaque,mapped,Common visual concept; subtype/synonym normalized or merged
+148,brassiere,underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+149,bread-bin,food storage box,mapped,Common visual concept; subtype/synonym normalized or merged
+150,bread,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+151,breechcloth,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+152,bridal_gown,dress,mapped,Common visual concept; subtype/synonym normalized or merged
+153,briefcase,briefcase,mapped,Common visual concept; subtype/synonym normalized or merged
+154,broccoli,broccoli,mapped,Common visual concept; subtype/synonym normalized or merged
+155,broach,brooch,mapped,Common visual concept; subtype/synonym normalized or merged
+156,broom,broom,mapped,Common visual concept; subtype/synonym normalized or merged
+157,brownie,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+158,brussels_sprouts,cabbage,mapped,Common visual concept; subtype/synonym normalized or merged
+159,bubble_gum,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+160,bucket,bucket,mapped,Common visual concept; subtype/synonym normalized or merged
+161,horse_buggy,horse carriage,mapped,Common visual concept; subtype/synonym normalized or merged
+162,bull,cow,mapped,Common visual concept; subtype/synonym normalized or merged
+163,bulldog,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+164,bulldozer,bulldozer,mapped,Common visual concept; subtype/synonym normalized or merged
+165,bullet_train,train,mapped,Common visual concept; subtype/synonym normalized or merged
+166,bulletin_board,notice board,mapped,Common visual concept; subtype/synonym normalized or merged
+167,bulletproof_vest,vest,mapped,Common visual concept; subtype/synonym normalized or merged
+168,bullhorn,megaphone,mapped,Common visual concept; subtype/synonym normalized or merged
+169,bun,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+170,bunk_bed,bed,mapped,Common visual concept; subtype/synonym normalized or merged
+171,buoy,buoy,mapped,Common visual concept; subtype/synonym normalized or merged
+172,burrito,burrito,mapped,Common visual concept; subtype/synonym normalized or merged
+173,bus_(vehicle),bus,mapped,Common visual concept; subtype/synonym normalized or merged
+174,business_card,card,mapped,Common visual concept; subtype/synonym normalized or merged
+175,butter,butter,mapped,Common visual concept; subtype/synonym normalized or merged
+176,butterfly,butterfly,mapped,Common visual concept; subtype/synonym normalized or merged
+177,button,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+178,cab_(taxi),taxi,mapped,Common visual concept; subtype/synonym normalized or merged
+179,cabana,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+180,cabin_car,train,mapped,Common visual concept; subtype/synonym normalized or merged
+181,cabinet,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+182,locker,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+183,cake,cake,mapped,Common visual concept; subtype/synonym normalized or merged
+184,calculator,calculator,mapped,Common visual concept; subtype/synonym normalized or merged
+185,calendar,calendar,mapped,Common visual concept; subtype/synonym normalized or merged
+186,calf,cow,mapped,Common visual concept; subtype/synonym normalized or merged
+187,camcorder,camera,mapped,Common visual concept; subtype/synonym normalized or merged
+188,camel,camel,mapped,Common visual concept; subtype/synonym normalized or merged
+189,camera,camera,mapped,Common visual concept; subtype/synonym normalized or merged
+190,camera_lens,camera lens,mapped,Common visual concept; subtype/synonym normalized or merged
+191,camper_(vehicle),camper van,mapped,Common visual concept; subtype/synonym normalized or merged
+192,can,can,mapped,Common visual concept; subtype/synonym normalized or merged
+193,can_opener,can opener,mapped,Common visual concept; subtype/synonym normalized or merged
+194,candle,candle,mapped,Common visual concept; subtype/synonym normalized or merged
+195,candle_holder,candle holder,mapped,Common visual concept; subtype/synonym normalized or merged
+196,candy_bar,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+197,candy_cane,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+198,walking_cane,walking stick,mapped,Common visual concept; subtype/synonym normalized or merged
+199,canister,jar,mapped,Common visual concept; subtype/synonym normalized or merged
+200,canoe,canoe,mapped,Common visual concept; subtype/synonym normalized or merged
+201,cantaloup,melon,mapped,Common visual concept; subtype/synonym normalized or merged
+202,canteen,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+203,cap_(headwear),hat,mapped,Common visual concept; subtype/synonym normalized or merged
+204,bottle_cap,bottle cap,mapped,Common visual concept; subtype/synonym normalized or merged
+205,cape,cape,mapped,Common visual concept; subtype/synonym normalized or merged
+206,cappuccino,coffee,mapped,Common visual concept; subtype/synonym normalized or merged
+207,car_(automobile),car,mapped,Common visual concept; subtype/synonym normalized or merged
+208,railcar_(part_of_a_train),train,mapped,Common visual concept; subtype/synonym normalized or merged
+209,elevator_car,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+210,car_battery,battery,mapped,Common visual concept; subtype/synonym normalized or merged
+211,identity_card,card,mapped,Common visual concept; subtype/synonym normalized or merged
+212,card,card,mapped,Common visual concept; subtype/synonym normalized or merged
+213,cardigan,sweater,mapped,Common visual concept; subtype/synonym normalized or merged
+214,cargo_ship,ship,mapped,Common visual concept; subtype/synonym normalized or merged
+215,carnation,flower,mapped,Common visual concept; subtype/synonym normalized or merged
+216,horse_carriage,horse carriage,mapped,Common visual concept; subtype/synonym normalized or merged
+217,carrot,carrot,mapped,Common visual concept; subtype/synonym normalized or merged
+218,tote_bag,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+219,cart,cart,mapped,Common visual concept; subtype/synonym normalized or merged
+220,carton,box,mapped,Common visual concept; subtype/synonym normalized or merged
+221,cash_register,cash register,mapped,Common visual concept; subtype/synonym normalized or merged
+222,casserole,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+223,cassette,video cassette,mapped,Common visual concept; subtype/synonym normalized or merged
+224,cast,bandage,mapped,Common visual concept; subtype/synonym normalized or merged
+225,cat,cat,mapped,Common visual concept; subtype/synonym normalized or merged
+226,cauliflower,cauliflower,mapped,Common visual concept; subtype/synonym normalized or merged
+227,cayenne_(spice),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+228,CD_player,music player,mapped,Common visual concept; subtype/synonym normalized or merged
+229,celery,celery,mapped,Common visual concept; subtype/synonym normalized or merged
+230,cellular_telephone,phone,mapped,Common visual concept; subtype/synonym normalized or merged
+231,chain_mail,armor,mapped,Common visual concept; subtype/synonym normalized or merged
+232,chair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+233,chaise_longue,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+234,chalice,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+235,chandelier,chandelier,mapped,Common visual concept; subtype/synonym normalized or merged
+236,chap,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+237,checkbook,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+238,checkerboard,board game,mapped,Common visual concept; subtype/synonym normalized or merged
+239,cherry,cherry,mapped,Common visual concept; subtype/synonym normalized or merged
+240,chessboard,board game,mapped,Common visual concept; subtype/synonym normalized or merged
+241,chicken_(animal),chicken,mapped,Common visual concept; subtype/synonym normalized or merged
+242,chickpea,beans,mapped,Common visual concept; subtype/synonym normalized or merged
+243,chili_(vegetable),pepper,mapped,Common visual concept; subtype/synonym normalized or merged
+244,chime,bell,mapped,Common visual concept; subtype/synonym normalized or merged
+245,chinaware,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+246,crisp_(potato_chip),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+247,poker_chip,game piece,mapped,Common visual concept; subtype/synonym normalized or merged
+248,chocolate_bar,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+249,chocolate_cake,cake,mapped,Common visual concept; subtype/synonym normalized or merged
+250,chocolate_milk,milk,mapped,Common visual concept; subtype/synonym normalized or merged
+251,chocolate_mousse,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+252,choker,necklace,mapped,Common visual concept; subtype/synonym normalized or merged
+253,chopping_board,cutting board,mapped,Common visual concept; subtype/synonym normalized or merged
+254,chopstick,chopsticks,mapped,Common visual concept; subtype/synonym normalized or merged
+255,Christmas_tree,tree,mapped,Common visual concept; subtype/synonym normalized or merged
+256,slide,playground slide,mapped,Common visual concept; subtype/synonym normalized or merged
+257,cider,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+258,cigar_box,box,mapped,Common visual concept; subtype/synonym normalized or merged
+259,cigarette,cigarette,mapped,Common visual concept; subtype/synonym normalized or merged
+260,cigarette_case,box,mapped,Common visual concept; subtype/synonym normalized or merged
+261,cistern,storage tank,mapped,Common visual concept; subtype/synonym normalized or merged
+262,clarinet,clarinet,mapped,Common visual concept; subtype/synonym normalized or merged
+263,clasp,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+264,cleansing_agent,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+265,cleat_(for_securing_rope),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+266,clementine,orange fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+267,clip,paper clip,mapped,Common visual concept; subtype/synonym normalized or merged
+268,clipboard,clipboard,mapped,Common visual concept; subtype/synonym normalized or merged
+269,clippers_(for_plants),scissors,mapped,Common visual concept; subtype/synonym normalized or merged
+270,cloak,cape,mapped,Common visual concept; subtype/synonym normalized or merged
+271,clock,clock,mapped,Common visual concept; subtype/synonym normalized or merged
+272,clock_tower,clock tower,mapped,Common visual concept; subtype/synonym normalized or merged
+273,clothes_hamper,laundry basket,mapped,Common visual concept; subtype/synonym normalized or merged
+274,clothespin,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+275,clutch_bag,handbag,mapped,Common visual concept; subtype/synonym normalized or merged
+276,coaster,coaster,mapped,Common visual concept; subtype/synonym normalized or merged
+277,coat,coat,mapped,Common visual concept; subtype/synonym normalized or merged
+278,coat_hanger,clothes hanger,mapped,Common visual concept; subtype/synonym normalized or merged
+279,coatrack,coat rack,mapped,Common visual concept; subtype/synonym normalized or merged
+280,cock,chicken,mapped,Common visual concept; subtype/synonym normalized or merged
+281,cockroach,cockroach,mapped,Common visual concept; subtype/synonym normalized or merged
+282,cocoa_(beverage),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+283,coconut,coconut,mapped,Common visual concept; subtype/synonym normalized or merged
+284,coffee_maker,coffee maker,mapped,Common visual concept; subtype/synonym normalized or merged
+285,coffee_table,table,mapped,Common visual concept; subtype/synonym normalized or merged
+286,coffeepot,teapot,mapped,Common visual concept; subtype/synonym normalized or merged
+287,coil,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+288,coin,money,mapped,Common visual concept; subtype/synonym normalized or merged
+289,colander,strainer,mapped,Common visual concept; subtype/synonym normalized or merged
+290,coleslaw,cabbage,mapped,Common visual concept; subtype/synonym normalized or merged
+291,coloring_material,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+292,combination_lock,lock,mapped,Common visual concept; subtype/synonym normalized or merged
+293,pacifier,pacifier,mapped,Common visual concept; subtype/synonym normalized or merged
+294,comic_book,book,mapped,Common visual concept; subtype/synonym normalized or merged
+295,compass,compass,mapped,Common visual concept; subtype/synonym normalized or merged
+296,computer_keyboard,computer keyboard,mapped,Common visual concept; subtype/synonym normalized or merged
+297,condiment,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+298,cone,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+299,control,remote control,mapped,Common visual concept; subtype/synonym normalized or merged
+300,convertible_(automobile),car,mapped,Common visual concept; subtype/synonym normalized or merged
+301,sofa_bed,sofa,mapped,Common visual concept; subtype/synonym normalized or merged
+302,cooker,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+303,cookie,cookie,mapped,Common visual concept; subtype/synonym normalized or merged
+304,cooking_utensil,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+305,cooler_(for_food),cooler,mapped,Common visual concept; subtype/synonym normalized or merged
+306,cork_(bottle_plug),bottle cap,mapped,Common visual concept; subtype/synonym normalized or merged
+307,corkboard,notice board,mapped,Common visual concept; subtype/synonym normalized or merged
+308,corkscrew,bottle opener,mapped,Common visual concept; subtype/synonym normalized or merged
+309,edible_corn,corn,mapped,Common visual concept; subtype/synonym normalized or merged
+310,cornbread,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+311,cornet,brass instrument,mapped,Common visual concept; subtype/synonym normalized or merged
+312,cornice,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+313,cornmeal,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+314,corset,underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+315,costume,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+316,cougar,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+317,coverall,jumpsuit,mapped,Common visual concept; subtype/synonym normalized or merged
+318,cowbell,bell,mapped,Common visual concept; subtype/synonym normalized or merged
+319,cowboy_hat,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+320,crab_(animal),crab,mapped,Common visual concept; subtype/synonym normalized or merged
+321,crabmeat,meat,mapped,Common visual concept; subtype/synonym normalized or merged
+322,cracker,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+323,crape,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+324,crate,box,mapped,Common visual concept; subtype/synonym normalized or merged
+325,crayon,crayon,mapped,Common visual concept; subtype/synonym normalized or merged
+326,cream_pitcher,jug,mapped,Common visual concept; subtype/synonym normalized or merged
+327,crescent_roll,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+328,crib,crib,mapped,Common visual concept; subtype/synonym normalized or merged
+329,crock_pot,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+330,crossbar,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+331,crouton,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+332,crow,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+333,crowbar,crowbar,mapped,Common visual concept; subtype/synonym normalized or merged
+334,crown,crown,mapped,Common visual concept; subtype/synonym normalized or merged
+335,crucifix,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+336,cruise_ship,ship,mapped,Common visual concept; subtype/synonym normalized or merged
+337,police_cruiser,car,mapped,Common visual concept; subtype/synonym normalized or merged
+338,crumb,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+339,crutch,crutch,mapped,Common visual concept; subtype/synonym normalized or merged
+340,cub_(animal),,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+341,cube,block,mapped,Common visual concept; subtype/synonym normalized or merged
+342,cucumber,cucumber,mapped,Common visual concept; subtype/synonym normalized or merged
+343,cufflink,cufflink,mapped,Common visual concept; subtype/synonym normalized or merged
+344,cup,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+345,trophy_cup,trophy,mapped,Common visual concept; subtype/synonym normalized or merged
+346,cupboard,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+347,cupcake,cake,mapped,Common visual concept; subtype/synonym normalized or merged
+348,hair_curler,hair curler,mapped,Common visual concept; subtype/synonym normalized or merged
+349,curling_iron,hair curler,mapped,Common visual concept; subtype/synonym normalized or merged
+350,curtain,curtain,mapped,Common visual concept; subtype/synonym normalized or merged
+351,cushion,pillow,mapped,Common visual concept; subtype/synonym normalized or merged
+352,cylinder,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+353,cymbal,cymbal,mapped,Common visual concept; subtype/synonym normalized or merged
+354,dagger,knife,mapped,Common visual concept; subtype/synonym normalized or merged
+355,dalmatian,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+356,dartboard,dartboard,mapped,Common visual concept; subtype/synonym normalized or merged
+357,date_(fruit),fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+358,deck_chair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+359,deer,deer,mapped,Common visual concept; subtype/synonym normalized or merged
+360,dental_floss,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+361,desk,desk,mapped,Common visual concept; subtype/synonym normalized or merged
+362,detergent,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+363,diaper,diaper,mapped,Common visual concept; subtype/synonym normalized or merged
+364,diary,book,mapped,Common visual concept; subtype/synonym normalized or merged
+365,die,game piece,mapped,Common visual concept; subtype/synonym normalized or merged
+366,dinghy,boat,mapped,Common visual concept; subtype/synonym normalized or merged
+367,dining_table,table,mapped,Common visual concept; subtype/synonym normalized or merged
+368,tux,suit,mapped,Common visual concept; subtype/synonym normalized or merged
+369,dish,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+370,dish_antenna,antenna,mapped,Common visual concept; subtype/synonym normalized or merged
+371,dishrag,towel,mapped,Common visual concept; subtype/synonym normalized or merged
+372,dishtowel,towel,mapped,Common visual concept; subtype/synonym normalized or merged
+373,dishwasher,dishwasher,mapped,Common visual concept; subtype/synonym normalized or merged
+374,dishwasher_detergent,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+375,dispenser,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+376,diving_board,diving board,mapped,Common visual concept; subtype/synonym normalized or merged
+377,Dixie_cup,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+378,dog,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+379,dog_collar,dog collar,mapped,Common visual concept; subtype/synonym normalized or merged
+380,doll,doll,mapped,Common visual concept; subtype/synonym normalized or merged
+381,dollar,money,mapped,Common visual concept; subtype/synonym normalized or merged
+382,dollhouse,dollhouse,mapped,Common visual concept; subtype/synonym normalized or merged
+383,dolphin,dolphin,mapped,Common visual concept; subtype/synonym normalized or merged
+384,domestic_ass,donkey,mapped,Common visual concept; subtype/synonym normalized or merged
+385,doorknob,doorknob,mapped,Common visual concept; subtype/synonym normalized or merged
+386,doormat,carpet,mapped,Common visual concept; subtype/synonym normalized or merged
+387,doughnut,doughnut,mapped,Common visual concept; subtype/synonym normalized or merged
+388,dove,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+389,dragonfly,dragonfly,mapped,Common visual concept; subtype/synonym normalized or merged
+390,drawer,drawer,mapped,Common visual concept; subtype/synonym normalized or merged
+391,underdrawers,underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+392,dress,dress,mapped,Common visual concept; subtype/synonym normalized or merged
+393,dress_hat,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+394,dress_suit,suit,mapped,Common visual concept; subtype/synonym normalized or merged
+395,dresser,dresser,mapped,Common visual concept; subtype/synonym normalized or merged
+396,drill,drill,mapped,Common visual concept; subtype/synonym normalized or merged
+397,drone,drone,mapped,Common visual concept; subtype/synonym normalized or merged
+398,dropper,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+399,drum_(musical_instrument),drum,mapped,Common visual concept; subtype/synonym normalized or merged
+400,drumstick,drumstick,mapped,Common visual concept; subtype/synonym normalized or merged
+401,duck,duck,mapped,Common visual concept; subtype/synonym normalized or merged
+402,duckling,duck,mapped,Common visual concept; subtype/synonym normalized or merged
+403,duct_tape,tape,mapped,Common visual concept; subtype/synonym normalized or merged
+404,duffel_bag,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+405,dumbbell,dumbbell,mapped,Common visual concept; subtype/synonym normalized or merged
+406,dumpster,trash can,mapped,Common visual concept; subtype/synonym normalized or merged
+407,dustpan,dustpan,mapped,Common visual concept; subtype/synonym normalized or merged
+408,eagle,eagle,mapped,Common visual concept; subtype/synonym normalized or merged
+409,earphone,headphones,mapped,Common visual concept; subtype/synonym normalized or merged
+410,earplug,earplug,mapped,Common visual concept; subtype/synonym normalized or merged
+411,earring,earring,mapped,Common visual concept; subtype/synonym normalized or merged
+412,easel,easel,mapped,Common visual concept; subtype/synonym normalized or merged
+413,eclair,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+414,eel,fish,mapped,Common visual concept; subtype/synonym normalized or merged
+415,egg,egg,mapped,Common visual concept; subtype/synonym normalized or merged
+416,egg_roll,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+417,egg_yolk,egg,mapped,Common visual concept; subtype/synonym normalized or merged
+418,eggbeater,whisk,mapped,Common visual concept; subtype/synonym normalized or merged
+419,eggplant,eggplant,mapped,Common visual concept; subtype/synonym normalized or merged
+420,electric_chair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+421,refrigerator,refrigerator,mapped,Common visual concept; subtype/synonym normalized or merged
+422,elephant,elephant,mapped,Common visual concept; subtype/synonym normalized or merged
+423,elk,deer,mapped,Common visual concept; subtype/synonym normalized or merged
+424,envelope,envelope,mapped,Common visual concept; subtype/synonym normalized or merged
+425,eraser,eraser,mapped,Common visual concept; subtype/synonym normalized or merged
+426,escargot,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+427,eyepatch,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+428,falcon,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+429,fan,fan,mapped,Common visual concept; subtype/synonym normalized or merged
+430,faucet,faucet,mapped,Common visual concept; subtype/synonym normalized or merged
+431,fedora,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+432,ferret,ferret,mapped,Common visual concept; subtype/synonym normalized or merged
+433,Ferris_wheel,ferris wheel,mapped,Common visual concept; subtype/synonym normalized or merged
+434,ferry,ship,mapped,Common visual concept; subtype/synonym normalized or merged
+435,fig_(fruit),fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+436,fighter_jet,airplane,mapped,Common visual concept; subtype/synonym normalized or merged
+437,figurine,figurine,mapped,Common visual concept; subtype/synonym normalized or merged
+438,file_cabinet,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+439,file_(tool),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+440,fire_alarm,fire alarm,mapped,Common visual concept; subtype/synonym normalized or merged
+441,fire_engine,fire truck,mapped,Common visual concept; subtype/synonym normalized or merged
+442,fire_extinguisher,fire extinguisher,mapped,Common visual concept; subtype/synonym normalized or merged
+443,fire_hose,hose,mapped,Common visual concept; subtype/synonym normalized or merged
+444,fireplace,fireplace,mapped,Common visual concept; subtype/synonym normalized or merged
+445,fireplug,fire hydrant,mapped,Common visual concept; subtype/synonym normalized or merged
+446,first-aid_kit,first aid kit,mapped,Common visual concept; subtype/synonym normalized or merged
+447,fish,fish,mapped,Common visual concept; subtype/synonym normalized or merged
+448,fish_(food),fish,mapped,Common visual concept; subtype/synonym normalized or merged
+449,fishbowl,aquarium,mapped,Common visual concept; subtype/synonym normalized or merged
+450,fishing_rod,fishing rod,mapped,Common visual concept; subtype/synonym normalized or merged
+451,flag,flag,mapped,Common visual concept; subtype/synonym normalized or merged
+452,flagpole,flagpole,mapped,Common visual concept; subtype/synonym normalized or merged
+453,flamingo,flamingo,mapped,Common visual concept; subtype/synonym normalized or merged
+454,flannel,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+455,flap,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+456,flash,flash unit,mapped,Common visual concept; subtype/synonym normalized or merged
+457,flashlight,flashlight,mapped,Common visual concept; subtype/synonym normalized or merged
+458,fleece,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+459,flip-flop_(sandal),sandal,mapped,Common visual concept; subtype/synonym normalized or merged
+460,flipper_(footwear),flippers,mapped,Common visual concept; subtype/synonym normalized or merged
+461,flower_arrangement,flower,mapped,Common visual concept; subtype/synonym normalized or merged
+462,flute_glass,drinking glass,mapped,Common visual concept; subtype/synonym normalized or merged
+463,foal,horse,mapped,Common visual concept; subtype/synonym normalized or merged
+464,folding_chair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+465,food_processor,blender,mapped,Common visual concept; subtype/synonym normalized or merged
+466,football_(American),ball,mapped,Common visual concept; subtype/synonym normalized or merged
+467,football_helmet,helmet,mapped,Common visual concept; subtype/synonym normalized or merged
+468,footstool,stool,mapped,Common visual concept; subtype/synonym normalized or merged
+469,fork,fork,mapped,Common visual concept; subtype/synonym normalized or merged
+470,forklift,forklift,mapped,Common visual concept; subtype/synonym normalized or merged
+471,freight_car,train,mapped,Common visual concept; subtype/synonym normalized or merged
+472,French_toast,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+473,freshener,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+474,frisbee,frisbee,mapped,Common visual concept; subtype/synonym normalized or merged
+475,frog,frog,mapped,Common visual concept; subtype/synonym normalized or merged
+476,fruit_juice,juice,mapped,Common visual concept; subtype/synonym normalized or merged
+477,frying_pan,frying pan,mapped,Common visual concept; subtype/synonym normalized or merged
+478,fudge,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+479,funnel,funnel,mapped,Common visual concept; subtype/synonym normalized or merged
+480,futon,sofa,mapped,Common visual concept; subtype/synonym normalized or merged
+481,gag,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+482,garbage,trash,mapped,Common visual concept; subtype/synonym normalized or merged
+483,garbage_truck,garbage truck,mapped,Common visual concept; subtype/synonym normalized or merged
+484,garden_hose,hose,mapped,Common visual concept; subtype/synonym normalized or merged
+485,gargle,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+486,gargoyle,sculpture,mapped,Common visual concept; subtype/synonym normalized or merged
+487,garlic,garlic,mapped,Common visual concept; subtype/synonym normalized or merged
+488,gasmask,face mask,mapped,Common visual concept; subtype/synonym normalized or merged
+489,gazelle,antelope,mapped,Common visual concept; subtype/synonym normalized or merged
+490,gelatin,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+491,gemstone,gemstone,mapped,Common visual concept; subtype/synonym normalized or merged
+492,generator,generator,mapped,Common visual concept; subtype/synonym normalized or merged
+493,giant_panda,panda,mapped,Common visual concept; subtype/synonym normalized or merged
+494,gift_wrap,gift wrap,mapped,Common visual concept; subtype/synonym normalized or merged
+495,ginger,ginger,mapped,Common visual concept; subtype/synonym normalized or merged
+496,giraffe,giraffe,mapped,Common visual concept; subtype/synonym normalized or merged
+497,cincture,belt,mapped,Common visual concept; subtype/synonym normalized or merged
+498,glass_(drink_container),drinking glass,mapped,Common visual concept; subtype/synonym normalized or merged
+499,globe,globe,mapped,Common visual concept; subtype/synonym normalized or merged
+500,glove,glove,mapped,Common visual concept; subtype/synonym normalized or merged
+501,goat,goat,mapped,Common visual concept; subtype/synonym normalized or merged
+502,goggles,goggles,mapped,Common visual concept; subtype/synonym normalized or merged
+503,goldfish,fish,mapped,Common visual concept; subtype/synonym normalized or merged
+504,golf_club,golf club,mapped,Common visual concept; subtype/synonym normalized or merged
+505,golfcart,golf cart,mapped,Common visual concept; subtype/synonym normalized or merged
+506,gondola_(boat),boat,mapped,Common visual concept; subtype/synonym normalized or merged
+507,goose,goose,mapped,Common visual concept; subtype/synonym normalized or merged
+508,gorilla,gorilla,mapped,Common visual concept; subtype/synonym normalized or merged
+509,gourd,gourd,mapped,Common visual concept; subtype/synonym normalized or merged
+510,grape,grape,mapped,Common visual concept; subtype/synonym normalized or merged
+511,grater,grater,mapped,Common visual concept; subtype/synonym normalized or merged
+512,gravestone,gravestone,mapped,Common visual concept; subtype/synonym normalized or merged
+513,gravy_boat,jug,mapped,Common visual concept; subtype/synonym normalized or merged
+514,green_bean,beans,mapped,Common visual concept; subtype/synonym normalized or merged
+515,green_onion,onion,mapped,Common visual concept; subtype/synonym normalized or merged
+516,griddle,frying pan,mapped,Common visual concept; subtype/synonym normalized or merged
+517,grill,grill,mapped,Common visual concept; subtype/synonym normalized or merged
+518,grits,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+519,grizzly,bear,mapped,Common visual concept; subtype/synonym normalized or merged
+520,grocery_bag,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+521,guitar,guitar,mapped,Common visual concept; subtype/synonym normalized or merged
+522,gull,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+523,gun,gun,mapped,Common visual concept; subtype/synonym normalized or merged
+524,hairbrush,hairbrush,mapped,Common visual concept; subtype/synonym normalized or merged
+525,hairnet,hair net,mapped,Common visual concept; subtype/synonym normalized or merged
+526,hairpin,hair clip,mapped,Common visual concept; subtype/synonym normalized or merged
+527,halter_top,shirt,mapped,Common visual concept; subtype/synonym normalized or merged
+528,ham,meat,mapped,Common visual concept; subtype/synonym normalized or merged
+529,hamburger,hamburger,mapped,Common visual concept; subtype/synonym normalized or merged
+530,hammer,hammer,mapped,Common visual concept; subtype/synonym normalized or merged
+531,hammock,hammock,mapped,Common visual concept; subtype/synonym normalized or merged
+532,hamper,laundry basket,mapped,Common visual concept; subtype/synonym normalized or merged
+533,hamster,hamster,mapped,Common visual concept; subtype/synonym normalized or merged
+534,hair_dryer,hair dryer,mapped,Common visual concept; subtype/synonym normalized or merged
+535,hand_glass,mirror,mapped,Common visual concept; subtype/synonym normalized or merged
+536,hand_towel,towel,mapped,Common visual concept; subtype/synonym normalized or merged
+537,handcart,cart,mapped,Common visual concept; subtype/synonym normalized or merged
+538,handcuff,handcuffs,mapped,Common visual concept; subtype/synonym normalized or merged
+539,handkerchief,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+540,handle,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+541,handsaw,saw,mapped,Common visual concept; subtype/synonym normalized or merged
+542,hardback_book,book,mapped,Common visual concept; subtype/synonym normalized or merged
+543,harmonium,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+544,hat,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+545,hatbox,box,mapped,Common visual concept; subtype/synonym normalized or merged
+546,veil,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+547,headband,headband,mapped,Common visual concept; subtype/synonym normalized or merged
+548,headboard,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+549,headlight,headlight,mapped,Common visual concept; subtype/synonym normalized or merged
+550,headscarf,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+551,headset,headphones,mapped,Common visual concept; subtype/synonym normalized or merged
+552,headstall_(for_horses),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+553,heart,,excluded,Anatomical organ rather than an everyday scene object
+554,heater,heater,mapped,Common visual concept; subtype/synonym normalized or merged
+555,helicopter,helicopter,mapped,Common visual concept; subtype/synonym normalized or merged
+556,helmet,helmet,mapped,Common visual concept; subtype/synonym normalized or merged
+557,heron,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+558,highchair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+559,hinge,hinge,mapped,Common visual concept; subtype/synonym normalized or merged
+560,hippopotamus,hippopotamus,mapped,Common visual concept; subtype/synonym normalized or merged
+561,hockey_stick,hockey stick,mapped,Common visual concept; subtype/synonym normalized or merged
+562,hog,pig,mapped,Common visual concept; subtype/synonym normalized or merged
+563,home_plate_(baseball),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+564,honey,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+565,fume_hood,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+566,hook,hook,mapped,Common visual concept; subtype/synonym normalized or merged
+567,hookah,hookah,mapped,Common visual concept; subtype/synonym normalized or merged
+568,hornet,wasp,mapped,Common visual concept; subtype/synonym normalized or merged
+569,horse,horse,mapped,Common visual concept; subtype/synonym normalized or merged
+570,hose,hose,mapped,Common visual concept; subtype/synonym normalized or merged
+571,hot-air_balloon,hot air balloon,mapped,Common visual concept; subtype/synonym normalized or merged
+572,hotplate,stove,mapped,Common visual concept; subtype/synonym normalized or merged
+573,hot_sauce,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+574,hourglass,hourglass,mapped,Common visual concept; subtype/synonym normalized or merged
+575,houseboat,boat,mapped,Common visual concept; subtype/synonym normalized or merged
+576,hummingbird,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+577,hummus,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+578,polar_bear,bear,mapped,Common visual concept; subtype/synonym normalized or merged
+579,icecream,ice cream,mapped,Common visual concept; subtype/synonym normalized or merged
+580,popsicle,ice cream,mapped,Common visual concept; subtype/synonym normalized or merged
+581,ice_maker,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+582,ice_pack,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+583,ice_skate,ice skate,mapped,Common visual concept; subtype/synonym normalized or merged
+584,igniter,lighter,mapped,Common visual concept; subtype/synonym normalized or merged
+585,inhaler,inhaler,mapped,Common visual concept; subtype/synonym normalized or merged
+586,iPod,music player,mapped,Common visual concept; subtype/synonym normalized or merged
+587,iron_(for_clothing),iron,mapped,Common visual concept; subtype/synonym normalized or merged
+588,ironing_board,ironing board,mapped,Common visual concept; subtype/synonym normalized or merged
+589,jacket,jacket,mapped,Common visual concept; subtype/synonym normalized or merged
+590,jam,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+591,jar,jar,mapped,Common visual concept; subtype/synonym normalized or merged
+592,jean,pants,mapped,Common visual concept; subtype/synonym normalized or merged
+593,jeep,car,mapped,Common visual concept; subtype/synonym normalized or merged
+594,jelly_bean,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+595,jersey,shirt,mapped,Common visual concept; subtype/synonym normalized or merged
+596,jet_plane,airplane,mapped,Common visual concept; subtype/synonym normalized or merged
+597,jewel,gemstone,mapped,Common visual concept; subtype/synonym normalized or merged
+598,jewelry,,excluded,"Generic jewelry omitted; retain explicit necklace, bracelet, ring, earring and other named accessories"
+599,joystick,joystick,mapped,Common visual concept; subtype/synonym normalized or merged
+600,jumpsuit,jumpsuit,mapped,Common visual concept; subtype/synonym normalized or merged
+601,kayak,kayak,mapped,Common visual concept; subtype/synonym normalized or merged
+602,keg,barrel,mapped,Common visual concept; subtype/synonym normalized or merged
+603,kennel,doghouse,mapped,Common visual concept; subtype/synonym normalized or merged
+604,kettle,kettle,mapped,Common visual concept; subtype/synonym normalized or merged
+605,key,key,mapped,Common visual concept; subtype/synonym normalized or merged
+606,keycard,card,mapped,Common visual concept; subtype/synonym normalized or merged
+607,kilt,skirt,mapped,Common visual concept; subtype/synonym normalized or merged
+608,kimono,robe,mapped,Common visual concept; subtype/synonym normalized or merged
+609,kitchen_sink,sink,mapped,Common visual concept; subtype/synonym normalized or merged
+610,kitchen_table,table,mapped,Common visual concept; subtype/synonym normalized or merged
+611,kite,kite,mapped,Common visual concept; subtype/synonym normalized or merged
+612,kitten,cat,mapped,Common visual concept; subtype/synonym normalized or merged
+613,kiwi_fruit,kiwi fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+614,knee_pad,knee pad,mapped,Common visual concept; subtype/synonym normalized or merged
+615,knife,knife,mapped,Common visual concept; subtype/synonym normalized or merged
+616,knitting_needle,needle,mapped,Common visual concept; subtype/synonym normalized or merged
+617,knob,doorknob,mapped,Common visual concept; subtype/synonym normalized or merged
+618,knocker_(on_a_door),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+619,koala,koala,mapped,Common visual concept; subtype/synonym normalized or merged
+620,lab_coat,coat,mapped,Common visual concept; subtype/synonym normalized or merged
+621,ladder,ladder,mapped,Common visual concept; subtype/synonym normalized or merged
+622,ladle,ladle,mapped,Common visual concept; subtype/synonym normalized or merged
+623,ladybug,beetle,mapped,Common visual concept; subtype/synonym normalized or merged
+624,lamb_(animal),sheep,mapped,Common visual concept; subtype/synonym normalized or merged
+625,lamb-chop,meat,mapped,Common visual concept; subtype/synonym normalized or merged
+626,lamp,lamp,mapped,Common visual concept; subtype/synonym normalized or merged
+627,lamppost,streetlight,mapped,Common visual concept; subtype/synonym normalized or merged
+628,lampshade,lampshade,mapped,Common visual concept; subtype/synonym normalized or merged
+629,lantern,lantern,mapped,Common visual concept; subtype/synonym normalized or merged
+630,lanyard,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+631,laptop_computer,computer,mapped,Common visual concept; subtype/synonym normalized or merged
+632,lasagna,pasta,mapped,Common visual concept; subtype/synonym normalized or merged
+633,latch,latch,mapped,Common visual concept; subtype/synonym normalized or merged
+634,lawn_mower,lawn mower,mapped,Common visual concept; subtype/synonym normalized or merged
+635,leather,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+636,legging_(clothing),pants,mapped,Common visual concept; subtype/synonym normalized or merged
+637,Lego,toy,mapped,Common visual concept; subtype/synonym normalized or merged
+638,legume,beans,mapped,Common visual concept; subtype/synonym normalized or merged
+639,lemon,lemon,mapped,Common visual concept; subtype/synonym normalized or merged
+640,lemonade,juice,mapped,Common visual concept; subtype/synonym normalized or merged
+641,lettuce,lettuce,mapped,Common visual concept; subtype/synonym normalized or merged
+642,license_plate,license plate,mapped,Common visual concept; subtype/synonym normalized or merged
+643,life_buoy,buoy,mapped,Common visual concept; subtype/synonym normalized or merged
+644,life_jacket,life jacket,mapped,Common visual concept; subtype/synonym normalized or merged
+645,lightbulb,light bulb,mapped,Common visual concept; subtype/synonym normalized or merged
+646,lightning_rod,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+647,lime,lime,mapped,Common visual concept; subtype/synonym normalized or merged
+648,limousine,car,mapped,Common visual concept; subtype/synonym normalized or merged
+649,lion,lion,mapped,Common visual concept; subtype/synonym normalized or merged
+650,lip_balm,lip balm,mapped,Common visual concept; subtype/synonym normalized or merged
+651,liquor,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+652,lizard,lizard,mapped,Common visual concept; subtype/synonym normalized or merged
+653,log,log,mapped,Common visual concept; subtype/synonym normalized or merged
+654,lollipop,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+655,speaker_(stero_equipment),speaker,mapped,Common visual concept; subtype/synonym normalized or merged
+656,loveseat,sofa,mapped,Common visual concept; subtype/synonym normalized or merged
+657,machine_gun,gun,mapped,Common visual concept; subtype/synonym normalized or merged
+658,magazine,magazine,mapped,Common visual concept; subtype/synonym normalized or merged
+659,magnet,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+660,mail_slot,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+661,mailbox_(at_home),mailbox,mapped,Common visual concept; subtype/synonym normalized or merged
+662,mallard,duck,mapped,Common visual concept; subtype/synonym normalized or merged
+663,mallet,hammer,mapped,Common visual concept; subtype/synonym normalized or merged
+664,mammoth,elephant,mapped,Common visual concept; subtype/synonym normalized or merged
+665,manatee,manatee,mapped,Common visual concept; subtype/synonym normalized or merged
+666,mandarin_orange,orange fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+667,manger,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+668,manhole,manhole cover,mapped,Common visual concept; subtype/synonym normalized or merged
+669,map,map,mapped,Common visual concept; subtype/synonym normalized or merged
+670,marker,marker,mapped,Common visual concept; subtype/synonym normalized or merged
+671,martini,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+672,mascot,puppet,mapped,Common visual concept; subtype/synonym normalized or merged
+673,mashed_potato,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+674,masher,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+675,mask,face mask,mapped,Common visual concept; subtype/synonym normalized or merged
+676,mast,mast,mapped,Common visual concept; subtype/synonym normalized or merged
+677,mat_(gym_equipment),carpet,mapped,Common visual concept; subtype/synonym normalized or merged
+678,matchbox,matchbox,mapped,Common visual concept; subtype/synonym normalized or merged
+679,mattress,mattress,mapped,Common visual concept; subtype/synonym normalized or merged
+680,measuring_cup,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+681,measuring_stick,ruler,mapped,Common visual concept; subtype/synonym normalized or merged
+682,meatball,meat,mapped,Common visual concept; subtype/synonym normalized or merged
+683,medicine,medicine,mapped,Common visual concept; subtype/synonym normalized or merged
+684,melon,melon,mapped,Common visual concept; subtype/synonym normalized or merged
+685,microphone,microphone,mapped,Common visual concept; subtype/synonym normalized or merged
+686,microscope,microscope,mapped,Common visual concept; subtype/synonym normalized or merged
+687,microwave_oven,microwave oven,mapped,Common visual concept; subtype/synonym normalized or merged
+688,milestone,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+689,milk,milk,mapped,Common visual concept; subtype/synonym normalized or merged
+690,milk_can,can,mapped,Common visual concept; subtype/synonym normalized or merged
+691,milkshake,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+692,minivan,van,mapped,Common visual concept; subtype/synonym normalized or merged
+693,mint_candy,candy,mapped,Common visual concept; subtype/synonym normalized or merged
+694,mirror,mirror,mapped,Common visual concept; subtype/synonym normalized or merged
+695,mitten,glove,mapped,Common visual concept; subtype/synonym normalized or merged
+696,mixer_(kitchen_tool),blender,mapped,Common visual concept; subtype/synonym normalized or merged
+697,money,money,mapped,Common visual concept; subtype/synonym normalized or merged
+698,monitor_(computer_equipment) computer_monitor,computer monitor,mapped,Common visual concept; subtype/synonym normalized or merged
+699,monkey,monkey,mapped,Common visual concept; subtype/synonym normalized or merged
+700,motor,electric motor,mapped,Common visual concept; subtype/synonym normalized or merged
+701,motor_scooter,motor scooter,mapped,Common visual concept; subtype/synonym normalized or merged
+702,motor_vehicle,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+703,motorcycle,motorcycle,mapped,Common visual concept; subtype/synonym normalized or merged
+704,mound_(baseball),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+705,mouse_(computer_equipment),computer mouse,mapped,Common visual concept; subtype/synonym normalized or merged
+706,mousepad,mouse pad,mapped,Common visual concept; subtype/synonym normalized or merged
+707,muffin,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+708,mug,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+709,mushroom,mushroom,mapped,Common visual concept; subtype/synonym normalized or merged
+710,music_stool,stool,mapped,Common visual concept; subtype/synonym normalized or merged
+711,musical_instrument,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+712,nailfile,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+713,napkin,napkin,mapped,Common visual concept; subtype/synonym normalized or merged
+714,neckerchief,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+715,necklace,necklace,mapped,Common visual concept; subtype/synonym normalized or merged
+716,necktie,necktie,mapped,Common visual concept; subtype/synonym normalized or merged
+717,needle,needle,mapped,Common visual concept; subtype/synonym normalized or merged
+718,nest,nest,mapped,Common visual concept; subtype/synonym normalized or merged
+719,newspaper,newspaper,mapped,Common visual concept; subtype/synonym normalized or merged
+720,newsstand,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+721,nightshirt,pajamas,mapped,Common visual concept; subtype/synonym normalized or merged
+722,nosebag_(for_animals),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+723,noseband_(for_animals),,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+724,notebook,notebook,mapped,Common visual concept; subtype/synonym normalized or merged
+725,notepad,notebook,mapped,Common visual concept; subtype/synonym normalized or merged
+726,nut,nuts,mapped,Common visual concept; subtype/synonym normalized or merged
+727,nutcracker,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+728,oar,oar,mapped,Common visual concept; subtype/synonym normalized or merged
+729,octopus_(food),octopus,mapped,Common visual concept; subtype/synonym normalized or merged
+730,octopus_(animal),octopus,mapped,Common visual concept; subtype/synonym normalized or merged
+731,oil_lamp,lamp,mapped,Common visual concept; subtype/synonym normalized or merged
+732,olive_oil,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+733,omelet,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+734,onion,onion,mapped,Common visual concept; subtype/synonym normalized or merged
+735,orange_(fruit),orange fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+736,orange_juice,juice,mapped,Common visual concept; subtype/synonym normalized or merged
+737,ostrich,ostrich,mapped,Common visual concept; subtype/synonym normalized or merged
+738,ottoman,stool,mapped,Common visual concept; subtype/synonym normalized or merged
+739,oven,oven,mapped,Common visual concept; subtype/synonym normalized or merged
+740,overalls_(clothing),jumpsuit,mapped,Common visual concept; subtype/synonym normalized or merged
+741,owl,owl,mapped,Common visual concept; subtype/synonym normalized or merged
+742,packet,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+743,inkpad,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+744,pad,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+745,paddle,oar,mapped,Common visual concept; subtype/synonym normalized or merged
+746,padlock,lock,mapped,Common visual concept; subtype/synonym normalized or merged
+747,paintbrush,paintbrush,mapped,Common visual concept; subtype/synonym normalized or merged
+748,painting,painting,mapped,Common visual concept; subtype/synonym normalized or merged
+749,pajamas,pajamas,mapped,Common visual concept; subtype/synonym normalized or merged
+750,palette,paint palette,mapped,Common visual concept; subtype/synonym normalized or merged
+751,pan_(for_cooking),frying pan,mapped,Common visual concept; subtype/synonym normalized or merged
+752,pan_(metal_container),frying pan,mapped,Common visual concept; subtype/synonym normalized or merged
+753,pancake,pancake,mapped,Common visual concept; subtype/synonym normalized or merged
+754,pantyhose,underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+755,papaya,papaya,mapped,Common visual concept; subtype/synonym normalized or merged
+756,paper_plate,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+757,paper_towel,paper towel,mapped,Common visual concept; subtype/synonym normalized or merged
+758,paperback_book,book,mapped,Common visual concept; subtype/synonym normalized or merged
+759,paperweight,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+760,parachute,parachute,mapped,Common visual concept; subtype/synonym normalized or merged
+761,parakeet,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+762,parasail_(sports),parasail,mapped,Common visual concept; subtype/synonym normalized or merged
+763,parasol,umbrella,mapped,Common visual concept; subtype/synonym normalized or merged
+764,parchment,paper,mapped,Common visual concept; subtype/synonym normalized or merged
+765,parka,jacket,mapped,Common visual concept; subtype/synonym normalized or merged
+766,parking_meter,parking meter,mapped,Common visual concept; subtype/synonym normalized or merged
+767,parrot,parrot,mapped,Common visual concept; subtype/synonym normalized or merged
+768,passenger_car_(part_of_a_train),train,mapped,Common visual concept; subtype/synonym normalized or merged
+769,passenger_ship,ship,mapped,Common visual concept; subtype/synonym normalized or merged
+770,passport,passport,mapped,Common visual concept; subtype/synonym normalized or merged
+771,pastry,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+772,patty_(food),hamburger,mapped,Common visual concept; subtype/synonym normalized or merged
+773,pea_(food),beans,mapped,Common visual concept; subtype/synonym normalized or merged
+774,peach,peach,mapped,Common visual concept; subtype/synonym normalized or merged
+775,peanut_butter,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+776,pear,pear,mapped,Common visual concept; subtype/synonym normalized or merged
+777,peeler_(tool_for_fruit_and_vegetables),peeler,mapped,Common visual concept; subtype/synonym normalized or merged
+778,wooden_leg,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+779,pegboard,notice board,mapped,Common visual concept; subtype/synonym normalized or merged
+780,pelican,pelican,mapped,Common visual concept; subtype/synonym normalized or merged
+781,pen,pen,mapped,Common visual concept; subtype/synonym normalized or merged
+782,pencil,pencil,mapped,Common visual concept; subtype/synonym normalized or merged
+783,pencil_box,box,mapped,Common visual concept; subtype/synonym normalized or merged
+784,pencil_sharpener,pencil sharpener,mapped,Common visual concept; subtype/synonym normalized or merged
+785,pendulum,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+786,penguin,penguin,mapped,Common visual concept; subtype/synonym normalized or merged
+787,pennant,flag,mapped,Common visual concept; subtype/synonym normalized or merged
+788,penny_(coin),money,mapped,Common visual concept; subtype/synonym normalized or merged
+789,pepper,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+790,pepper_mill,pepper grinder,mapped,Common visual concept; subtype/synonym normalized or merged
+791,perfume,perfume bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+792,persimmon,fruit,mapped,Common visual concept; subtype/synonym normalized or merged
+793,person,person,mapped,Common visual concept; subtype/synonym normalized or merged
+794,pet,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+795,pew_(church_bench),bench,mapped,Common visual concept; subtype/synonym normalized or merged
+796,phonebook,book,mapped,Common visual concept; subtype/synonym normalized or merged
+797,phonograph_record,vinyl record,mapped,Common visual concept; subtype/synonym normalized or merged
+798,piano,piano,mapped,Common visual concept; subtype/synonym normalized or merged
+799,pickle,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+800,pickup_truck,truck,mapped,Common visual concept; subtype/synonym normalized or merged
+801,pie,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+802,pigeon,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+803,piggy_bank,piggy bank,mapped,Common visual concept; subtype/synonym normalized or merged
+804,pillow,pillow,mapped,Common visual concept; subtype/synonym normalized or merged
+805,pin_(non_jewelry),pin,mapped,Common visual concept; subtype/synonym normalized or merged
+806,pineapple,pineapple,mapped,Common visual concept; subtype/synonym normalized or merged
+807,pinecone,pinecone,mapped,Common visual concept; subtype/synonym normalized or merged
+808,ping-pong_ball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+809,pinwheel,pinwheel,mapped,Common visual concept; subtype/synonym normalized or merged
+810,tobacco_pipe,smoking pipe,mapped,Common visual concept; subtype/synonym normalized or merged
+811,pipe,pipe,mapped,Common visual concept; subtype/synonym normalized or merged
+812,pistol,gun,mapped,Common visual concept; subtype/synonym normalized or merged
+813,pita_(bread),bread,mapped,Common visual concept; subtype/synonym normalized or merged
+814,pitcher_(vessel_for_liquid),jug,mapped,Common visual concept; subtype/synonym normalized or merged
+815,pitchfork,pitchfork,mapped,Common visual concept; subtype/synonym normalized or merged
+816,pizza,pizza,mapped,Common visual concept; subtype/synonym normalized or merged
+817,place_mat,carpet,mapped,Common visual concept; subtype/synonym normalized or merged
+818,plate,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+819,platter,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+820,playpen,playpen,mapped,Common visual concept; subtype/synonym normalized or merged
+821,pliers,pliers,mapped,Common visual concept; subtype/synonym normalized or merged
+822,plow_(farm_equipment),plow,mapped,Common visual concept; subtype/synonym normalized or merged
+823,plume,feather,mapped,Common visual concept; subtype/synonym normalized or merged
+824,pocket_watch,watch,mapped,Common visual concept; subtype/synonym normalized or merged
+825,pocketknife,knife,mapped,Common visual concept; subtype/synonym normalized or merged
+826,poker_(fire_stirring_tool),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+827,pole,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+828,polo_shirt,shirt,mapped,Common visual concept; subtype/synonym normalized or merged
+829,poncho,cape,mapped,Common visual concept; subtype/synonym normalized or merged
+830,pony,horse,mapped,Common visual concept; subtype/synonym normalized or merged
+831,pool_table,pool table,mapped,Common visual concept; subtype/synonym normalized or merged
+832,pop_(soda),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+833,postbox_(public),mailbox,mapped,Common visual concept; subtype/synonym normalized or merged
+834,postcard,card,mapped,Common visual concept; subtype/synonym normalized or merged
+835,poster,poster,mapped,Common visual concept; subtype/synonym normalized or merged
+836,pot,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+837,flowerpot,flower pot,mapped,Common visual concept; subtype/synonym normalized or merged
+838,potato,potato,mapped,Common visual concept; subtype/synonym normalized or merged
+839,potholder,oven mitt,mapped,Common visual concept; subtype/synonym normalized or merged
+840,pottery,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+841,pouch,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+842,power_shovel,excavator,mapped,Common visual concept; subtype/synonym normalized or merged
+843,prawn,shrimp,mapped,Common visual concept; subtype/synonym normalized or merged
+844,pretzel,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+845,printer,printer,mapped,Common visual concept; subtype/synonym normalized or merged
+846,projectile_(weapon),,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+847,projector,projector,mapped,Common visual concept; subtype/synonym normalized or merged
+848,propeller,propeller,mapped,Common visual concept; subtype/synonym normalized or merged
+849,prune,plum,mapped,Common visual concept; subtype/synonym normalized or merged
+850,pudding,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+851,puffer_(fish),fish,mapped,Common visual concept; subtype/synonym normalized or merged
+852,puffin,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+853,pug-dog,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+854,pumpkin,pumpkin,mapped,Common visual concept; subtype/synonym normalized or merged
+855,puncher,hole punch,mapped,Common visual concept; subtype/synonym normalized or merged
+856,puppet,puppet,mapped,Common visual concept; subtype/synonym normalized or merged
+857,puppy,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+858,quesadilla,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+859,quiche,pastry,mapped,Common visual concept; subtype/synonym normalized or merged
+860,quilt,blanket,mapped,Common visual concept; subtype/synonym normalized or merged
+861,rabbit,rabbit,mapped,Common visual concept; subtype/synonym normalized or merged
+862,race_car,car,mapped,Common visual concept; subtype/synonym normalized or merged
+863,racket,racket,mapped,Common visual concept; subtype/synonym normalized or merged
+864,radar,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+865,radiator,heater,mapped,Common visual concept; subtype/synonym normalized or merged
+866,radio_receiver,radio,mapped,Common visual concept; subtype/synonym normalized or merged
+867,radish,radish,mapped,Common visual concept; subtype/synonym normalized or merged
+868,raft,raft,mapped,Common visual concept; subtype/synonym normalized or merged
+869,rag_doll,doll,mapped,Common visual concept; subtype/synonym normalized or merged
+870,raincoat,coat,mapped,Common visual concept; subtype/synonym normalized or merged
+871,ram_(animal),sheep,mapped,Common visual concept; subtype/synonym normalized or merged
+872,raspberry,berry,mapped,Common visual concept; subtype/synonym normalized or merged
+873,rat,rat,mapped,Common visual concept; subtype/synonym normalized or merged
+874,razorblade,razor,mapped,Common visual concept; subtype/synonym normalized or merged
+875,reamer_(juicer),,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+876,rearview_mirror,rearview mirror,mapped,Common visual concept; subtype/synonym normalized or merged
+877,receipt,receipt,mapped,Common visual concept; subtype/synonym normalized or merged
+878,recliner,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+879,record_player,record player,mapped,Common visual concept; subtype/synonym normalized or merged
+880,reflector,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+881,remote_control,remote control,mapped,Common visual concept; subtype/synonym normalized or merged
+882,rhinoceros,rhinoceros,mapped,Common visual concept; subtype/synonym normalized or merged
+883,rib_(food),meat,mapped,Common visual concept; subtype/synonym normalized or merged
+884,rifle,gun,mapped,Common visual concept; subtype/synonym normalized or merged
+885,ring,ring,mapped,Common visual concept; subtype/synonym normalized or merged
+886,river_boat,boat,mapped,Common visual concept; subtype/synonym normalized or merged
+887,road_map,map,mapped,Common visual concept; subtype/synonym normalized or merged
+888,robe,robe,mapped,Common visual concept; subtype/synonym normalized or merged
+889,rocking_chair,chair,mapped,Common visual concept; subtype/synonym normalized or merged
+890,rodent,rat,mapped,Common visual concept; subtype/synonym normalized or merged
+891,roller_skate,roller skate,mapped,Common visual concept; subtype/synonym normalized or merged
+892,Rollerblade,roller skate,mapped,Common visual concept; subtype/synonym normalized or merged
+893,rolling_pin,rolling pin,mapped,Common visual concept; subtype/synonym normalized or merged
+894,root_beer,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+895,router_(computer_equipment),router,mapped,Common visual concept; subtype/synonym normalized or merged
+896,rubber_band,rubber band,mapped,Common visual concept; subtype/synonym normalized or merged
+897,runner_(carpet),carpet,mapped,Common visual concept; subtype/synonym normalized or merged
+898,plastic_bag,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+899,saddle_(on_an_animal),saddle,mapped,Common visual concept; subtype/synonym normalized or merged
+900,saddle_blanket,blanket,mapped,Common visual concept; subtype/synonym normalized or merged
+901,saddlebag,pouch,mapped,Common visual concept; subtype/synonym normalized or merged
+902,safety_pin,pin,mapped,Common visual concept; subtype/synonym normalized or merged
+903,sail,sail,mapped,Common visual concept; subtype/synonym normalized or merged
+904,salad,salad,mapped,Common visual concept; subtype/synonym normalized or merged
+905,salad_plate,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+906,salami,meat,mapped,Common visual concept; subtype/synonym normalized or merged
+907,salmon_(fish),fish,mapped,Common visual concept; subtype/synonym normalized or merged
+908,salmon_(food),fish,mapped,Common visual concept; subtype/synonym normalized or merged
+909,salsa,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+910,saltshaker,salt shaker,mapped,Common visual concept; subtype/synonym normalized or merged
+911,sandal_(type_of_shoe),sandal,mapped,Common visual concept; subtype/synonym normalized or merged
+912,sandwich,sandwich,mapped,Common visual concept; subtype/synonym normalized or merged
+913,satchel,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+914,saucepan,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+915,saucer,plate,mapped,Common visual concept; subtype/synonym normalized or merged
+916,sausage,hot dog,mapped,Common visual concept; subtype/synonym normalized or merged
+917,sawhorse,sawhorse,mapped,Common visual concept; subtype/synonym normalized or merged
+918,saxophone,saxophone,mapped,Common visual concept; subtype/synonym normalized or merged
+919,scale_(measuring_instrument),scale,mapped,Common visual concept; subtype/synonym normalized or merged
+920,scarecrow,scarecrow,mapped,Common visual concept; subtype/synonym normalized or merged
+921,scarf,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+922,school_bus,bus,mapped,Common visual concept; subtype/synonym normalized or merged
+923,scissors,scissors,mapped,Common visual concept; subtype/synonym normalized or merged
+924,scoreboard,scoreboard,mapped,Common visual concept; subtype/synonym normalized or merged
+925,scraper,scraper,mapped,Common visual concept; subtype/synonym normalized or merged
+926,screwdriver,screwdriver,mapped,Common visual concept; subtype/synonym normalized or merged
+927,scrubbing_brush,cleaning brush,mapped,Common visual concept; subtype/synonym normalized or merged
+928,sculpture,sculpture,mapped,Common visual concept; subtype/synonym normalized or merged
+929,seabird,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+930,seahorse,seahorse,mapped,Common visual concept; subtype/synonym normalized or merged
+931,seaplane,airplane,mapped,Common visual concept; subtype/synonym normalized or merged
+932,seashell,seashell,mapped,Common visual concept; subtype/synonym normalized or merged
+933,sewing_machine,sewing machine,mapped,Common visual concept; subtype/synonym normalized or merged
+934,shaker,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+935,shampoo,shampoo bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+936,shark,shark,mapped,Common visual concept; subtype/synonym normalized or merged
+937,sharpener,pencil sharpener,mapped,Common visual concept; subtype/synonym normalized or merged
+938,Sharpie,marker,mapped,Common visual concept; subtype/synonym normalized or merged
+939,shaver_(electric),razor,mapped,Common visual concept; subtype/synonym normalized or merged
+940,shaving_cream,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+941,shawl,scarf,mapped,Common visual concept; subtype/synonym normalized or merged
+942,shears,scissors,mapped,Common visual concept; subtype/synonym normalized or merged
+943,sheep,sheep,mapped,Common visual concept; subtype/synonym normalized or merged
+944,shepherd_dog,dog,mapped,Common visual concept; subtype/synonym normalized or merged
+945,sherbert,ice cream,mapped,Common visual concept; subtype/synonym normalized or merged
+946,shield,shield,mapped,Common visual concept; subtype/synonym normalized or merged
+947,shirt,shirt,mapped,Common visual concept; subtype/synonym normalized or merged
+948,shoe,shoe,mapped,Common visual concept; subtype/synonym normalized or merged
+949,shopping_bag,bag,mapped,Common visual concept; subtype/synonym normalized or merged
+950,shopping_cart,shopping cart,mapped,Common visual concept; subtype/synonym normalized or merged
+951,short_pants,shorts,mapped,Common visual concept; subtype/synonym normalized or merged
+952,shot_glass,drinking glass,mapped,Common visual concept; subtype/synonym normalized or merged
+953,shoulder_bag,handbag,mapped,Common visual concept; subtype/synonym normalized or merged
+954,shovel,shovel,mapped,Common visual concept; subtype/synonym normalized or merged
+955,shower_head,shower head,mapped,Common visual concept; subtype/synonym normalized or merged
+956,shower_cap,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+957,shower_curtain,curtain,mapped,Common visual concept; subtype/synonym normalized or merged
+958,shredder_(for_paper),paper shredder,mapped,Common visual concept; subtype/synonym normalized or merged
+959,signboard,sign,mapped,Common visual concept; subtype/synonym normalized or merged
+960,silo,silo,mapped,Common visual concept; subtype/synonym normalized or merged
+961,sink,sink,mapped,Common visual concept; subtype/synonym normalized or merged
+962,skateboard,skateboard,mapped,Common visual concept; subtype/synonym normalized or merged
+963,skewer,skewer,mapped,Common visual concept; subtype/synonym normalized or merged
+964,ski,ski,mapped,Common visual concept; subtype/synonym normalized or merged
+965,ski_boot,boot,mapped,Common visual concept; subtype/synonym normalized or merged
+966,ski_parka,jacket,mapped,Common visual concept; subtype/synonym normalized or merged
+967,ski_pole,ski pole,mapped,Common visual concept; subtype/synonym normalized or merged
+968,skirt,skirt,mapped,Common visual concept; subtype/synonym normalized or merged
+969,skullcap,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+970,sled,sled,mapped,Common visual concept; subtype/synonym normalized or merged
+971,sleeping_bag,sleeping bag,mapped,Common visual concept; subtype/synonym normalized or merged
+972,sling_(bandage),bandage,mapped,Common visual concept; subtype/synonym normalized or merged
+973,slipper_(footwear),sandal,mapped,Common visual concept; subtype/synonym normalized or merged
+974,smoothie,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+975,snake,snake,mapped,Common visual concept; subtype/synonym normalized or merged
+976,snowboard,snowboard,mapped,Common visual concept; subtype/synonym normalized or merged
+977,snowman,snowman,mapped,Common visual concept; subtype/synonym normalized or merged
+978,snowmobile,snowmobile,mapped,Common visual concept; subtype/synonym normalized or merged
+979,soap,soap,mapped,Common visual concept; subtype/synonym normalized or merged
+980,soccer_ball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+981,sock,sock,mapped,Common visual concept; subtype/synonym normalized or merged
+982,sofa,sofa,mapped,Common visual concept; subtype/synonym normalized or merged
+983,softball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+984,solar_array,solar panel,mapped,Common visual concept; subtype/synonym normalized or merged
+985,sombrero,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+986,soup,soup,mapped,Common visual concept; subtype/synonym normalized or merged
+987,soup_bowl,bowl,mapped,Common visual concept; subtype/synonym normalized or merged
+988,soupspoon,spoon,mapped,Common visual concept; subtype/synonym normalized or merged
+989,sour_cream,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+990,soya_milk,milk,mapped,Common visual concept; subtype/synonym normalized or merged
+991,space_shuttle,space shuttle,mapped,Common visual concept; subtype/synonym normalized or merged
+992,sparkler_(fireworks),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+993,spatula,spatula,mapped,Common visual concept; subtype/synonym normalized or merged
+994,spear,spear,mapped,Common visual concept; subtype/synonym normalized or merged
+995,spectacles,glasses,mapped,Common visual concept; subtype/synonym normalized or merged
+996,spice_rack,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+997,spider,spider,mapped,Common visual concept; subtype/synonym normalized or merged
+998,crawfish,crayfish,mapped,Common visual concept; subtype/synonym normalized or merged
+999,sponge,sponge,mapped,Common visual concept; subtype/synonym normalized or merged
+1000,spoon,spoon,mapped,Common visual concept; subtype/synonym normalized or merged
+1001,sportswear,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+1002,spotlight,lamp,mapped,Common visual concept; subtype/synonym normalized or merged
+1003,squid_(food),squid,mapped,Common visual concept; subtype/synonym normalized or merged
+1004,squirrel,squirrel,mapped,Common visual concept; subtype/synonym normalized or merged
+1005,stagecoach,horse carriage,mapped,Common visual concept; subtype/synonym normalized or merged
+1006,stapler_(stapling_machine),stapler,mapped,Common visual concept; subtype/synonym normalized or merged
+1007,starfish,starfish,mapped,Common visual concept; subtype/synonym normalized or merged
+1008,statue_(sculpture),sculpture,mapped,Common visual concept; subtype/synonym normalized or merged
+1009,steak_(food),meat,mapped,Common visual concept; subtype/synonym normalized or merged
+1010,steak_knife,knife,mapped,Common visual concept; subtype/synonym normalized or merged
+1011,steering_wheel,steering wheel,mapped,Common visual concept; subtype/synonym normalized or merged
+1012,stepladder,ladder,mapped,Common visual concept; subtype/synonym normalized or merged
+1013,step_stool,stool,mapped,Common visual concept; subtype/synonym normalized or merged
+1014,stereo_(sound_system),speaker,mapped,Common visual concept; subtype/synonym normalized or merged
+1015,stew,soup,mapped,Common visual concept; subtype/synonym normalized or merged
+1016,stirrer,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1017,stirrup,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+1018,stool,stool,mapped,Common visual concept; subtype/synonym normalized or merged
+1019,stop_sign,stop sign,mapped,Common visual concept; subtype/synonym normalized or merged
+1020,brake_light,taillight,mapped,Common visual concept; subtype/synonym normalized or merged
+1021,stove,stove,mapped,Common visual concept; subtype/synonym normalized or merged
+1022,strainer,strainer,mapped,Common visual concept; subtype/synonym normalized or merged
+1023,strap,rope strap,mapped,Common visual concept; subtype/synonym normalized or merged
+1024,straw_(for_drinking),straw,mapped,Common visual concept; subtype/synonym normalized or merged
+1025,strawberry,strawberry,mapped,Common visual concept; subtype/synonym normalized or merged
+1026,street_sign,sign,mapped,Common visual concept; subtype/synonym normalized or merged
+1027,streetlight,streetlight,mapped,Common visual concept; subtype/synonym normalized or merged
+1028,string_cheese,cheese,mapped,Common visual concept; subtype/synonym normalized or merged
+1029,stylus,tablet stylus,mapped,Common visual concept; subtype/synonym normalized or merged
+1030,subwoofer,speaker,mapped,Common visual concept; subtype/synonym normalized or merged
+1031,sugar_bowl,bowl,mapped,Common visual concept; subtype/synonym normalized or merged
+1032,sugarcane_(plant),plant,mapped,Common visual concept; subtype/synonym normalized or merged
+1033,suit_(clothing),suit,mapped,Common visual concept; subtype/synonym normalized or merged
+1034,sunflower,flower,mapped,Common visual concept; subtype/synonym normalized or merged
+1035,sunglasses,sunglasses,mapped,Common visual concept; subtype/synonym normalized or merged
+1036,sunhat,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+1037,surfboard,surfboard,mapped,Common visual concept; subtype/synonym normalized or merged
+1038,sushi,sushi,mapped,Common visual concept; subtype/synonym normalized or merged
+1039,mop,mop,mapped,Common visual concept; subtype/synonym normalized or merged
+1040,sweat_pants,pants,mapped,Common visual concept; subtype/synonym normalized or merged
+1041,sweatband,headband,mapped,Common visual concept; subtype/synonym normalized or merged
+1042,sweater,sweater,mapped,Common visual concept; subtype/synonym normalized or merged
+1043,sweatshirt,sweater,mapped,Common visual concept; subtype/synonym normalized or merged
+1044,sweet_potato,potato,mapped,Common visual concept; subtype/synonym normalized or merged
+1045,swimsuit,swimsuit,mapped,Common visual concept; subtype/synonym normalized or merged
+1046,sword,sword,mapped,Common visual concept; subtype/synonym normalized or merged
+1047,syringe,syringe,mapped,Common visual concept; subtype/synonym normalized or merged
+1048,Tabasco_sauce,sauce,mapped,Common visual concept; subtype/synonym normalized or merged
+1049,table-tennis_table,table tennis table,mapped,Common visual concept; subtype/synonym normalized or merged
+1050,table,table,mapped,Common visual concept; subtype/synonym normalized or merged
+1051,table_lamp,lamp,mapped,Common visual concept; subtype/synonym normalized or merged
+1052,tablecloth,tablecloth,mapped,Common visual concept; subtype/synonym normalized or merged
+1053,tachometer,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1054,taco,taco,mapped,Common visual concept; subtype/synonym normalized or merged
+1055,tag,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+1056,taillight,taillight,mapped,Common visual concept; subtype/synonym normalized or merged
+1057,tambourine,tambourine,mapped,Common visual concept; subtype/synonym normalized or merged
+1058,army_tank,tank vehicle,mapped,Common visual concept; subtype/synonym normalized or merged
+1059,tank_(storage_vessel),storage tank,mapped,Common visual concept; subtype/synonym normalized or merged
+1060,tank_top_(clothing),shirt,mapped,Common visual concept; subtype/synonym normalized or merged
+1061,tape_(sticky_cloth_or_paper),tape,mapped,Common visual concept; subtype/synonym normalized or merged
+1062,tape_measure,tape measure,mapped,Common visual concept; subtype/synonym normalized or merged
+1063,tapestry,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1064,tarp,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1065,tartan,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+1066,tassel,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1067,tea_bag,tea bag,mapped,Common visual concept; subtype/synonym normalized or merged
+1068,teacup,cup,mapped,Common visual concept; subtype/synonym normalized or merged
+1069,teakettle,kettle,mapped,Common visual concept; subtype/synonym normalized or merged
+1070,teapot,teapot,mapped,Common visual concept; subtype/synonym normalized or merged
+1071,teddy_bear,teddy bear,mapped,Common visual concept; subtype/synonym normalized or merged
+1072,telephone,phone,mapped,Common visual concept; subtype/synonym normalized or merged
+1073,telephone_booth,telephone booth,mapped,Common visual concept; subtype/synonym normalized or merged
+1074,telephone_pole,utility pole,mapped,Common visual concept; subtype/synonym normalized or merged
+1075,telephoto_lens,camera lens,mapped,Common visual concept; subtype/synonym normalized or merged
+1076,television_camera,camera,mapped,Common visual concept; subtype/synonym normalized or merged
+1077,television_set,television,mapped,Common visual concept; subtype/synonym normalized or merged
+1078,tennis_ball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+1079,tennis_racket,racket,mapped,Common visual concept; subtype/synonym normalized or merged
+1080,tequila,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+1081,thermometer,thermometer,mapped,Common visual concept; subtype/synonym normalized or merged
+1082,thermos_bottle,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+1083,thermostat,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1084,thimble,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1085,thread,thread,mapped,Common visual concept; subtype/synonym normalized or merged
+1086,thumbtack,pin,mapped,Common visual concept; subtype/synonym normalized or merged
+1087,tiara,crown,mapped,Common visual concept; subtype/synonym normalized or merged
+1088,tiger,tiger,mapped,Common visual concept; subtype/synonym normalized or merged
+1089,tights_(clothing),underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+1090,timer,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1091,tinfoil,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1092,tinsel,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1093,tissue_paper,tissue,mapped,Common visual concept; subtype/synonym normalized or merged
+1094,toast_(food),bread,mapped,Common visual concept; subtype/synonym normalized or merged
+1095,toaster,toaster,mapped,Common visual concept; subtype/synonym normalized or merged
+1096,toaster_oven,oven,mapped,Common visual concept; subtype/synonym normalized or merged
+1097,toilet,toilet,mapped,Common visual concept; subtype/synonym normalized or merged
+1098,toilet_tissue,tissue,mapped,Common visual concept; subtype/synonym normalized or merged
+1099,tomato,tomato,mapped,Common visual concept; subtype/synonym normalized or merged
+1100,tongs,tongs,mapped,Common visual concept; subtype/synonym normalized or merged
+1101,toolbox,box,mapped,Common visual concept; subtype/synonym normalized or merged
+1102,toothbrush,toothbrush,mapped,Common visual concept; subtype/synonym normalized or merged
+1103,toothpaste,toothpaste,mapped,Common visual concept; subtype/synonym normalized or merged
+1104,toothpick,toothpick,mapped,Common visual concept; subtype/synonym normalized or merged
+1105,cover,,excluded,Abstract/generic/material label or ambiguous part; no reliable coarse object identity
+1106,tortilla,bread,mapped,Common visual concept; subtype/synonym normalized or merged
+1107,tow_truck,truck,mapped,Common visual concept; subtype/synonym normalized or merged
+1108,towel,towel,mapped,Common visual concept; subtype/synonym normalized or merged
+1109,towel_rack,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1110,toy,toy,mapped,Common visual concept; subtype/synonym normalized or merged
+1111,tractor_(farm_equipment),tractor,mapped,Common visual concept; subtype/synonym normalized or merged
+1112,traffic_light,traffic light,mapped,Common visual concept; subtype/synonym normalized or merged
+1113,dirt_bike,motorcycle,mapped,Common visual concept; subtype/synonym normalized or merged
+1114,trailer_truck,truck,mapped,Common visual concept; subtype/synonym normalized or merged
+1115,train_(railroad_vehicle),train,mapped,Common visual concept; subtype/synonym normalized or merged
+1116,trampoline,trampoline,mapped,Common visual concept; subtype/synonym normalized or merged
+1117,tray,tray,mapped,Common visual concept; subtype/synonym normalized or merged
+1118,trench_coat,coat,mapped,Common visual concept; subtype/synonym normalized or merged
+1119,triangle_(musical_instrument),triangle instrument,mapped,Common visual concept; subtype/synonym normalized or merged
+1120,tricycle,tricycle,mapped,Common visual concept; subtype/synonym normalized or merged
+1121,tripod,tripod,mapped,Common visual concept; subtype/synonym normalized or merged
+1122,trousers,pants,mapped,Common visual concept; subtype/synonym normalized or merged
+1123,truck,truck,mapped,Common visual concept; subtype/synonym normalized or merged
+1124,truffle_(chocolate),candy,mapped,Common visual concept; subtype/synonym normalized or merged
+1125,trunk,box,mapped,Common visual concept; subtype/synonym normalized or merged
+1126,vat,storage tank,mapped,Common visual concept; subtype/synonym normalized or merged
+1127,turban,hat,mapped,Common visual concept; subtype/synonym normalized or merged
+1128,turkey_(food),meat,mapped,Common visual concept; subtype/synonym normalized or merged
+1129,turnip,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1130,turtle,turtle,mapped,Common visual concept; subtype/synonym normalized or merged
+1131,turtleneck_(clothing),sweater,mapped,Common visual concept; subtype/synonym normalized or merged
+1132,typewriter,typewriter,mapped,Common visual concept; subtype/synonym normalized or merged
+1133,umbrella,umbrella,mapped,Common visual concept; subtype/synonym normalized or merged
+1134,underwear,underwear,mapped,Common visual concept; subtype/synonym normalized or merged
+1135,unicycle,unicycle,mapped,Common visual concept; subtype/synonym normalized or merged
+1136,urinal,urinal,mapped,Common visual concept; subtype/synonym normalized or merged
+1137,urn,vase,mapped,Common visual concept; subtype/synonym normalized or merged
+1138,vacuum_cleaner,vacuum cleaner,mapped,Common visual concept; subtype/synonym normalized or merged
+1139,vase,vase,mapped,Common visual concept; subtype/synonym normalized or merged
+1140,vending_machine,vending machine,mapped,Common visual concept; subtype/synonym normalized or merged
+1141,vent,,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1142,vest,vest,mapped,Common visual concept; subtype/synonym normalized or merged
+1143,videotape,video cassette,mapped,Common visual concept; subtype/synonym normalized or merged
+1144,vinegar,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+1145,violin,violin,mapped,Common visual concept; subtype/synonym normalized or merged
+1146,vodka,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+1147,volleyball,ball,mapped,Common visual concept; subtype/synonym normalized or merged
+1148,vulture,bird,mapped,Common visual concept; subtype/synonym normalized or merged
+1149,waffle,waffle,mapped,Common visual concept; subtype/synonym normalized or merged
+1150,waffle_iron,waffle iron,mapped,Common visual concept; subtype/synonym normalized or merged
+1151,wagon,cart,mapped,Common visual concept; subtype/synonym normalized or merged
+1152,wagon_wheel,wheel,mapped,Common visual concept; subtype/synonym normalized or merged
+1153,walking_stick,walking stick,mapped,Common visual concept; subtype/synonym normalized or merged
+1154,wall_clock,clock,mapped,Common visual concept; subtype/synonym normalized or merged
+1155,wall_socket,power socket,mapped,Common visual concept; subtype/synonym normalized or merged
+1156,wallet,wallet,mapped,Common visual concept; subtype/synonym normalized or merged
+1157,walrus,walrus,mapped,Common visual concept; subtype/synonym normalized or merged
+1158,wardrobe,cabinet,mapped,Common visual concept; subtype/synonym normalized or merged
+1159,washbasin,sink,mapped,Common visual concept; subtype/synonym normalized or merged
+1160,automatic_washer,washing machine,mapped,Common visual concept; subtype/synonym normalized or merged
+1161,watch,watch,mapped,Common visual concept; subtype/synonym normalized or merged
+1162,water_bottle,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+1163,water_cooler,water cooler,mapped,Common visual concept; subtype/synonym normalized or merged
+1164,water_faucet,faucet,mapped,Common visual concept; subtype/synonym normalized or merged
+1165,water_heater,water heater,mapped,Common visual concept; subtype/synonym normalized or merged
+1166,water_jug,jug,mapped,Common visual concept; subtype/synonym normalized or merged
+1167,water_gun,gun,mapped,Common visual concept; subtype/synonym normalized or merged
+1168,water_scooter,jet ski,mapped,Common visual concept; subtype/synonym normalized or merged
+1169,water_ski,ski,mapped,Common visual concept; subtype/synonym normalized or merged
+1170,water_tower,water tower,mapped,Common visual concept; subtype/synonym normalized or merged
+1171,watering_can,watering can,mapped,Common visual concept; subtype/synonym normalized or merged
+1172,watermelon,watermelon,mapped,Common visual concept; subtype/synonym normalized or merged
+1173,weathervane,weathervane,mapped,Common visual concept; subtype/synonym normalized or merged
+1174,webcam,webcam,mapped,Common visual concept; subtype/synonym normalized or merged
+1175,wedding_cake,cake,mapped,Common visual concept; subtype/synonym normalized or merged
+1176,wedding_ring,ring,mapped,Common visual concept; subtype/synonym normalized or merged
+1177,wet_suit,swimsuit,mapped,Common visual concept; subtype/synonym normalized or merged
+1178,wheel,wheel,mapped,Common visual concept; subtype/synonym normalized or merged
+1179,wheelchair,wheelchair,mapped,Common visual concept; subtype/synonym normalized or merged
+1180,whipped_cream,,excluded,Fine food/drink preparation or ingredient detail; omitted from compact everyday prompt set
+1181,whistle,whistle,mapped,Common visual concept; subtype/synonym normalized or merged
+1182,wig,wig,mapped,Common visual concept; subtype/synonym normalized or merged
+1183,wind_chime,bell,mapped,Common visual concept; subtype/synonym normalized or merged
+1184,windmill,windmill,mapped,Common visual concept; subtype/synonym normalized or merged
+1185,window_box_(for_plants),flower pot,mapped,Common visual concept; subtype/synonym normalized or merged
+1186,windshield_wiper,windshield wiper,mapped,Common visual concept; subtype/synonym normalized or merged
+1187,windsock,windsock,mapped,Common visual concept; subtype/synonym normalized or merged
+1188,wine_bottle,bottle,mapped,Common visual concept; subtype/synonym normalized or merged
+1189,wine_bucket,bucket,mapped,Common visual concept; subtype/synonym normalized or merged
+1190,wineglass,drinking glass,mapped,Common visual concept; subtype/synonym normalized or merged
+1191,blinder_(for_horses),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1192,wok,pot,mapped,Common visual concept; subtype/synonym normalized or merged
+1193,wolf,wolf,mapped,Common visual concept; subtype/synonym normalized or merged
+1194,wooden_spoon,spoon,mapped,Common visual concept; subtype/synonym normalized or merged
+1195,wreath,wreath,mapped,Common visual concept; subtype/synonym normalized or merged
+1196,wrench,wrench,mapped,Common visual concept; subtype/synonym normalized or merged
+1197,wristband,bracelet,mapped,Common visual concept; subtype/synonym normalized or merged
+1198,wristlet,handbag,mapped,Common visual concept; subtype/synonym normalized or merged
+1199,yacht,boat,mapped,Common visual concept; subtype/synonym normalized or merged
+1200,yogurt,yogurt,mapped,Common visual concept; subtype/synonym normalized or merged
+1201,yoke_(animal_equipment),,excluded,"Uncommon garment, specialist accessory, or small part; omitted to limit prompt count"
+1202,zebra,zebra,mapped,Common visual concept; subtype/synonym normalized or merged
+1203,zucchini,zucchini,mapped,Common visual concept; subtype/synonym normalized or merged
+,,paraglider,added,User-requested free-flight paraglider; added separately from LVIS parachute and towed parasail

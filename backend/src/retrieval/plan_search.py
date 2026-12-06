@@ -8,11 +8,34 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
     if scope.empty:
         return pd.DataFrame()
     video_ids = sorted(scope.videos) if scope.videos is not None else None
+    if getattr(plan, 'object_conditions', None):
+        from dataclasses import replace
+        allowed = system.objects.eligible(plan.object_conditions)
+        allowed = frozenset(k for k in allowed if (scope.videos is None or k[0] in scope.videos)
+                            and (scope.frames is None or k in scope.frames))
+        if not allowed:
+            return pd.DataFrame()
+        scope = replace(scope, frames=allowed)
     engine = system.orchestrator.mapped_search
     if plan.mode == 'hierarchical' and plan.direction == 'top_down':
         plan.sequence_top_k = max(plan.sequence_top_k, 2 * plan.top_k)
         plan.pool_k = max(plan.pool_k, 2 * plan.top_k)
     def run():
+        if plan.mode == 'object':
+            rows = []
+            for key in sorted(scope.frames):
+                row = system.orchestrator.index.metadata_row_for_ocr_hit(key[0], str(key[1]))
+                if row is not None:
+                    rows.append(dict(row, retrieval_score=1., score=1., search_mode='object'))
+            df = pd.DataFrame(rows[:plan.top_k])
+            if len(df):
+                df['rank'] = df['display_rank'] = range(1, len(df) + 1)
+            return df
+        if plan.mode == 'semantic' and image_paths:
+            if plan.query_weights is not None or plan.operation != 'weighted':
+                raise ValueError('Joint image/text input does not accept independent query weights or operations')
+            texts = plan.visual_queries if plan.visual_queries is not None else ([plan.query] if plan.query else [])
+            return system.search_composed(' '.join(texts), image_paths, plan.top_k, plan.pool_k, plan.model_key)
         if plan.mode == 'hierarchical':
             kwargs = {k: getattr(plan, k) for k in ('query', 'direction', 'source_queries', 'source_weights',
                 'visual_queries', 'query_weights', 'operation', 'visual_weight', 'sequence_top_k',

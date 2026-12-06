@@ -13,7 +13,7 @@ def process_job(config_path, models):
     if (job.get('pipeline_id') != 'vlm-p3-quality-v2'
             or 'mmr_max_similarity' in job
             or job.get('final_similarity_threshold') is None):
-        raise ValueError('Notebook/source mismatch: use the latest vlm_keyframes.ipynb and rerun cell 4')
+        raise ValueError('Notebook/source mismatch: use the latest 01_extract_keyframes_scenes_kaggle.ipynb and rerun cell 4')
     sys.path.insert(0, job['source_root'])
     from src.utils.config import load_config
     from src.keyframe_extraction.pipeline.extract_keyframes import KeyframeExtractionPipeline

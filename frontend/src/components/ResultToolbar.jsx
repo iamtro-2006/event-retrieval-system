@@ -1,4 +1,5 @@
-import { FolderClosed, FolderOpen, Grid3X3 } from "lucide-react";
+import { Cpu, Grid2X2, Grid3X3, Rows3, Scan, Timer } from "lucide-react";
+import './ResultToolbar.css';
 
 export default function ResultToolbar({
   model,
@@ -7,29 +8,41 @@ export default function ResultToolbar({
   grouped,
   onColumnsChange,
   onGroupedChange,
+  hasMasks = false,
+  masksVisible = false,
+  onMasksToggle,
+  collapsed = false,
 }) {
+  if (collapsed && !hasMasks) return null;
+  const modelLabel = model === 'qwen3-vl-embedding-2b' ? 'Qwen3 VL · 2B' : model;
   return (
-    <div className="result-toolbar">
-      <div className="toolbar-left">
-        <span className="latency-text">
-          ⚡ Pipeline: {model} | Latency: {latency ?? "--"}ms
-        </span>
-
+    <div className={`result-toolbar${collapsed ? ' is-compact' : ''}`}>
+      {!collapsed && <div className="result-engine" title={model}>
+        <Cpu size={15} aria-hidden="true" />
+        <span className="result-engine-name">{modelLabel}</span>
+        <span className="result-latency" title="Search latency"><Timer size={13} aria-hidden="true" />{latency ?? '—'} ms</span>
+      </div>}
+      <div className="result-view-controls">
+        {!collapsed && <>
         <button
-          className={`group-toggle ${grouped ? "active" : ""}`}
+          type="button" className="result-layout-toggle"
+          aria-label={grouped ? 'Group Video Rows' : 'Flat List'}
+          title={grouped ? 'Switch to grid view' : 'Group results by video'}
+          aria-pressed={grouped}
           onClick={() => onGroupedChange(!grouped)}
         >
-          {grouped ? <FolderOpen size={16} /> : <FolderClosed size={16} />}
-          <span>{grouped ? "Group Video Rows" : "Flat List"}</span>
+          {grouped ? <Rows3 size={15} /> : <Grid2X2 size={15} />}
+          <span>{grouped ? 'Grouped' : 'Grid'}</span>
         </button>
-      </div>
-
-      <div className="column-control">
-        <Grid3X3 size={16} />
-        <span>Columns:</span>
-
+        </>}
+        {hasMasks && <button type="button" className="result-mask-toggle" aria-label="Show matching object masks"
+          aria-pressed={masksVisible} onClick={onMasksToggle} title="Show masks matching object filters">
+          <Scan size={15} aria-hidden="true" /><span>Object masks</span>
+        </button>}
+        {!collapsed && <label className="result-density" title="Columns">
+        <Grid3X3 size={14} aria-hidden="true" />
         <input
-          type="range"
+          type="range" aria-label="Result columns"
           min="3"
           max="8"
           value={columns}
@@ -37,6 +50,7 @@ export default function ResultToolbar({
         />
 
         <strong>{columns}</strong>
+        </label>}
       </div>
     </div>
   );

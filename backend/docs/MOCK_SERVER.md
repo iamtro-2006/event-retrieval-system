@@ -9,6 +9,8 @@ capabilities from the synthetic mock tools. The real
 Surrounding Frames route also accepts `all_frames=true` for the video browser;
 that small API extension does not change the retrieval pipelines.
 
+For the global object-mask UI, search the exact fixture query `mock:two-red-cars` in Semantic mode. Alternating results carry two synthetic red-car masks; the other results have none. This tests one shared toggle and mixed annotation availability, not SAM3 detection or real object counts. Every fixture overlay is labeled MOCK.
+
 ## Connection files
 
 | File | Responsibility |

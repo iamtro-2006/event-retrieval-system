@@ -15,6 +15,8 @@ import {
 import { getNeighborFrames } from "../utils/frameUtils";
 import { buildSurroundingFrames } from "../utils/surroundingFrames";
 import VideoModal from "./VideoModal";
+import RefineButton from './RefineButton';
+import ObjectOverlay from './ObjectOverlay';
 import { getFrameInfo, getFrameIdxAtTimestamp } from "../api/retrievalAPI";
 
 export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
@@ -139,6 +141,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
             }}
           />
 
+          <ObjectOverlay result={activeResult} />
           <button
             className="detail-play-button"
             onClick={() => setVideoOpen(true)}
@@ -183,6 +186,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
         </div>
 
         <div className="detail-actions detail-actions-4">
+          <RefineButton result={activeResult} />
           <button type="button" onClick={() => setVideoOpen(true)}>
             <Play size={14} />
             Play

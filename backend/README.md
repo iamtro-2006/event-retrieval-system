@@ -8,7 +8,7 @@ FastAPI phục vụ tìm kiếm video theo nội dung hình ảnh (semantic), ch
 
 - `src/api/main.py` tạo ASGI `app`, nạp `CONFIG_PATH` (mặc định `configs/app.yaml`) trong lifespan, tạo `RetrievalSystem` riêng cho V3C và LHE rồi lưu vào `app.state`. `main.py` ở gốc backend re-export cùng app.
 - `configs/app.yaml` định nghĩa dataset, model semantic đang bật, index, media roots và tính năng runtime. `configs/ocr_extraction.yaml` và `configs/asr_extraction.yaml` được nạp cho OCR/ASR lúc chạy; `embeddings.yaml`, `indexing.yaml`, `kf_extraction.yaml` phục vụ pipeline offline.
-- Media local được xếp theo loại và dataset: `../data/keyframes/{V3C,LHE}/`, `../data/videos/{V3C,LHE}/`, `../data/map_keyframes/{V3C,LHE}/`. API phục vụ các root này qua `/keyframes`, `/videos`, `/mapkeyframes` khi thư mục tồn tại lúc khởi động. Frontend có thể trỏ mỗi loại media sang host riêng.
+- Media local được xếp theo loại và dataset: `../data/keyframes/{V3C,LHE}/`, `../data/videos/{V3C,LHE}/`, `../data/map_data/map_keyframe/{V3C,LHE}/`. API phục vụ các root này qua `/keyframes`, `/videos`, `/mapkeyframes` khi thư mục tồn tại lúc khởi động. Frontend có thể trỏ mỗi loại media sang host riêng.
 - Một model chỉ dùng được khi `enabled`, checkpoint và index tương ứng đều sẵn sàng. API có thể khởi động khi thiếu model/index, nhưng endpoint tìm kiếm của dataset không build được sẽ trả 503. OCR/ASR phụ thuộc Elasticsearch và có thể vắng mặt.
 - `Qwen/Qwen3-VL-Embedding-2B` là model semantic ảnh/text duy nhất của cả V3C và LHE, dùng vLLM qua server riêng. Model trả native 2048 chiều; adapter dùng chung lấy 1024 chiều đầu rồi normalize lại cho text/ảnh. Mỗi dataset có FAISS/cache 1024 chiều riêng. Chuyển file 2048 cũ và build lại index/cache trước khi dùng backend mới; xem [pipeline](docs/PIPELINE_GUIDE.md). OCR dùng pipeline khác.
 
@@ -32,7 +32,9 @@ vLLM không nằm trong `requirements.txt`: chạy server bằng môi trường 
 
 Đọc [AGENTS.md](../AGENTS.md) và [hợp đồng search/scope](docs/HIERARCHICAL_SEARCH.md) trước khi sửa. Agent thật dùng `/api/agent/chat` và ba tool `list_capabilities`, `register_plans`, `run_next_plan`. `scope` độc lập với `mode`: dataset, videos, pool_frames, pool_videos. Giới hạn video của session là giới hạn ngoài cùng; parent pool chỉ ghi nhận nhánh. Không search global top-k rồi mới lọc.
 
-`pool_frames` hiện chỉ hỗ trợ semantic/hierarchical. Mapping gần biên khi thiếu keyframe đại diện là chủ đích, không phải lỗi cần loại bỏ.
+`pool_frames` hỗ trợ semantic/hierarchical/object. Mapping gần biên khi thiếu keyframe đại diện là chủ đích, không phải lỗi cần loại bỏ.
+
+API host tối giản dùng `requirements-retrieval.txt`; SAM3 offline và vLLM có requirements riêng. Shot trực tiếp thay caption trong host mới. Object conditions lọc trước recall/top-k; mask API phục vụ overlay; reranker tùy chọn giữ nguyên K. Nguồn Drive nằm trong `configs/drive_sources.json`, không nhập nhầm JPG root thành embedding root.
 
 ## Bản đồ mã nguồn
 
@@ -71,7 +73,7 @@ Router lấy hệ thống đã build từ `app.state`. Khi thay đổi response 
 ## VLM keyframes
 
 Luồng VLM hiện hành là bản hợp nhất V3C, dùng duy nhất
-[`notebooks/vlm_keyframes.ipynb`](notebooks/vlm_keyframes.ipynb):
+[`notebooks/01_extract_keyframes_scenes_kaggle.ipynb`](notebooks/01_extract_keyframes_scenes_kaggle.ipynb):
 OmniShotCut clean_shot → lấy mẫu 3 FPS → GPU quality + PE-Core → P3 → dedup
 shot kề nhau → JPEG/map. Code thuật toán ở `src/keyframe_extraction/`;
 không còn notebook V3C thử nghiệm hoặc selector VLM cũ.

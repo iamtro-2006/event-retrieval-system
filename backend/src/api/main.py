@@ -266,6 +266,8 @@ app.add_middleware(
 # `/auto`, `/advanced`, `/models`).
 from src.api.routers.plans import router as plans_router
 app.include_router(plans_router)
+from src.api.routers.objects import router as objects_router
+app.include_router(objects_router)
 app.include_router(search_router)
 
 # API GỐC — giữ nguyên path cũ (`/api/search`, `/api/health`, `/api/config`,

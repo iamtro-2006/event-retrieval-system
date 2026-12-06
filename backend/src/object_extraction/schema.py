@@ -1,0 +1,62 @@
+"""One object document per keyframe; counts are always derived from instances."""
+from collections import Counter
+import math
+import re
+
+COLORS = frozenset('black white red green yellow blue brown orange pink purple gray unknown'.split())
+
+
+def summarize(objects, processed_labels):
+    counts = []
+    for label in sorted(set(processed_labels)):
+        instances = [o for o in objects if o['label'] == label]
+        counts.append({'label': label, 'total': len(instances),
+                       'colors': dict(Counter(o['primary_color'] for o in instances))})
+    return counts
+
+
+def validate(document):
+    dataset, video, frame = document['dataset'], document['video_id'], document['keyframe_id']
+    if dataset not in ('V3C', 'LHE') or not isinstance(video, str) or not re.fullmatch(r'\d{5}' if dataset == 'V3C' else r'LHE\d{2}', video):
+        raise ValueError('Invalid dataset/video identity')
+    if any(type(v) is not int or v < 0 for v in (frame, document['frame_idx'])):
+        raise ValueError('Invalid frame identity')
+    if not math.isfinite(document['timestamp_sec']) or document['timestamp_sec'] < 0:
+        raise ValueError('Invalid frame timestamp')
+    if any(type(document['image_size'][k]) is not int or document['image_size'][k] <= 0 for k in ('width', 'height')):
+        raise ValueError('Invalid image size')
+    objects = document['objects']
+    if len({o['id'] for o in objects}) != len(objects):
+        raise ValueError('Duplicate instance IDs')
+    for obj in objects:
+        if type(obj['id']) is not int or obj['id'] < 0:
+            raise ValueError('Invalid instance ID')
+        if obj['mask'] != f"masks/{dataset}/{video}/{frame:06d}/{obj['id']}.png":
+            raise ValueError('Mask must reference its own keyframe/instance')
+        if not isinstance(obj['label'], str) or not re.fullmatch(r'[a-z][a-z0-9 _-]*', obj['label']):
+            raise ValueError('Invalid object label')
+        if obj['primary_color'] not in COLORS:
+            raise ValueError('Invalid primary color')
+        colors = obj['colors']
+        if len({c['name'] for c in colors}) != len(colors) or any(c['name'] not in COLORS or not math.isfinite(c['ratio']) or not 0 < c['ratio'] <= 1 for c in colors):
+            raise ValueError('Invalid color distribution')
+        if colors:
+            if not math.isclose(sum(c['ratio'] for c in colors), 1., abs_tol=.001) or obj['primary_color'] != max(colors, key=lambda c:c['ratio'])['name']:
+                raise ValueError('Primary color/distribution mismatch')
+        elif obj['primary_color'] != 'unknown':
+            raise ValueError('Unmeasured colors must be unknown')
+        if not math.isfinite(obj['score']) or not 0 <= obj['score'] <= 1:
+            raise ValueError('Invalid detection score')
+        x1, y1, x2, y2 = obj['bbox']
+        if not all(math.isfinite(v) for v in obj['bbox']) or x2 <= x1 or y2 <= y1:
+            raise ValueError('Invalid bounding box')
+    labels = [c['label'] for c in document['counts']]
+    if any(not isinstance(label, str) or not re.fullmatch(r'[a-z][a-z0-9 _-]*', label) for label in labels):
+        raise ValueError('Invalid processed label')
+    if any(type(c['total']) is not int or c['total'] < 0 or any(name not in COLORS or type(value) is not int or value < 0 for name,value in c['colors'].items()) for c in document['counts']):
+        raise ValueError('Counts must be nonnegative integers')
+    if len(labels) != len(set(labels)) or set(o['label'] for o in objects) - set(labels):
+        raise ValueError('Invalid count labels')
+    if summarize(objects, labels) != sorted(document['counts'], key=lambda c: c['label']):
+        raise ValueError('Counts must agree with object instances')
+    return document

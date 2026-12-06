@@ -2,6 +2,8 @@
 
 Ứng dụng tìm kiếm sự kiện trong video gồm API Python/FastAPI và giao diện React/Vite. Cấu hình hiện tại có hai dataset V3C và LHE, mỗi dataset dùng một index Qwen3-VL-Embedding-2B qua vLLM. Dữ liệu và index cần được chuẩn bị riêng.
 
+Pipeline mới giữ FAISS + Elasticsearch, bổ sung SAM3 object/mask/màu/số lượng, composed ảnh + text và reranker Qwen trên GPU thứ hai. Chi tiết chuẩn bị và giới hạn kiểm chứng ở [contract hiện hành](backend/docs/HIERARCHICAL_SEARCH.md).
+
 ## Bản đồ repo
 
 | Vị trí | Vai trò |
@@ -9,7 +11,7 @@
 | [backend/](backend/README.md) | API, truy vấn, trích xuất và tạo index. Python dependencies ở `backend/requirements.txt`. |
 | [frontend/](frontend/README.md) | Giao diện và API client. JavaScript dependencies ở `frontend/package.json` và `frontend/package-lock.json`. |
 | [backend/docs/PIPELINE_GUIDE.md](backend/docs/PIPELINE_GUIDE.md) | Chuẩn bị dữ liệu và index. |
-| [backend/notebooks/README.md](backend/notebooks/README.md) | Notebook tạo keyframe, media, ASR/caption embeddings và host backend trên Kaggle/Drive. |
+| [backend/notebooks/README.md](backend/notebooks/README.md) | Notebook tạo keyframe, media, shot/ASR embeddings và host backend trên Kaggle/Drive. |
 
 ## Cấu trúc dữ liệu V3C và LHE
 
@@ -17,22 +19,22 @@
 data/
 ├── keyframes/{V3C,LHE}/<video_id>/<frame>.jpg
 ├── videos/{V3C,LHE}/<video_id>.*
-├── map_keyframes/{V3C,LHE}/<video_id>.csv
+├── map_data/{map_keyframe,map_shot,map_asr}/{V3C,LHE}/<video_id>.csv
 ├── embeddings/embeddings_qwen3_vl_embedding_2b_vllm/
 │   ├── keyframe/{V3C,LHE}/<video_id>/<frame>.npy
 │   ├── asr/{V3C,LHE}/<video_id>/<segment_number>.npy
-│   └── caption/{V3C,LHE}/<video_id>/<segment_number>.npy
+│   └── shot/{V3C,LHE}/<video_id>/<segment_number>.npy
 └── database/
     ├── faiss_qwen3_vl_embedding_2b_vllm/       # V3C
     └── faiss_qwen3_vl_embedding_2b_lhe_vllm/   # LHE
 ```
 
-V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. Notebook Kaggle hiện hành là [hierarchical_search_kaggle.ipynb](backend/notebooks/hierarchical_search_kaggle.ipynb), gồm chuẩn bị dữ liệu/index và khởi chạy API.
+V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. Notebook Kaggle hiện hành là [08_build_indexes_host_backend_kaggle.ipynb](backend/notebooks/08_build_indexes_host_backend_kaggle.ipynb), gồm chuẩn bị dữ liệu/index và khởi chạy API.
 
 Git chỉ lưu `.gitkeep` để giữ cấu trúc dữ liệu cho V3C/LHE. Video, ảnh,
 JSON/CSV, embedding, index và trạng thái runtime dưới `data/` được chuẩn bị
 riêng và không commit. Visual index dùng thư mục `keyframe/V3C_vllm` hoặc
-`keyframe/LHE_vllm` theo config; index ASR/caption dùng `asr|caption/V3C|LHE`.
+`keyframe/LHE_vllm` theo config; index ASR/shot dùng `asr|shot/V3C|LHE`.
 
 ## Chạy UI và Codex bằng mock server
 

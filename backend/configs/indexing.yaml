@@ -5,14 +5,14 @@ datasets:
     v3c:
       keyframes_root: ../data/keyframes
       embeddings_root: ../data/embeddings/embeddings_qwen3_vl_embedding_2b_vllm/keyframe
-      map_keyframes_root: ../data/map_keyframes
+      map_keyframes_root: ../data/map_data/map_keyframe
       source_groups: [V3C]
       index:
         output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/V3C_vllm
     lhe:
       keyframes_root: ../data/keyframes
       embeddings_root: ../data/embeddings/embeddings_qwen3_vl_embedding_2b_vllm/keyframe
-      map_keyframes_root: ../data/map_keyframes
+      map_keyframes_root: ../data/map_data/map_keyframe
       source_groups: [LHE]
       index:
         output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/LHE_vllm
@@ -20,7 +20,7 @@ datasets:
 # Defaults for direct pipeline callers; the dataset entry above overrides them.
 keyframes_root: ../data/keyframes
 embeddings_root: ../data/embeddings/embeddings_qwen3_vl_embedding_2b_vllm/keyframe
-map_keyframes_root: ../data/map_keyframes
+map_keyframes_root: ../data/map_data/map_keyframe
 
 index:
   output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/V3C_vllm

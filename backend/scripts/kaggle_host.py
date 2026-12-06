@@ -73,8 +73,31 @@ async def serve(config):
         es = launch('elasticsearch', command, environment)
         await ready('http://127.0.0.1:9200', es)
         if config.get('vllm_command'):
-            model = launch('visual-encoder', config['vllm_command'])
+            model = launch('visual-encoder', config['vllm_command'], {**os.environ, 'CUDA_VISIBLE_DEVICES': '0'})
             await ready(config.get('vllm_ready_url', 'http://127.0.0.1:8002/v1/models'), model, 600)
+        if config.get('reranker_command'):
+            reranker = launch('reranker', config['reranker_command'], {**os.environ, 'CUDA_VISIBLE_DEVICES': '1'})
+            await ready('http://127.0.0.1:8003/v1/models', reranker, 600)
+            async with httpx.AsyncClient() as client:
+                sample = next(Path(config['data_root']).glob('keyframes/*/*/*.jpg'), None)
+                if sample is None:
+                    raise RuntimeError('Reranking requires downloaded keyframe images')
+                import base64
+                response = await client.post('http://127.0.0.1:8003/score', timeout=120, json={
+                    'model': 'Qwen/Qwen3-VL-Reranker-2B', 'queries': 'A scene',
+                    'documents': [{'content': [{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + base64.b64encode(sample.read_bytes()).decode()}}]}]})
+                response.raise_for_status()
+                if len(response.json().get('data', [])) != 1:
+                    raise RuntimeError('Reranker smoke test did not return one score')
+        if config.get('build_object_indexes'):
+            for dataset in config['datasets']:
+                builder = launch(f'object-index-{dataset}', [sys.executable, '-u', '-m',
+                    'scripts.build_object_index', '--recreate', '--dataset', dataset, '--data-root', str(config['data_root'])])
+                while builder.poll() is None:
+                    await asyncio.sleep(1)
+                if builder.returncode:
+                    raise RuntimeError(f'Object index build failed for {dataset}')
+                children.remove((f'object-index-{dataset}', builder))
         if config.get('build_segment_indexes'):
             for dataset in config['datasets']:
                 command = [
@@ -83,7 +106,7 @@ async def serve(config):
                     '--data-root', str(config['data_root']),
                     '--model', config.get('segment_model', 'Qwen/Qwen3-VL-Embedding-2B'),
                     '--batch-size', str(config.get('segment_batch_size', 8)),
-                    '--sources', *config.get('segment_sources', ['asr', 'caption']),
+                    '--sources', *config.get('segment_sources', ['asr', 'shot']),
                 ]
                 if config.get('segment_embeddings_root'):
                     command += ['--embeddings-root', str(config['segment_embeddings_root'])]

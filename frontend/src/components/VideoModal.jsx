@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Copy, ListPlus, Send, X } from "lucide-react
 import { getFrameIdxAtTimestamp, getVideoKeyframes, getVideoPreview } from "../api/retrievalAPI";
 import { findActiveKeyframe, initialVideoMilliseconds, normalizeVideoKeyframes } from "../utils/videoKeyframes";
 import VideoKeyframeStrip from "./VideoKeyframeStrip";
+import RefineButton from './RefineButton';
 import "./VideoModal.css";
 
 export default function VideoModal({ open, result, dataset, ...props }) {
@@ -91,6 +92,7 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
           {frameIdx != null && <>Frame {String(frameIdx).padStart(6, "0")} · </>}
           {(currentMs / 1000).toFixed(3)}s · {currentMs} ms
         </p></div>
+        {activeFrame && <RefineButton result={{ ...result, ...activeFrame, video_id: videoId, frame_id: Number(activeFrame.keyframe_id) }} />}
         <button type="button" aria-label="Close video" onClick={onClose}><X size={18} /></button>
       </div>
       <div className="video-modal-columns"><section className="video-modal-main">

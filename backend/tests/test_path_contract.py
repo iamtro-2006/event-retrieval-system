@@ -139,7 +139,7 @@ class PathContractTests(unittest.TestCase):
             video_root = root/'separate-video-storage'
             cfg['datasets']['available']['v3c']['videos_root'] = str(video_root)
             for path in (root/'data/keyframes/V3C/00001/000001.png',
-                         video_root/'V3C/00001.webm', root/'data/map_keyframes/V3C/00001.csv'):
+                         video_root/'V3C/00001.webm', root/'data/map_data/map_keyframe/V3C/00001.csv'):
                 path.parent.mkdir(parents=True,exist_ok=True); path.write_bytes(b'media fixture')
             tree = ast.parse((BACKEND/'src/api/main.py').read_text(encoding='utf-8'))
             functions = [n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))
@@ -178,7 +178,7 @@ class PathContractTests(unittest.TestCase):
                 vectors=data/'embeddings/model'/source/'V3C/00001';vectors.mkdir(parents=True)
                 np.save(vectors/'000000.npy',np.eye(1,1024,dtype=np.float32)[0])
             with patch('src.utils.config.BACKEND_ROOT',backend), patch.object(sys,'argv',[
-                'build-segment','--dataset','v3c','--data-root','../data','--embeddings-root','../data/embeddings/model']):
+                'build-segment','--dataset','v3c','--data-root','../data','--embeddings-root','../data/embeddings/model','--sources','asr','caption']):
                 main()
             moved=Path(directory)/'moved';shutil.copytree(data,moved);shutil.rmtree(root)
             for source in ('asr','caption'):

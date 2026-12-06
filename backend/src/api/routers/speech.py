@@ -14,9 +14,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile, HTTPException
 from fastapi.concurrency import run_in_threadpool
-from faster_whisper import WhisperModel
 
 from src.api.legacy.deps import get_cfg
 
@@ -32,6 +31,10 @@ def get_speech_model(cfg: dict[str, Any]) -> WhisperModel:
     if _speech_model is None:
         with _speech_model_lock:
             if _speech_model is None:
+                try:
+                    from faster_whisper import WhisperModel
+                except ImportError as exc:
+                    raise HTTPException(503, 'Install faster-whisper to enable audio transcription') from exc
                 speech_cfg = cfg.get("speech", {})
                 _speech_model = WhisperModel(
                     speech_cfg.get("model_size", "base"),

@@ -16,6 +16,16 @@ quản, sửa bug, và mở rộng hệ thống mà không cần hỏi lại ng�
 
 ---
 
+## Pipeline đang triển khai
+
+Luồng chính dùng Qwen3-VL-Embedding-2B/vLLM 1024 chiều cho keyframe, shot và ASR; FAISS giữ vector, Elasticsearch giữ OCR và object. Chưa chuyển PostgreSQL. Shot được embed trực tiếp từ tối đa sáu frame theo thời gian trong cửa sổ tối đa 12 giây; không tạo caption hay nhận biết tốc độ. Các mục mô tả CLIP/caption cũ dưới đây chỉ phục vụ đọc pipeline tương thích. Contract hiện hành và phân chia module ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md).
+
+Composed search đưa ảnh tham chiếu và text vào cùng một input Qwen, tạo một vector. Object extraction nằm trong `src/object_extraction/`; schema JSON duy nhất chứa instance/mask/màu và counts. ObjectStore ở `src/retrieval/objects.py` giải điều kiện loại/màu/số lượng trước recall và top-k. API object/mask nằm trong `api/routers/objects.py`; `system.py` là facade. Không dùng điểm object đồng nhất làm độ tin cậy.
+
+Reranker HTTP Qwen3-VL-Reranker-2B do facade điều phối sau semantic/hierarchical. GPU 0 giữ embedding, GPU 1 giữ reranker; giữ nguyên candidate và retrieval_score, thêm rerank_score. Lỗi dịch vụ trả toàn bộ thứ tự cũ với trạng thái fallback. SAM3 chạy offline riêng. API CPU có requirements-retrieval.txt, SAM có requirements-sam.txt, vLLM có requirements-vllm.txt; không cài chồng ba môi trường.
+
+Drive sources ở `configs/drive_sources.json`. JPG keyframe, Qwen vector, scenes và map là các nguồn riêng. Map canonical: `map_data/map_keyframe`, `map_data/map_shot`, `map_data/map_asr`. Reranker và composed search cần tải ảnh thật; overlay cần tải mask. Không chỉ tải index.
+
 ## Mục lục
 
 1. [Tổng quan hệ thống & tech stack](#1-tổng-quan-hệ-thống--tech-stack)
@@ -164,7 +174,7 @@ trong `scripts/`.
 **Output:** danh sách file ảnh keyframe (`data/processed/keyframes/<video_id>/*.jpg`)
 + 1 file `map_keyframes/<video_id>.csv` map `keyframe_id -> frame_idx, timestamp_sec, fps`.
 
-VLM hiện chỉ có một luồng đã hợp nhất V3C, notebook `vlm_keyframes.ipynb`.
+VLM hiện chỉ có một luồng đã hợp nhất V3C, notebook `01_extract_keyframes_scenes_kaggle.ipynb`.
 Code nằm trong `models/omni_detector.py`, `models/quality.py`, `models/p3.py`
 và `models/export.py`; điều phối bởi `pipeline/extract_keyframes.py`.
 
@@ -524,15 +534,9 @@ for hit in hits (dừng khi đã nhận đủ top_k segment hợp lệ):
 `top_k` ở đây giới hạn **số segment**, không giới hạn tổng số frame trả về
 (1 segment có thể mở rộng ra hàng chục dòng con trong `matched_sequence`).
 
-### 5.5 Reranker (`retriever/reranker/`) — CHƯA wire vào hệ thống
+### 5.5 Reranker (`retriever/reranker/`)
 
-`models/internvl_reranker.py` (dùng `transformers`, model InternVL — VLM đa
-phương thức) + `pipeline/rerank.py`. Mục đích: sau khi có top-K candidate từ
-semantic/temporal, dùng VLM để "đọc hiểu" lại ảnh + câu query rồi rerank chính
-xác hơn similarity CLIP thuần. **Đã viết code nhưng chưa được gọi từ
-`orchestrator.py` hay `system.py`** — xem ghi chú tường minh ngay trong
-`system.py`. **Không tự ý wire khi không được yêu cầu** (rủi ro thay đổi hành
-vi mặc định + tốn tài nguyên GPU đáng kể mỗi request).
+Adapter HTTP hiện hành là `models/qwen_vllm.py`, factory tại `pipeline/rerank.py`. Facade `system.py` gọi sau semantic/hierarchical khi cấu hình enabled. `configs/qwen3_vl_reranker.jinja` đi cùng lệnh server trong notebook host. Giữ K và fallback toàn bộ như contract ở đầu tài liệu.
 
 ---
 

@@ -66,11 +66,12 @@ class HierarchicalSearch:
         self.sources, self.errors = {}, {}
         try:
             counts = build_maps(self.root, self.dataset)
-            log.info('Built startup segment maps dataset=%s asr=%d caption=%d',
-                     self.dataset, counts['asr'], counts['caption'])
+            log.info('Built startup segment maps dataset=%s asr=%d context=%d',
+                     self.dataset, counts['asr'], counts.get('shot', counts.get('caption', 0)))
         except Exception as exc:
             log.warning('Could not build startup segment maps for %s: %s', self.dataset, exc)
-        for source in ('asr', 'caption'):
+        self.context_source = 'shot' if any((self.root / 'map_data/map_shot' / dataset.upper()).glob('*.csv')) else 'caption'
+        for source in ('asr', self.context_source):
             try:
                 self.sources[source] = SegmentIndex(self.root, dataset, source)
             except Exception as exc:
@@ -80,7 +81,7 @@ class HierarchicalSearch:
     def health(self):
         return {s: {'backend': 'embedding', 'configured': True, 'available': s in self.sources,
                     'documents': len(self.sources[s].records) if s in self.sources else 0,
-                    'error': self.errors.get(s)} for s in ('asr', 'caption')}
+                    'error': self.errors.get(s)} for s in ('asr', self.context_source)}
 
     def encode(self, source, queries):
         if source not in self.sources:
@@ -162,8 +163,12 @@ class HierarchicalSearch:
             if number is not None:
                 ids.append(number)
                 found.append(row)
-        embeddings = [index.encode_text(q) for q in queries]
-        embeddings += [index.encode_image(p) for p in image_paths or []]
+        if image_paths:
+            if weights is not None or operation != 'weighted':
+                raise ValueError('Joint image/text input does not accept independent query weights or operations')
+            embeddings = [index.encode_composed(' '.join(queries), image_paths)]
+        else:
+            embeddings = [index.encode_text(q) for q in queries]
         if not embeddings:
             raise ValueError('A visual query or input image is required')
         if not ids:
@@ -179,6 +184,8 @@ class HierarchicalSearch:
                source_query_weights=None):
         if direction not in ('top_down', 'bottom_up'):
             raise ValueError('Invalid hierarchical direction')
+        if speed is not None:
+            raise ValueError('Speed filtering has been retired')
         if not 0 <= visual_weight <= 1:
             raise ValueError('visual_weight must be between 0 and 1')
         if direction == 'top_down':
@@ -222,23 +229,20 @@ class HierarchicalSearch:
             else:
                 semantic = self.orchestrator.semantic_search
                 rows = []
-                for text in visual_queries:
-                    rows += semantic.multi_query_search([text], pool_k, pool_k, model_key=model_key).to_dict('records')
-                for path in image_paths or []:
+                if image_paths:
                     index = semantic._resolve(model_key)
-                    rows += semantic.multi_query_search(['image'], pool_k, pool_k,
-                        query_embeddings=index.encode_image(path), model_key=model_key).to_dict('records')
+                    rows += semantic.multi_query_search(
+                        ['Composed reference'], pool_k, pool_k,
+                        query_embeddings=index.encode_composed(' '.join(visual_queries), image_paths),
+                        model_key=model_key).to_dict('records')
+                else:
+                    for text in visual_queries:
+                        rows += semantic.multi_query_search([text], pool_k, pool_k, model_key=model_key).to_dict('records')
                 unique = {(str(r['video_id']), int(r['keyframe_id'])): r for r in rows}
                 rows = list(unique.values())
         allowed = video_ids_context.get()
         rows = [r for r in rows if frame_allowed(r['video_id'], r['keyframe_id'])]
         log.info('Hierarchical direction=%s mapped_frame_pool=%s', direction, len(rows))
-        if speed:
-            if 'caption' not in self.sources:
-                raise RuntimeError('Speed filter requires caption data')
-            store = self.sources['caption']
-            rows = [r for r in rows if any(store.records[store.by_id[s]]['speed'] == speed
-                for s in store.maps.reverse.get((str(r['video_id']), int(r['keyframe_id'])), []))]
         if ocr_query:
             pipeline = self.orchestrator.ocr_search_pipeline
             if pipeline is None:

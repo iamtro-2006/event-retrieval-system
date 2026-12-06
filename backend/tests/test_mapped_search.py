@@ -31,14 +31,15 @@ class MappedSearchTests(unittest.TestCase):
             records = list(load_segments(root,'v3c','caption'))
             links = SegmentMaps(root,'v3c','caption',records)
             self.assertEqual(links.forward[records[0]['segment_id']], [('00001',1)])
-            self.assertEqual(links.reverse[('00001',2)], [records[1]['segment_id']])
-            self.assertEqual(links.forward[records[2]['segment_id']], [])
+            # Empty/outside shots intentionally receive nearby boundary representatives.
+            self.assertEqual(links.reverse[('00001',2)], [records[i]['segment_id'] for i in (1,2,3)])
+            self.assertEqual(links.forward[records[2]['segment_id']], [('00001',3), ('00001',2)])
             asr_records = list(load_segments(root,'v3c','asr'))
             asr_links = SegmentMaps(root,'v3c','asr',asr_records)
             self.assertEqual(asr_links.forward[asr_records[2]['segment_id']], [('00001',3)])
             self.assertEqual(asr_links.forward[asr_records[3]['segment_id']], [('00001',1)])
             self.assertEqual(asr_links.relations[asr_records[2]['segment_id']][('00001',3)],
-                             {'relation':'previous','offset_seconds':5.0})
+                             {'relation':'shot','offset_seconds':5.5})
             self.assertEqual(asr_links.reverse[('00001',3)], [asr_records[1]['segment_id'], asr_records[2]['segment_id']])
             with (root/'map_data/map_caption/V3C/00001.csv').open() as stream:
                 self.assertEqual(next(csv.DictReader(stream))['keyframe_id'], '000001')

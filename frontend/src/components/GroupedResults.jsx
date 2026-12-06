@@ -141,7 +141,7 @@ export default function GroupedResults({
                 <div className={`video-group-viewport ${isExpanded ? "is-expanded" : ""}`}>
                   <div className={`video-group-items ${hasTemporal ? "temporal-sequences-grid grouped-temporal-sequences-grid" : ""}`}
                     style={cardGridStyle}>
-                    {visibleItems.map((result, index) => hasTemporal ? (
+                    {visibleItems.map((result, index) => result.matched_sequence?.length ? (
                       <TemporalSequence key={result.id} result={result} index={index}
                         selectedId={selectedId} onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay}
                         onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} query={query} />

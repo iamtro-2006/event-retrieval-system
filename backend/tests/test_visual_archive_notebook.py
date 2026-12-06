@@ -22,7 +22,7 @@ import yaml
 from tqdm.auto import tqdm
 
 
-NOTEBOOK = Path(__file__).resolve().parents[1]/'notebooks/visual_search_kaggle.ipynb'
+NOTEBOOK = Path(__file__).resolve().parents[1]/'notebooks/10_host_visual_backend_kaggle.ipynb'
 
 
 def notebook_helpers():
@@ -216,6 +216,7 @@ class VisualArchiveNotebookTests(unittest.TestCase):
         backend = self.repo/'backend'; backend.mkdir()
         cfg = yaml.safe_load((NOTEBOOK.parents[1]/'configs/app.yaml').read_text())
         spec = cfg['datasets']['available']['v3c']
+        spec['map_keyframes_root'] = '../data/map_keyframes'  # Legacy prebuilt archive fixture.
         spec['semantic_models']['qwen3-vl-embedding-2b']['index_dir'] = '../data/database/index'
         self.state.mkdir()
         self.ns.update(base_cfg=cfg, spec=spec, DATASET='v3c', INDEX_DIR=index_dir,

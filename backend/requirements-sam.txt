@@ -1,0 +1,8 @@
+# Isolated Python 3.12 offline SAM3 environment; do not install into API/vLLM env.
+numpy==1.26.4
+pillow>=10,<13
+scikit-learn>=1.5,<2
+httpx>=0.27,<1
+pandas>=2.2,<3
+sam3 @ git+https://github.com/facebookresearch/sam3.git@f1647e8d0c1d280991f4d1b7d974c2704537fe66
+PyYAML>=6,<7

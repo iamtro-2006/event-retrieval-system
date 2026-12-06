@@ -284,7 +284,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       }}>
         {!messages.length && <div className="agent-empty"><div className="agent-empty-icon"><Bot size={29} /></div>
           <h2>Bắt đầu từ thanh search</h2><p>Chọn gợi ý để điền vào thanh chính, sau đó nhấn gửi.</p>
-          {["Tìm một cảnh ngoài trời và xem thử các ảnh", "Thử các chiến thuật caption và ASR rồi cho tôi chọn pool", "Tìm hình ảnh trước rồi xếp hạng theo bối cảnh"].map((text) =>
+          {["Tìm một cảnh ngoài trời và xem thử các ảnh", "Tìm theo shot và ASR rồi cho tôi chọn pool", "Tìm hình ảnh trước rồi xếp hạng theo bối cảnh"].map((text) =>
             <button key={text} type="button" onClick={() => onCompose(text)}>{text}<ChevronRight size={14} /></button>)}
         </div>}
         {messages.map((item) => <article key={item.id} className={`agent-message is-${item.role}`}>

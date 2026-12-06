@@ -30,7 +30,7 @@ class CaptionProgressTests(unittest.TestCase):
         self.assertEqual(events[-1]["status"], "error")
 
     def runner(self):
-        notebook = Path(__file__).resolve().parents[1] / "notebooks/extract_caption.ipynb"
+        notebook = Path(__file__).resolve().parents[1] / "notebooks/90_legacy_extract_captions_internvl.ipynb"
         cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
         source = next("".join(c["source"]) for c in cells if "".join(c["source"]).startswith("# 2."))
         function = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "run")

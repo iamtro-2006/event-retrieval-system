@@ -1,0 +1,7 @@
+# One schema; colors are measured from masks, never expanded into color prompts.
+vocabulary: configs/vocabularies/objects.txt
+confidence_threshold: 0.35
+minimum_mask_pixels: 16
+duplicate_mask_iou: 0.9
+color_clusters: 3
+maximum_color_pixels: 4096

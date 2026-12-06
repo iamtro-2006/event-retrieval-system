@@ -390,6 +390,15 @@ class FaissIndex:
             emb = torch.nn.functional.normalize(emb, dim=-1)
         return np.ascontiguousarray(emb.float().cpu().numpy(), dtype=np.float32)
 
+    def encode_composed(self, text: str, image_paths) -> np.ndarray:
+        encoder = getattr(self.model, 'encode_composed', None)
+        if not callable(encoder):
+            raise ValueError('Composed search requires the Qwen vLLM encoder')
+        values = np.asarray(encoder(text, [Path(p) for p in image_paths]), dtype=np.float32)
+        if values.shape != (1, self.index.d) or not np.isfinite(values).all():
+            raise ValueError('Invalid composed query embedding')
+        return np.ascontiguousarray(values)
+
     def metadata_row_for_ocr_hit(self, video_id: str, keyframe_id: str) -> dict | None:
         """Resolve OCR hit (video_id, keyframe_id) -> full FAISS metadata row."""
         try:

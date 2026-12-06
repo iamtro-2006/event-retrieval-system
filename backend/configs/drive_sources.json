@@ -1,0 +1,18 @@
+{
+  "v3c": {
+    "root": "1Who2mUUJOMii-oSCFa3THj911QHPWs7L",
+    "keyframes": "1u349BoMb9Vhm7EsbSPPqhRb_5iS1jO4J",
+    "map_keyframes": "1BzItuo-6UaBig5LdPIQDfD7MF2DxkkYs",
+    "scenes": "11ghO0Kzuw1k2ki44NvVydWMeAIr2hi-I",
+    "keyframe_embeddings": "1VAHOxGgw4eMa0FwUa-1ESFJyLfb7DgUk",
+    "objects": "1x6jUlWH2qpa_8fh071NRqiueadEgToDo",
+    "shot_embeddings": "1XfWVwllcYMfMc4Eq2HGvfBDrtmZGU6Zp",
+    "videos": "19bzfQhud6fwrWJE_wyKiV7OyBs_WsQTQ",
+    "ocr": "1YgxyIh9vBKT5CbX8luRCX5egIGds67sO",
+    "asr": "1mr6OrhXbXpstdZhXnkpkqPWiOHkEow8j"
+  },
+  "resolve_names": {
+    "asr": "asr",
+    "asr_embeddings": "asr_embeddings_qwen3_vl_embedding_2b_vllm"
+  }
+}

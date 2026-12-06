@@ -89,6 +89,21 @@ class QwenVllmEncoder:
             raise ValueError(f"Invalid Qwen vLLM embedding: shape={vector.shape}")
         return validate_image_batch([truncate_normalize(vector, EMBEDDING_DIM)], 1, EMBEDDING_DIM)[0]
 
+    def encode_composed(self, text: str, paths: list[Path]) -> np.ndarray:
+        """Encode one reference set and its instruction in a single model input."""
+        if not str(text or '').strip() and not paths:
+            raise ValueError('Composed input must contain text or images')
+        if len(paths) > 6:
+            raise ValueError('At most six reference images are supported')
+        content = []
+        for path in paths:
+            path = Path(path)
+            mime = mimetypes.guess_type(path.name)[0] or 'image/jpeg'
+            encoded = base64.b64encode(path.read_bytes()).decode('ascii')
+            content.append({'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{encoded}'}})
+        content.append({'type': 'text', 'text': str(text or '')})
+        return self._embed(content).reshape(1, EMBEDDING_DIM)
+
     def encode_image_paths(self, paths: list[Path]) -> np.ndarray:
         if not paths:
             return np.empty((0, EMBEDDING_DIM), dtype=np.float32)

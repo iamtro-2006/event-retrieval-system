@@ -8,7 +8,7 @@ từng retriever con. Bên trong `system.py` chỉ điều phối (gọi các fa
 lần lúc khởi động, rồi expose các hàm `search_*` phẳng); toàn bộ logic search
 thật sự vẫn nằm ở `common/orchestrator.py` và các retriever con.
 
-Reranker KHÔNG được wire vào đây (xem retriever/reranker/pipeline/rerank.py).
+Reranking uses an optional HTTP pooling service on GPU 1.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ class RetrievalSystem:
         translate_api_key: str | None = None,
     ) -> tuple[pd.DataFrame, QueryPlan]:
         query = self._translate_query(query, translate, translate_api_key)
-        return self._assert_visual_model_isolation(
+        result, plan = self._assert_visual_model_isolation(
             self._orchestrator.run_search(
                 query,
                 mode="semantic",
@@ -184,6 +184,7 @@ class RetrievalSystem:
             ),
             model_key,
         )
+        return self.rerank_results(query, result), plan
 
     def search_temporal(
         self,
@@ -290,7 +291,35 @@ class RetrievalSystem:
     def search_plan(self, plan, paths, scope, session=None, image_paths=None):
         """Shared scoped-plan pipeline used by manual and agent API requests."""
         from src.retrieval.plan_search import search_plan
-        return search_plan(plan, self, paths, scope, session, image_paths)
+        result = search_plan(plan, self, paths, scope, session, image_paths)
+        # Object/OCR/ASR/temporal scores have distinct evidence contracts.
+        if getattr(self, 'reranker', None) and plan.mode in ('semantic', 'hierarchical'):
+            return self.reranker.rerank(' '.join(plan.visual_queries) if plan.visual_queries is not None else plan.query, result, image_paths)
+        return result
+
+    def rerank_results(self, query, result, references=None):
+        if getattr(self, 'reranker', None):
+            return self.reranker.rerank(query, result, references)
+        return result
+
+    def run_search(self, **kwargs):
+        result, plan = self.orchestrator.run_search(**kwargs)
+        if kwargs.get('mode') in ('semantic', 'hierarchical', 'auto') and not any(result.get('matched_sequence', [])):
+            result = self.rerank_results(kwargs.get('query'), result)
+        return result, plan
+
+    def object_annotations(self, video, frame, conditions=None):
+        return self.objects.annotation(video, frame, conditions)
+
+    def object_capabilities(self):
+        return self.objects.capabilities()
+
+    def object_mask(self, video, frame, instance):
+        return self.objects.mask_path(video, frame, instance)
+
+    def search_composed(self, text, image_paths, top_k=20, pool_k=300, model_key=None):
+        from src.retrieval.composed import composed_search
+        return composed_search(self, text, image_paths, top_k, pool_k, model_key)
 
     def search_caption(self, query, top_k=10):
         return self._orchestrator.run_search(query, mode="caption", top_k=top_k)
@@ -489,4 +518,9 @@ def build_system(config: dict[str, Any]) -> RetrievalSystem:
         root = BACKEND_DIR / root
     orchestrator.mapped_search = HierarchicalSearch(orchestrator, root,
         config.get("dataset_key", "v3c"))
-    return RetrievalSystem(orchestrator, translator=translator, translate_cfg=config.get("translate"))
+    system = RetrievalSystem(orchestrator, translator=translator, translate_cfg=config.get("translate"))
+    from src.retrieval.retriever.reranker.pipeline.rerank import build_reranker_pipeline
+    system.reranker = build_reranker_pipeline(config.get('reranking') or {})
+    from src.retrieval.objects import ObjectStore
+    system.objects = ObjectStore(config.get('dataset_key', 'v3c'), root)
+    return system

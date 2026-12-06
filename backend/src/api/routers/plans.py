@@ -38,12 +38,29 @@ LOCK = RLock()
 TASKS = {}
 
 
+class ObjectCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    label: str = Field(min_length=1, max_length=100, pattern=r'^[a-z][a-z0-9 _-]*$')
+    color: Literal['black','white','red','green','yellow','blue','brown','orange','pink','purple','gray','unknown'] | None = None
+    minimum: int = Field(default=1, ge=0, strict=True)
+    maximum: int | None = Field(default=None, ge=0, strict=True)
+
+    @model_validator(mode='after')
+    def bounds(self):
+        if self.maximum is not None and self.maximum < self.minimum:
+            raise ValueError('maximum must be at least minimum')
+        return self
+
+
 class SearchPlan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     label: str = Field(default='Search', max_length=200)
     query: str | None = Field(default=None, min_length=1, max_length=4000,
         description='General text query. Semantic visual plans can omit it when visual_queries is provided; hierarchical plans can omit it when source_queries and visual_queries are provided. Similarity uses reference_video/reference_frame; color uses color_cells.')
-    mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color'] = 'semantic'
+    mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object'] = 'semantic'
+    show_masks: bool = Field(default=False, deprecated=True,
+        description='Legacy hint. Matching mask annotations accompany object filters; the client controls visibility.')
+    object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12)
     direction: Literal['top_down', 'bottom_up'] = 'top_down'
     visual_queries: list[str] | None = Field(default=None, max_length=8)
     image_event_indices: list[int] | None = Field(default=None, max_length=6,
@@ -75,6 +92,12 @@ class SearchPlan(BaseModel):
     @model_validator(mode='after')
     def constraints(self):
         import math
+        if self.speed is not None:
+            raise ValueError('Speed filtering has been retired')
+        if self.mode == 'object' and not self.object_conditions:
+            raise ValueError('Object search requires object_conditions')
+        if self.object_conditions and self.mode not in ('object', 'semantic', 'hierarchical'):
+            raise ValueError('Object conditions support object, semantic and hierarchical plans')
         if not self.label.strip():
             raise ValueError('label must not be blank')
         if self.query is not None and not self.query.strip():
@@ -85,11 +108,11 @@ class SearchPlan(BaseModel):
             has_sources = bool(self.source_queries and any(self.source_queries.values()))
             if not (has_sources and self.visual_queries is not None):
                 raise ValueError('Hierarchical plans without query must provide source_queries and the visual_queries field')
-        if self.mode not in ('semantic', 'hierarchical', 'similarity', 'color') and not self.query:
+        if self.mode not in ('semantic', 'hierarchical', 'similarity', 'color', 'object') and not self.query:
             raise ValueError('query is required for text-based plans')
         if self.source_queries is not None:
-            if not self.source_queries or set(self.source_queries) - {'asr', 'caption'}:
-                raise ValueError('Sources must be asr/caption')
+            if not self.source_queries or set(self.source_queries) - {'asr', 'caption', 'shot'}:
+                raise ValueError('Sources must be asr/shot (caption is legacy)')
             if any(not qs or len(qs)>8 or any(not q.strip() or len(q)>4000 for q in qs) for qs in self.source_queries.values()):
                 raise ValueError('Each source needs 1..8 nonempty queries')
         for values in (self.source_weights.values() if self.source_weights else None, self.query_weights):
@@ -227,6 +250,13 @@ def execute(plan, system, paths, video_ids=None, session=None, image_paths=None)
     df = system.search_plan(plan, paths, scope, session, image_paths)
     records = _records_from_df(df)
     results = [dict_to_result_FAST(r, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for r in records]
+    if plan.object_conditions:
+        from src.api.routers.objects import mask_overlay
+        for result in results:
+            video, frame = result['video_id'], int(result['frame_id'])
+            document = system.object_annotations(video, frame, plan.object_conditions)
+            if document and document['objects']:
+                result['mask_annotations'] = mask_overlay(document, paths.dataset_key, video, frame)
     return records, results
 
 
@@ -329,10 +359,11 @@ class RealTools:
         if name == 'list_capabilities':
             sources = self.system.text_search_health()
             models = self.system.available_models()
+            objects = self.system.object_capabilities() if hasattr(self.system, 'object_capabilities') else {'available': False, 'labels': []}
             ocr = sources.get('ocr', {})
             segment_available = {
                 name: bool(sources.get(name, {}).get('available')) and int(sources.get(name, {}).get('documents') or 0) > 0
-                for name in ('asr', 'caption')
+                for name in ('asr', 'shot', 'caption')
             }
             color_path = self.session.get('config', {}).get('color', {}).get('index_path')
             color_available = False
@@ -342,6 +373,7 @@ class RealTools:
                     color_path = self.paths.backend_dir / color_path
                 color_available = color_path.is_file()
             mode_availability = {
+                'object': bool(models) and objects['available'],
                 'semantic': bool(models),
                 'temporal': bool(models),
                 'asr': segment_available['asr'] and bool(models),
@@ -352,13 +384,13 @@ class RealTools:
                 'similarity': bool(models),
                 'color': color_available and bool(models),
             }
-            return {'sources': sources, 'models': models,
+            return {'sources': sources, 'models': models, 'object_search': objects,
                     'scope_modes': {scope: [m for m in modes if mode_availability[m]] for scope, modes in SCOPE_MODES.items()},
                     'current_scope': {'dataset': self.dataset, 'video_ids': self.video_ids},
                     'referenceable_pools': [{'id': p['id'], 'label': p['plan']['label']} for p in self.session['plans'] if p['status'] == 'completed'],
                     'modes': [mode for mode, available in mode_availability.items() if available],
                     'mode_availability': mode_availability,
-                    'images_attached': len(self.image_paths), 'selected_frame_references': getattr(self, 'frame_references', []),
+                    'mask_overlays': hasattr(self.system, 'objects'), 'images_attached': len(self.image_paths), 'selected_frame_references': getattr(self, 'frame_references', []),
                     'color_cells': getattr(self, 'color_cells', []), 'preferred_mode': getattr(self, 'preferred_search_mode', 'semantic'),
                     'top_k_limit': self.top_k_limit,
                     'plans': [{k: p.get(k) for k in ('id','plan','status','error')} for p in self.session['plans']]}, []
@@ -378,6 +410,8 @@ class RealTools:
                         raise ValueError('query_weights, operation, and pool_k require semantic visual queries or an attached search image')
                 if plan.mode == 'temporal' and not inherited_images and plan.pool_k != 300:
                     raise ValueError('pool_k is only used by temporal plans with attached images')
+                if inherited_images and plan.mode in ('semantic', 'hierarchical') and (plan.query_weights is not None or plan.operation != 'weighted'):
+                    raise ValueError('Joint image/text input does not accept independent query weights or operations')
                 if plan.image_event_indices is not None:
                     if plan.mode != 'temporal' or not inherited_images:
                         raise ValueError('image_event_indices require a temporal plan with attached images')
@@ -399,13 +433,10 @@ class RealTools:
                         raise ValueError(f'query_weights must contain one weight per visual query/image ({expected_weights} total)')
                 segment_first = plan.mode in ('asr', 'caption', 'ocr') or (
                     plan.mode == 'hierarchical' and plan.direction == 'top_down')
-                if segment_first:
-                    upper = min(self.top_k_limit, 100)
-                    preferred = 70 if 'top_k' not in plan.model_fields_set else plan.top_k
-                    plan.top_k = min(upper, max(min(50, upper), preferred))
+                if 'top_k' not in plan.model_fields_set:
+                    plan.top_k = min(self.top_k_limit, 70 if segment_first else 200)
                 else:
-                    preferred = 200 if 'top_k' not in plan.model_fields_set else plan.top_k
-                    plan.top_k = min(preferred, self.top_k_limit)
+                    plan.top_k = min(plan.top_k, self.top_k_limit)
                 if plan.mode == 'hierarchical' and plan.direction == 'top_down':
                     plan.sequence_top_k = max(plan.sequence_top_k, 2 * plan.top_k)
                     plan.pool_k = max(plan.pool_k, 2 * plan.top_k)
@@ -437,6 +468,7 @@ class RealTools:
             entry['resolved_scope'] = resolve_scope(plan, self.session, self.video_ids).describe(plan)
             entry['records'], entry['results'] = execute(plan,
                 self.system, self.paths, self.video_ids, self.session, entry.get('image_paths', self.image_paths))
+            entry['rerank_status'] = 'fallback' if any(r.get('rerank_status') == 'fallback' for r in entry['records']) else ('completed' if any(r.get('rerank_status') == 'completed' for r in entry['records']) else 'disabled')
             entry['status'] = 'completed'
         except Exception as exc:
             log.exception('Search plan %s failed', entry['id'])
@@ -539,6 +571,13 @@ async def chat(payload: ChatRequest, request: Request):
                             continue
                         row = system.orchestrator.index.metadata_row_for_ocr_hit(video, frame)
                         if row is not None:
+                            reference_path = str(row.get('keyframe_path', ''))
+                            if not Path(reference_path).is_file():
+                                raise HTTPException(422, 'Reference keyframe image is missing on the backend host')
+                            if reference_path not in images:
+                                images.append(reference_path)
+                            if len(images) > 6:
+                                raise HTTPException(422, 'At most six reference images are supported')
                             tools.frame_references.append({'reference_video': video, 'reference_frame': int(frame)})
                     except (ValueError, AttributeError):
                         continue

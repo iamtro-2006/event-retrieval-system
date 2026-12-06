@@ -67,6 +67,25 @@ class QwenDimensionTests(unittest.TestCase):
         self.assertEqual(loaded.embedding_dim,1024)
         self.assertEqual(loaded.model.embedding_dim,1024)
 
+    def test_composed_images_and_text_are_one_model_input(self):
+        encoder = QwenVllmEncoder()
+        encoder.client.close()
+        requests = []
+        def respond(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={'data':[{'embedding':self.native[0].tolist()}]})
+        encoder.client = httpx.Client(transport=httpx.MockTransport(respond))
+        self.addCleanup(encoder.close)
+        with tempfile.TemporaryDirectory() as directory:
+            images = [Path(directory)/f'{i}.jpg' for i in range(2)]
+            for i, path in enumerate(images): path.write_bytes(str(i).encode())
+            vector = encoder.encode_composed('same car, in red', images)
+        self.assertEqual(len(requests), 1)
+        content = requests[0]['messages'][1]['content']
+        self.assertEqual([part['type'] for part in content], ['image_url','image_url','text'])
+        self.assertEqual(content[-1]['text'], 'same car, in red')
+        np.testing.assert_allclose(vector, self.expected[:1], atol=1e-6)
+
     def test_conversion_is_idempotent_atomic_and_rejects_invalid_files(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory)/'vector.npy'

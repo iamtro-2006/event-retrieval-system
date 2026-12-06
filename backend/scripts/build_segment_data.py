@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--data-root', type=Path, default=Path('../data'))
     parser.add_argument('--model', default=MODEL_ID)
     parser.add_argument('--batch-size', type=int, default=8)
-    parser.add_argument('--sources', nargs='+', choices=['asr', 'caption'], default=['asr', 'caption'])
+    parser.add_argument('--sources', nargs='+', choices=['asr', 'caption', 'shot'], default=['asr', 'shot'])
     parser.add_argument('--embeddings-root', type=Path,
                         help='Qwen root relative to backend/ (or absolute), containing <source>/<DATASET>/<video_id>/<segment_number>.npy vectors')
     parser.add_argument('--maps-only', action='store_true')
@@ -41,13 +41,15 @@ def main():
     from src.retrieval.indexer.faiss.vector_cache import build_vector_cache
 
     embeddings_root = resolve_data_path(args.embeddings_root) if args.embeddings_root is not None else None
+    if 'shot' in args.sources and embeddings_root is None:
+        parser.error('Shot vectors must be precomputed; do not embed shot identifiers as text')
     encoder = QwenVllmEncoder() if embeddings_root is None else None
     try:
         for source in args.sources:
             source_files = list(load_segment_files(root, args.dataset, source))
-            if source == 'caption':
+            if source in ('caption', 'shot'):
                 all_records = [record for _, file_records in source_files for record in file_records]
-                maps = SegmentMaps(root, args.dataset, 'caption', all_records)
+                maps = SegmentMaps(root, args.dataset, source, all_records)
                 source_files = [(video_id, [record for record in file_records
                                             if maps.forward.get(record['segment_id'])])
                                 for video_id, file_records in source_files]
@@ -124,7 +126,7 @@ def main():
             build_vector_cache(index_path, temporary_cache_path, np.dtype(np.float32),
                                batch_size=50_000, normalize=False)
             temporary_cache_path.replace(cache_path)
-            print(f'{source}: {len(records)} Qwen vLLM documents → {folder}', flush=True)
+            print(f'{source}: {len(records)} Qwen vLLM documents -> {folder}', flush=True)
     finally:
         if encoder is not None:
             encoder.close()

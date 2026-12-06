@@ -339,7 +339,7 @@ async def search_api(
 
     try:
         results_df, query_plan = await run_in_threadpool(
-            with_video_filter, payload.video_ids, orchestrator.run_search, query=search_query, mode=mode, use_split=use_split,
+            with_video_filter, payload.video_ids, system.run_search, query=search_query, mode=mode, use_split=use_split,
             reasoning=bool(payload.reasoning),
             direction=payload.direction if mode == "hierarchical" else "top_down",
             top_k=top_k, candidate_multiplier=candidate_multiplier, duration_limit=duration_limit,
@@ -494,11 +494,20 @@ async def search_multimodal_api(
         index = semantic_pipeline._resolve(payload.model_key)
 
         with tempfile.TemporaryDirectory(prefix="vireta-query-") as temp_dir:
+            image_paths = []
             image_embeddings: list[np.ndarray] = []
             for image_index, content in enumerate(uploaded_bytes):
                 target = Path(temp_dir) / f"{image_index}{uploaded_suffixes[image_index]}"
                 target.write_bytes(content)
-                image_embeddings.append(index.encode_image(target))
+                image_paths.append(target)
+                if mode == 'temporal' or any(c.connector_before == 'THEN' for c in payload.clauses):
+                    image_embeddings.append(index.encode_image(target))
+
+            if mode != 'temporal' and not any(c.connector_before == 'THEN' for c in payload.clauses):
+                text = ' '.join(t for t in translated_clause_texts if t)
+                result = system.search_composed(text, image_paths, top_k, candidate_k, payload.model_key)
+                result = system.rerank_results(text, result, image_paths)
+                return result, 'semantic', [text or 'Reference images'], [[text or 'Reference images']], index.model_key
 
             labels: list[str] = []
             clause_embeddings: list[np.ndarray] = []

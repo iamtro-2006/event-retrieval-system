@@ -90,7 +90,6 @@ export default function SearchBar({
   onDurationLimitChange,
   onReasoningToggle,
   onQueryChange,
-  onInlineClauseChange,
   onInsertClauseImages,
   onOpenColorSearch,
   onRemoveClauseImage,
@@ -108,8 +107,6 @@ export default function SearchBar({
   const recognitionRef = useRef(null);
   const fileInputRef = useRef(null);
   const committedTranscriptRef = useRef("");
-  const activeInlineClauseRef = useRef(0);
-  const inlineInputRefs = useRef([]);
 
   const isTemporal = mode === "temporal";
   const isColor = mode === "color";
@@ -149,11 +146,6 @@ export default function SearchBar({
   }
 
   function activeInsertionPoint() {
-    if (hasQueryImages) {
-      const clauseIndex = Math.max(0, Math.min(activeInlineClauseRef.current, queryClauses.length - 1));
-      const input = inlineInputRefs.current[clauseIndex];
-      return { clauseIndex, offset: input?.selectionStart ?? queryClauses[clauseIndex]?.length ?? 0 };
-    }
     const caret = textareaRef.current?.selectionStart ?? query.length;
     const beforeCaret = query.slice(0, caret);
     const separatorPattern = /\b(?:AND|THEN)\b/g;
@@ -173,41 +165,7 @@ export default function SearchBar({
   function insertFiles(files, point = activeInsertionPoint()) {
     if (!files?.length) return;
     onInsertClauseImages?.(point.clauseIndex, point.offset, files);
-    activeInlineClauseRef.current = point.clauseIndex + 1;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const input = inlineInputRefs.current[point.clauseIndex + 1];
-      input?.focus();
-      input?.setSelectionRange(0, 0);
-    }));
-  }
-
-  function imageQueryPosition(clauseIndex, imageIndex) {
-    let position = 1;
-    for (let index = 0; index < clauseIndex; index += 1) {
-      position += (queryClauses[index]?.trim() ? 1 : 0) + (clauseImages[index]?.length ?? 0);
-    }
-    return position + (queryClauses[clauseIndex]?.trim() ? 1 : 0) + imageIndex;
-  }
-
-  function updateInlineClause(clauseIndex, value) {
-    const nextClauses = queryClauses.map((clause, index) => index === clauseIndex ? value : clause);
-    let nextQuery = String(nextClauses[0] || "");
-    for (let index = 1; index < nextClauses.length; index += 1) {
-      nextQuery += ` ${queryConnectors[index - 1] || "AND"} ${nextClauses[index] || ""}`;
-    }
-    committedTranscriptRef.current = nextQuery;
-    onInlineClauseChange?.(clauseIndex, value);
-    const connectorCount = (value.match(/\b(?:AND|THEN)\b/g) || []).length;
-    if (connectorCount) {
-      const nextIndex = clauseIndex + connectorCount;
-      activeInlineClauseRef.current = nextIndex;
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const input = inlineInputRefs.current[nextIndex];
-        if (!input) return;
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      }));
-    }
+    textareaRef.current?.focus();
   }
 
   function handlePaste(event) {
@@ -243,14 +201,8 @@ export default function SearchBar({
       e.preventDefault();
       const connector = addSemantic ? "AND" : "THEN";
       const base = query.trimEnd();
-      activeInlineClauseRef.current = queryClauses.length;
       onQueryChange?.(`${base}${base ? " " : ""}${connector} `);
       requestAnimationFrame(() => {
-        const inlineInput = inlineInputRefs.current[queryClauses.length];
-        if (inlineInput) {
-          inlineInput.focus();
-          return;
-        }
         const end = textareaRef.current?.value.length ?? 0;
         textareaRef.current?.setSelectionRange(end, end);
         textareaRef.current?.focus();
@@ -329,6 +281,7 @@ export default function SearchBar({
         "search-wrapper",
         loading ? "searching-active" : "",
         "expanded",
+        hasQueryImages ? "has-attachments" : "",
         recording ? "voice-recording-active" : "",
       ].filter(Boolean).join(" ")}
       onSubmit={handleSubmit}
@@ -338,7 +291,16 @@ export default function SearchBar({
           <button type="button" onClick={onOpenColorSearch}>Edit canvas</button></div>}
         {contextFrameCount > 0 && <div className="composer-context-chip">{contextFrameCount} frames attached
           <button type="button" onClick={onClearContext} aria-label="Remove frame context"><X size={12} /></button></div>}
-        {!hasQueryImages ? <textarea
+        {hasQueryImages && <div className="composer-attachments" aria-label="Reference images">
+          {clauseImages.flatMap((items, clauseIndex) => items.map(item => (
+            <div className="composer-attachment" key={item.id}>
+              <img src={item.url} alt={item.name} />
+              <span>{item.name}</span>
+              <button type="button" aria-label={`Remove ${item.name}`} onClick={() => onRemoveClauseImage?.(clauseIndex, item.id)}><X size={14} /></button>
+            </div>
+          )))}
+        </div>}
+        <textarea
           ref={textareaRef}
           className="search-chat-textarea"
           aria-label="Main search"
@@ -355,50 +317,7 @@ export default function SearchBar({
           }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-        /> : (
-          <div className="inline-query-composer" aria-label="Ordered text and image query">
-            {queryClauses.map((clause, clauseIndex) => (
-              <div className="inline-query-clause" key={`clause-${clauseIndex}`}>
-                {clauseIndex > 0 && !(
-                  (queryConnectors[clauseIndex - 1] || "AND") === "AND" &&
-                  (clauseImages[clauseIndex - 1] || []).length > 0
-                ) && (
-                  <span className={`inline-query-connector is-${(queryConnectors[clauseIndex - 1] || "AND").toLowerCase()}`}>
-                    {queryConnectors[clauseIndex - 1] || "AND"}
-                  </span>
-                )}
-                <input
-                  ref={(element) => { inlineInputRefs.current[clauseIndex] = element; }}
-                  className="inline-query-text-input"
-                  style={{ width: `${Math.max(1, Math.min(42, clause.length + 1))}ch` }}
-                  value={clause}
-                  placeholder={clauseIndex === 0 && !(clauseImages[0] || []).length ? searchPlaceholder : ""}
-                  onFocus={() => { activeInlineClauseRef.current = clauseIndex; }}
-                  onChange={(event) => updateInlineClause(clauseIndex, event.target.value)}
-                  onKeyDown={handleKeyDown}
-                  onPaste={(event) => {
-                    const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
-                    if (!images.length) return;
-                    event.preventDefault();
-                    insertFiles(images, {
-                      clauseIndex,
-                      offset: event.currentTarget.selectionStart ?? clause.length,
-                    });
-                  }}
-                />
-                {(clauseImages[clauseIndex] ?? []).map((item, imageIndex) => (
-                  <div className="query-image-chip" key={item.id} title={`Query ${imageQueryPosition(clauseIndex, imageIndex)}: ${item.name}`}>
-                    <img src={item.url} alt={item.name} />
-                    <span>Q{String(imageQueryPosition(clauseIndex, imageIndex)).padStart(2, "0")}</span>
-                    <button type="button" onClick={() => onRemoveClauseImage?.(clauseIndex, item.id)} aria-label={`Remove ${item.name}`}>
-                      <X size={11} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
+        />
 
         <div className="search-chat-footer">
           <input ref={fileInputRef} className="query-image-input" type="file" accept="image/*" multiple

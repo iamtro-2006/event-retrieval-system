@@ -1,16 +1,16 @@
-import { createMediaUrlResolver } from "./mediaUrls";
+import { createMediaUrlResolver } from "./mediaUrls.js";
 
 const RAW_API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+  import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, "");
 
 const resolveMediaUrl = createMediaUrlResolver({
   apiBaseUrl: API_BASE_URL,
   mediaBases: {
-    keyframes: import.meta.env.VITE_KEYFRAMES_BASE_URL,
-    videos: import.meta.env.VITE_VIDEOS_BASE_URL,
-    mapKeyframes: import.meta.env.VITE_MAP_KEYFRAMES_BASE_URL,
+    keyframes: import.meta.env?.VITE_KEYFRAMES_BASE_URL,
+    videos: import.meta.env?.VITE_VIDEOS_BASE_URL,
+    mapKeyframes: import.meta.env?.VITE_MAP_KEYFRAMES_BASE_URL,
   },
 });
 
@@ -676,6 +676,11 @@ export function normalizeResults(results, fallbackDataset = "") {
       rank: safeNumber(item.rank, index + 1),
       model_key: item.model_key || raw.model_key || "",
       search_mode: item.search_mode || raw.search_mode || "",
+      show_masks: Boolean(item.show_masks ?? raw.show_masks),
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? raw.mask_annotations),
+      rerank_status: item.rerank_status ?? raw.rerank_status ?? "disabled",
+      rerank_score: item.rerank_score ?? raw.rerank_score ?? null,
+      retrieval_score: item.retrieval_score ?? raw.retrieval_score ?? null,
       source_models: item.source_models ?? raw.source_models ?? [],
       matched_sequence: matchedSequence,
       // OCR/ASR-only: the on-screen text or transcript snippet that matched
@@ -733,6 +738,7 @@ function normalizeMatchedSequence(sequence, parentCollection = "") {
 
     return {
       ...item,
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? item.raw?.mask_annotations),
       collection,
       id: `${baseId}-${index}`,
       sub_query_idx: safeNumber(item.sub_query_idx, index),
@@ -973,4 +979,13 @@ export async function rerankResults({
     count: data.count ?? 0,
     results: normalizedResults,
   };
+}
+
+export function normalizeMaskAnnotations(annotation) {
+  if (!annotation?.objects?.length || !(annotation.image_size?.width > 0 && annotation.image_size?.height > 0)) return null;
+  const objects = annotation.objects.filter(object => object.mask_url && object.bbox?.length === 4).map(object => ({
+    ...object,
+    mask_url: /^(https?:|data:image\/)/.test(object.mask_url) ? object.mask_url : apiUrl(object.mask_url),
+  }));
+  return objects.length ? { ...annotation, objects } : null;
 }
