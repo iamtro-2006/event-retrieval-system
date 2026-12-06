@@ -23,6 +23,8 @@ parent_pool_id records lineage only. scope_pool_id selects a pool as scope. A se
 
 - semantic: visual descriptions, reference images, or reference images plus an edit instruction.
 - hierarchical: retrieve visual shot context and/or ASR then rank individual frames. Use source_queries keys reported ready by capabilities: shot and asr in the primary profile. Caption is legacy; use it only if explicitly available and appropriate.
+Shot context uses one embedding per original source scene with eight ordered frames, not 12-second windows. A long shot remains one segment; do not interpret its embedding as proof that every moment in the shot matches. Short shots repeat existing in-shot frames.
+
 - asr: words likely spoken; keep speech separate from visible evidence.
 - ocr: visible text. ocr_match=phrase preserves analyzed token order, terms requires all tokens. Neither is byte-for-byte string equality.
 - object: structured conditions on detected object class, primary color and count.

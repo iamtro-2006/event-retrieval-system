@@ -93,8 +93,8 @@ class QwenVllmEncoder:
         """Encode one reference set and its instruction in a single model input."""
         if not str(text or '').strip() and not paths:
             raise ValueError('Composed input must contain text or images')
-        if len(paths) > 6:
-            raise ValueError('At most six reference images are supported')
+        if len(paths) > 8:
+            raise ValueError('At most eight input images are supported')
         content = []
         for path in paths:
             path = Path(path)

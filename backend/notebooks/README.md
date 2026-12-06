@@ -15,6 +15,8 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 | 07 | [Embedding ASR Qwen](07_embed_asr_qwen_vllm_kaggle.ipynb) | Transcript → vector ASR 1024 chiều |
 | 08 | [Build index và host backend](08_build_indexes_host_backend_kaggle.ipynb) | Tải artifact → build FAISS/Elasticsearch → chạy API, embedding và reranker |
 
+Bước 03 giữ nguyên từng shot trong `scenes`: lấy **8 frame theo thứ tự thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. `DOWNLOAD_WORKERS=3` tải video/map/scene song song; một video kế tiếp được tải trước trong lúc xử lý video hiện tại. `EMBED_WORKERS=2` giới hạn request đồng thời tới model trên GPU 0. Sau bước ffprobe kiểm tra timeline toàn video, FFmpeg trích frame trong một lượt; progress bar và thời gian probe/decode/model/upload được in riêng. ZIP và CSV được upload, kiểm tra ngay sau mỗi video. Vector cửa sổ cũ cần sinh lại rồi rebuild bước 08; bản cũ trong data local được chuyển vào `legacy_shot_windows/`.
+
 ## Notebook tùy chọn và tham khảo
 
 - [00 · Nén video NVENC](00_optional_compress_videos_nvenc_kaggle.ipynb): tùy chọn chuẩn bị media; không phải bước bắt buộc của retrieval.

@@ -18,7 +18,7 @@ quản, sửa bug, và mở rộng hệ thống mà không cần hỏi lại ng�
 
 ## Pipeline đang triển khai
 
-Luồng chính dùng Qwen3-VL-Embedding-2B/vLLM 1024 chiều cho keyframe, shot và ASR; FAISS giữ vector, Elasticsearch giữ OCR và object. Chưa chuyển PostgreSQL. Shot được embed trực tiếp từ tối đa sáu frame theo thời gian trong cửa sổ tối đa 12 giây; không tạo caption hay nhận biết tốc độ. Các mục mô tả CLIP/caption cũ dưới đây chỉ phục vụ đọc pipeline tương thích. Contract hiện hành và phân chia module ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md).
+Luồng chính dùng Qwen3-VL-Embedding-2B/vLLM 1024 chiều cho keyframe, shot và ASR; FAISS giữ vector, Elasticsearch giữ OCR và object. Chưa chuyển PostgreSQL. Shot được embed trực tiếp từ 8 frame theo thời gian trong mỗi shot gốc, không chia shot dài; không tạo caption hay nhận biết tốc độ. Các mục mô tả CLIP/caption cũ dưới đây chỉ phục vụ đọc pipeline tương thích. Contract hiện hành và phân chia module ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md).
 
 Composed search đưa ảnh tham chiếu và text vào cùng một input Qwen, tạo một vector. Object extraction nằm trong `src/object_extraction/`; schema JSON duy nhất chứa instance/mask/màu và counts. ObjectStore ở `src/retrieval/objects.py` giải điều kiện loại/màu/số lượng trước recall và top-k. API object/mask nằm trong `api/routers/objects.py`; `system.py` là facade. Không dùng điểm object đồng nhất làm độ tin cậy.
 

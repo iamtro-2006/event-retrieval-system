@@ -35,6 +35,10 @@ class SegmentIndex:
         folder = (root / 'database' / 'faiss_qwen3_vl_embedding_2b_vllm'
                   / source / dataset.upper())
         meta = json.loads((folder / 'metadata.json').read_text(encoding='utf-8'))
+        if source == 'shot':
+            from src.retrieval.segment_data import SHOT_PROFILE
+            if meta.get('shot_profile') != SHOT_PROFILE:
+                raise RuntimeError('Rebuild shot FAISS from eight-frame original-shot embeddings')
         self.records = meta['records']
         source_records = list(load_segments(root, dataset, source))
         indexable_records = load_indexable_segments(root, dataset, source)

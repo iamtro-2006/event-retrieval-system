@@ -9,6 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 FIELDS = ['segment_id', 'start_time', 'end_time', 'keyframe_id', 'relation', 'offset_seconds', 'selection_cost']
+SHOT_PROFILE = 'eight_ordered_frames_per_original_shot'
 
 
 def choose_asr_fallback(times, values, start, end, tau=5., right_weight=2.):
@@ -59,7 +60,7 @@ def load_segment_files(root: Path, dataset: str, source: str):
                     start, end = float(row['start_time']), float(row['end_time'])
                     if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
                         raise ValueError(f'Invalid shot interval: {path}')
-                    record = dict(segment_id=sid, video_id=path.stem, source='shot', text='Visual shot window',
+                    record = dict(segment_id=sid, video_id=path.stem, source='shot', text='Original video shot',
                                   start_time=start, end_time=end, speed='unknown')
                     if sid in by_id and by_id[sid] != record:
                         raise ValueError(f'Inconsistent shot map: {path}')

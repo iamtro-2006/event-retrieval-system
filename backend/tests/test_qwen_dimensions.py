@@ -77,12 +77,12 @@ class QwenDimensionTests(unittest.TestCase):
         encoder.client = httpx.Client(transport=httpx.MockTransport(respond))
         self.addCleanup(encoder.close)
         with tempfile.TemporaryDirectory() as directory:
-            images = [Path(directory)/f'{i}.jpg' for i in range(2)]
+            images = [Path(directory)/f'{i}.jpg' for i in range(8)]
             for i, path in enumerate(images): path.write_bytes(str(i).encode())
             vector = encoder.encode_composed('same car, in red', images)
         self.assertEqual(len(requests), 1)
         content = requests[0]['messages'][1]['content']
-        self.assertEqual([part['type'] for part in content], ['image_url','image_url','text'])
+        self.assertEqual([part['type'] for part in content], ['image_url']*8+['text'])
         self.assertEqual(content[-1]['text'], 'same car, in red')
         np.testing.assert_allclose(vector, self.expected[:1], atol=1e-6)
 

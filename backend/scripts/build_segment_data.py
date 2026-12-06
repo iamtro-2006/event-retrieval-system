@@ -47,6 +47,12 @@ def main():
     try:
         for source in args.sources:
             source_files = list(load_segment_files(root, args.dataset, source))
+            if source == 'shot':
+                from src.retrieval.segment_data import SHOT_PROFILE
+                for video_id, _ in source_files:
+                    manifest = embeddings_root/'shot'/args.dataset.upper()/video_id/'extraction.meta'
+                    if not manifest.is_file() or json.loads(manifest.read_text()).get('profile') != SHOT_PROFILE:
+                        raise ValueError(f'{video_id}: rebuild shot embeddings with eight frames per original shot; window vectors are incompatible')
             if source in ('caption', 'shot'):
                 all_records = [record for _, file_records in source_files for record in file_records]
                 maps = SegmentMaps(root, args.dataset, source, all_records)
@@ -118,6 +124,7 @@ def main():
             (folder / 'metadata.json.tmp').write_text(json.dumps({
                 'model': MODEL_ID, 'engine': 'vllm', 'source_hash': fingerprint(all_indexable_records),
                 'records': records,
+                **({'shot_profile': SHOT_PROFILE} if source == 'shot' else {}),
             }, ensure_ascii=False), encoding='utf-8')
             (folder / 'metadata.json.tmp').replace(folder / 'metadata.json')
 
