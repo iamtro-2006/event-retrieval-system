@@ -21,9 +21,9 @@ def archive_digests(path):
     return {key: value.hexdigest() for key, value in values.items()}
 
 
-def rclone_json(config, remote, folder_id, dirs=False):
+def rclone_json(config, remote, folder_id, dirs=False, *, rclone="rclone"):
     command = [
-        "rclone",
+        str(rclone),
         "--config",
         str(config),
         "--drive-root-folder-id",
@@ -37,10 +37,10 @@ def rclone_json(config, remote, folder_id, dirs=False):
     return json.loads(result.stdout)
 
 
-def find_drive_archive(config, remote, root_id, filename="hierarchical-backend.zip"):
+def find_drive_archive(config, remote, root_id, filename="hierarchical-backend.zip", *, rclone="rclone"):
     folders = [
         item
-        for item in rclone_json(config, remote, root_id, True)
+        for item in rclone_json(config, remote, root_id, True, rclone=rclone)
         if item["Name"] == "backend"
     ]
     if len(folders) != 1:
@@ -49,7 +49,7 @@ def find_drive_archive(config, remote, root_id, filename="hierarchical-backend.z
         )
     files = [
         item
-        for item in rclone_json(config, remote, folders[0]["ID"])
+        for item in rclone_json(config, remote, folders[0]["ID"], rclone=rclone)
         if item["Name"] == filename
     ]
     if len(files) != 1 or files[0].get("Size", 0) <= 0:
@@ -114,7 +114,7 @@ def stream_rclone(command, size):
 
 
 def download_drive_archive(
-    source, target, config, remote, root_id, expected_sha="", reserve_bytes=0
+    source, target, config, remote, root_id, expected_sha="", reserve_bytes=0, *, rclone="rclone"
 ):
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +152,7 @@ def download_drive_archive(
         raise OSError("Not enough disk to download the ZIP alongside existing files")
     partial = target.with_suffix(".zip.partial")
     command = [
-        "rclone",
+        str(rclone),
         "--config",
         str(config),
         "--drive-root-folder-id",
