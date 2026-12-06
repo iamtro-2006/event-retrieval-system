@@ -47,7 +47,7 @@ POST /api/search/plan executes the same pipeline as agent tools. Scope resolutio
 | --- | --- | --- |
 | dataset | Dataset inside outer video limit | Available modes |
 | videos | video_ids intersected with outer limit | Available modes |
-| pool_frames | Existing mapped identities in completed pool | semantic, hierarchical, object |
+| pool_frames | Existing mapped identities in completed pool | semantic, hierarchical, object, ocr, pipeline |
 | pool_videos | All frames in those videos inside outer limit | Available modes |
 
 parent_pool_id is lineage only; scope_pool_id chooses the scope pool. Pool references must belong to the current session/dataset. Manual endpoints reject pool references. A selected pool is context only. Empty intersections short-circuit; never fall back to global search. Filter candidates before top-k.
@@ -66,13 +66,74 @@ Examples:
 
 Images attached to semantic plans are encoded jointly with query (or explicit visual_queries). visual_queries=[] means images only. Independent query weights and operation=and are rejected with joint image inputs. Temporal attachments retain event assignments. The manual multipart /api/search/multimodal route uses joint encoding for non-temporal input; temporal clauses retain their existing contract. No corpus re-embedding is needed merely to add joint queries.
 
-Top-down source weights select segment candidates; final score is visual. Bottom-up keeps default visual/context .7/.3, with missing context neutral. Hierarchical OCR filtering happens after candidate recall but before final visual top-k. It does not retrieve missed candidates from outside the pool. Object filtering happens before recall.
+Top-down source weights select segment candidates; final score is visual. Bottom-up keeps fixed visual/context .7/.3. Every selected source missing for a frame contributes .1 without redistributing its weight; unselected sources do not participate. Segment pooling is a softmax-weighted mean at default T=.1 on clip(cosine,0,1). Hierarchical OCR filtering happens after candidate recall but before final visual top-k. It does not retrieve missed candidates from outside the pool. Object filtering happens before recall.
 
 The host supplies configs/qwen3_vl_reranker.jinja alongside the classifier overrides, following the [vLLM scoring example](https://docs.vllm.ai/en/latest/examples/pooling/score/).
 
 Reranking preserves every retrieved candidate and retrieval_score; rerank_score and rank are separate. On missing images, invalid scores or timeout the entire original order is returned with rerank_status=fallback. Sequence reranking is not enabled. Exact constraints and scope are not relaxed. Explicit top_k is honored up to the configured limit; no confidence threshold discards candidates.
 
 GET /api/objects/<dataset>/<video>/<frame> returns one object document and mask_url fields. GET /api/object-masks/<dataset>/<video>/<frame>/<instance> serves an existing mask constrained to data/masks. Object-conditioned plans automatically attach mask_annotations to each result with available matching masks, independently of the legacy show_masks hint. Only instances matching the filtered labels/primary colors are included; zero-count predicates add no instances. PNG bytes load only when the user enables the single global results toggle. The agent does not inspect pixels. The frontend labels synthetic annotation previews MOCK. Missing annotations return 404 rather than fabricated evidence.
+
+## Explicit step pipelines
+
+`mode=pipeline` is the preferred composable agent contract; legacy modes remain adapters. A plan chooses one direction and up to 24 typed steps. `api/schemas/retrieval_steps.py` validates graph references, operation parameters, level transitions and score provenance. `retrieval/step_pipeline.py` executes request-local pools. API serialization stays in plans.py; RetrievalSystem.search_plan remains the facade.
+
+| Direction | Initial retrieval | Context use | Final candidates |
+| --- | --- | --- | --- |
+| top_down | shot/ASR segment candidates | Select regions, then map downward | Mapped frames, filtered/scored explicitly |
+| bottom_up | visual/OCR/object frames, or loaded frame pool | Attach mapped shot/ASR; add weighted relevance | Same retrieved frame identities; no new frames on upward steps |
+
+Video is a scope, not a scored context source. Shot and ASR are separate temporal context sources, not parent/child levels. A frame physically belongs to its original shot; representative fallback links may relate it to additional segments and retain relation/offset metadata. No online video decoding, corpus encoding, index or map building is added.
+
+| action | Parameters and behavior |
+| --- | --- |
+| load | pool_id from a completed same-session pool; intersects outer and explicit frame scope |
+| retrieve | source, queries (conditions for object), explicit limit; outputs segment or frame pool |
+| map | segment inputs -> mapped frames; no hidden candidate cap |
+| attach_context | frame inputs + selected sources; attach deduplicated segment links without recall |
+| filter | OCR query/match or object conditions on every input frame; preserves order, reports unknown extraction |
+| score | visual queries/images or explicit context source_queries; emits scores without dropping candidates |
+| fuse | weights keyed by produced score fields; normalized once, never per frame |
+| combine | union/intersection/difference on same-level pools; preserves branch evidence, invalidates active ranking scores |
+| rank | score_field; reorders without selection |
+| select | explicit limit and/or [0,1] threshold; threshold requires score_field |
+| rerank | explicit queries; reorders all input frames, no implicit subset |
+
+`inputs` reference earlier step IDs; each ID is unique. `load` and `retrieve` have no step inputs. Only `combine` accepts multiple inputs. The last output must be a frame pool with at most plan.top_k; otherwise execution fails instead of silently cutting results. Pipeline rerank is explicit, not automatically appended by the facade. OCR/object filters operate on the complete input, not a globally retrieved top-k. Standalone mode=ocr now supports pool_frames and enforces identities in Elasticsearch before lexical top-k; use pipeline filter to retain the entire matching input in its original order.
+
+### Fixed score scale
+
+Visual/shot/ASR relevance uses `clip(cosine,0,1)` (`unit_cosine_softmax_context_v1`), never pool min/max. Query weights aggregate queries per segment before segment pooling. For each source, deduplicate linked segment IDs and compute `a_i=exp((s_i-max(s))/T)/sum(exp((s_j-max(s))/T))`; source score is `sum(a_i*s_i)`, bounded by min/max segment score. Default T=.1; this is configurable per context score step or via legacy context_temperature. It is not a raw exponential sum and does not mix all sources in one denominator.
+
+A selected source with no mapped/indexed segment for a frame contributes .1. All selected source weights remain fixed. No ASR in the plan means no ASR term; missing ASR in a selected source means a .1 term. Missing/unavailable entire indexes fail source readiness rather than masquerading as per-frame missing context. Missing shot links are visible as a data-quality issue; offline bundle validation requires shot mapping coverage for every keyframe. Missing per-frame context still has the documented fallback. OCR lexical scores and detector confidence are not eligible embedding relevance signals for direct fusion.
+
+Example: visual=.8, shot=.7, ASR missing; weights visual/context=.7/.3 and shot/ASR=2/1 produce context=.5 and final=.71. Shot-only context yields final=.77. Defaults are a policy, not calibrated probabilities or measured retrieval quality.
+
+### Example bottom-up plan
+
+```json
+{
+  "mode": "pipeline", "direction": "bottom_up", "top_k": 100,
+  "steps": [
+    {"id":"frames","action":"retrieve","source":"visual","queries":["person repairing a car"],"limit":300},
+    {"id":"context","action":"attach_context","inputs":["frames"],"sources":["shot","asr"]},
+    {"id":"context_scores","action":"score","inputs":["context"],"source":"context","source_queries":{"shot":["vehicle repair"],"asr":["changing a tire"]},"source_weights":{"shot":2,"asr":1}},
+    {"id":"fusion","action":"fuse","inputs":["context_scores"],"weights":{"visual_score":0.7,"context_score":0.3},"score_field":"final_score"},
+    {"id":"ranking","action":"rank","inputs":["fusion"],"score_field":"final_score"},
+    {"id":"results","action":"select","inputs":["ranking"],"limit":100}
+  ]
+}
+```
+
+For top_down: retrieve shot/ASR branches -> combine segment candidates if needed -> map -> optional filters -> score visual -> rank -> select. Segment retrieve emits context_retrieval_score; rank/select may explicitly bound segment work before mapping. A segment union may declare weights keyed by input step IDs; this emits context_selection_score=max(normalized_branch_weight/branch_rank) for explicit rank/select, preserving weighted source representation without comparing raw modalities or hiding a cutoff. No upward attach/score-context operation is accepted in this direction.
+
+For filter-only refinement: load completed pool -> filter OCR -> filter object. Set plan.top_k high enough to cover the source pool inside the server limit, or explicitly select. `scope_pool_id` still controls scope; `pool_id` only identifies the loaded input. No implicit scope widening or relaxed predicates.
+
+### Execution evidence
+
+Manual responses and agent/session pool objects expose step_trace with input_count/output_count, declared retrieve/select limits, eligible_count for object retrieval, unknown/not_matched for filters and missing_by_source for context. Per-result visual_score/context_score/context_scores/context_links and branch evidence are serialized separately from rerank_score. Empty scope short-circuits. Parent pools and shared indexes remain immutable. Intermediate step pools are local to one execution; only the final frame pool is published/referenceable.
+
+These changes consume the existing 1024-dimensional vectors/maps. They do not require corpus re-embedding. Notebook 08 records the runtime policy for traceability and validates shot links. Notebook 11 loads the new contract and prints the policy, still without rebuilding anything. Existing structurally valid bundles remain readable; runtime policy metadata is descriptive, not a new vector format.
 
 ## Module ownership
 
@@ -92,7 +153,7 @@ Sessions remain in data/search_state/sessions.sqlite3. Keep one Uvicorn worker f
 
 Use 04_extract_objects_yoloe26x_kaggle.ipynb and 03_embed_shots_qwen_vllm_kaggle.ipynb with inclusive ranges. Reuse 06_extract_asr_whisper_kaggle.ipynb and 07_embed_asr_qwen_vllm_kaggle.ipynb (now ASR by default). configs/drive_sources.json distinguishes image, vector, scene and map sources. scripts/drive_sources.py resolves missing named folders with rclone; only a producer destination may be created. Never guess folder IDs. Private sources require working rclone credentials.
 
-Object ZIP: <video>/objects/<frame>.json and <video>/masks/<frame>/<instance>.png, with extraction.meta for provenance. Shot ZIP: <video>/<ordinal>.npy; the same Drive root also holds <video>.csv for map_shot. No API/index state or credentials go into these data artifacts.
+Object ZIP: <video>/objects/<frame>.json and <video>/masks/<frame>/<instance>.png, with extraction.meta for provenance. Shot ZIP: <video>/<ordinal>.npy; map_shot CSVs are in the separate map_shot Drive folder. No API/index state or credentials go into these data artifacts.
 
 From backend/, after downloading matching data:
 
@@ -109,6 +170,7 @@ Notebook 08_download_build_backend_bundle_kaggle.ipynb is CPU-only preparation: 
 From backend/:
 
 ~~~bash
+python -m unittest discover -s tests -p test_step_pipeline.py
 python -m unittest discover -s tests -p test_search_scope.py
 python -m unittest discover -s tests -p test_search_plans.py
 python -m unittest tests.test_mapped_search tests.test_shot_maps tests.test_object_extraction tests.test_extension_contracts -v

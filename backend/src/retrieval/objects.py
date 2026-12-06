@@ -37,7 +37,7 @@ class ObjectStore:
                 'conditions': ['label', 'color', 'minimum', 'maximum'],
                 'count_semantics': 'detected instances per keyframe; colors use primary_color'}
 
-    def eligible(self, conditions):
+    def eligible(self, conditions, candidate_keys=None):
         filters = []
         for condition in conditions:
             c = condition.model_dump() if hasattr(condition, 'model_dump') else condition
@@ -59,9 +59,21 @@ class ObjectStore:
                 ]}}}}]}})
         if not self.available():
             raise RuntimeError('Object index is unavailable; build it before searching')
-        return {(str(h['_source']['video_id']), int(h['_source']['keyframe_id'])) for h in scan(
-            self.es.client, index=self.es.index_name, query={'query': {'bool': {'filter': filters}},
-            '_source': ['video_id', 'keyframe_id']})}
+        chunks = [None] if candidate_keys is None else [
+            candidate_keys[i:i + 200] for i in range(0, len(candidate_keys), 200)]
+        matches = set()
+        for chunk in chunks:
+            scoped = list(filters)
+            if chunk is not None:
+                scoped.append({'bool': {'should': [
+                    {'bool': {'filter': [{'term': {'video_id': str(video)}},
+                                        {'term': {'keyframe_id': int(frame)}}]}}
+                    for video, frame in chunk], 'minimum_should_match': 1}})
+            matches.update((str(h['_source']['video_id']), int(h['_source']['keyframe_id']))
+                for h in scan(self.es.client, index=self.es.index_name,
+                    query={'query': {'bool': {'filter': scoped}},
+                           '_source': ['video_id', 'keyframe_id']}))
+        return matches
 
     def annotation(self, video, frame, conditions=None):
         if not video.replace('_', '').isalnum() or frame < 0:

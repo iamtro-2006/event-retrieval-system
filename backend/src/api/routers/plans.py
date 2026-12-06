@@ -17,8 +17,9 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
+from src.api.schemas.retrieval_steps import ObjectCondition, RetrievalStep, validate_steps
 from src.retrieval.search_scope import SCOPE_MODES, completed_pool, resolve_scope
 
 def get_dataset_resources(request, dataset):
@@ -38,26 +39,15 @@ LOCK = RLock()
 TASKS = {}
 
 
-class ObjectCondition(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    label: str = Field(min_length=1, max_length=100, pattern=r'^[a-z][a-z0-9 _-]*$')
-    color: Literal['black','white','red','green','yellow','blue','brown','orange','pink','purple','gray','unknown'] | None = None
-    minimum: int = Field(default=1, ge=0, strict=True)
-    maximum: int | None = Field(default=None, ge=0, strict=True)
-
-    @model_validator(mode='after')
-    def bounds(self):
-        if self.maximum is not None and self.maximum < self.minimum:
-            raise ValueError('maximum must be at least minimum')
-        return self
-
-
 class SearchPlan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     label: str = Field(default='Search', max_length=200)
     query: str | None = Field(default=None, min_length=1, max_length=4000,
         description='General text query. Semantic visual plans can omit it when visual_queries is provided; hierarchical plans can omit it when source_queries and visual_queries are provided. Similarity uses reference_video/reference_frame; color uses color_cells.')
-    mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object'] = 'semantic'
+    mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object', 'pipeline'] = 'semantic'
+    steps: list[RetrievalStep] = Field(default_factory=list, max_length=24)
+    context_temperature: float = Field(default=0.1, gt=0, le=10, allow_inf_nan=False)
+    _execution_trace: list[dict] = PrivateAttr(default_factory=list)
     show_masks: bool = Field(default=False, deprecated=True,
         description='Legacy hint. Matching mask annotations accompany object filters; the client controls visibility.')
     object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12)
@@ -92,6 +82,17 @@ class SearchPlan(BaseModel):
     @model_validator(mode='after')
     def constraints(self):
         import math
+        if self.mode == 'pipeline':
+            validate_steps(self.steps, self.direction)
+            allowed = {'mode', 'label', 'query', 'direction', 'steps', 'scope', 'scope_pool_id',
+                       'video_ids', 'parent_pool_id', 'model_key', 'top_k', 'dataset'}
+            for name in self.model_fields_set - allowed:
+                if getattr(self, name) != type(self).model_fields[name].get_default(call_default_factory=True):
+                    raise ValueError(f'Pipeline parameters belong in steps: {name}')
+        elif self.steps:
+            raise ValueError('steps requires pipeline mode')
+        if self.mode != 'hierarchical' and self.context_temperature != 0.1:
+            raise ValueError('Use context temperature in pipeline score steps or hierarchical mode')
         if self.speed is not None:
             raise ValueError('Speed filtering has been retired')
         if self.mode == 'object' and not self.object_conditions:
@@ -108,7 +109,7 @@ class SearchPlan(BaseModel):
             has_sources = bool(self.source_queries and any(self.source_queries.values()))
             if not (has_sources and self.visual_queries is not None):
                 raise ValueError('Hierarchical plans without query must provide source_queries and the visual_queries field')
-        if self.mode not in ('semantic', 'hierarchical', 'similarity', 'color', 'object') and not self.query:
+        if self.mode not in ('semantic', 'hierarchical', 'similarity', 'color', 'object', 'pipeline') and not self.query:
             raise ValueError('query is required for text-based plans')
         if self.source_queries is not None:
             if not self.source_queries or set(self.source_queries) - {'asr', 'caption', 'shot'}:
@@ -136,7 +137,7 @@ class SearchPlan(BaseModel):
         if self.mode not in ('semantic', 'hierarchical') and any(value is not None for value in (
                 self.visual_queries, self.query_weights)):
             raise ValueError('visual_queries and query_weights require semantic or hierarchical mode')
-        if self.mode != 'hierarchical' and (self.direction != 'top_down' or self.speed is not None or self.ocr_query):
+        if self.mode not in ('hierarchical', 'pipeline') and (self.direction != 'top_down' or self.speed is not None or self.ocr_query):
             raise ValueError('direction, speed, and ocr_query filters require hierarchical mode')
         if self.mode != 'temporal' and (self.duration_limit != -1 or self.image_event_indices is not None):
             raise ValueError('duration_limit and image_event_indices require temporal mode')
@@ -248,13 +249,21 @@ def execute(plan, system, paths, video_ids=None, session=None, image_paths=None)
         if not image_paths:
             image_paths = parent.get('image_paths', [])
     df = system.search_plan(plan, paths, scope, session, image_paths)
+    plan._execution_trace = df.attrs.get('step_trace', [])
     records = _records_from_df(df)
     results = [dict_to_result_FAST(r, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root) for r in records]
-    if plan.object_conditions:
-        from src.api.routers.objects import mask_overlay
-        for result in results:
-            video, frame = result['video_id'], int(result['frame_id'])
-            document = system.object_annotations(video, frame, plan.object_conditions)
+    from src.api.routers.objects import mask_overlay
+    record_by_key = {(str(r['video_id']), int(r['keyframe_id'])): r for r in records}
+    for result in results:
+        video, frame = result['video_id'], int(result['frame_id'])
+        evidence = record_by_key.get((str(video), frame), {})
+        for field in ('visual_score', 'context_score', 'context_scores', 'context_links',
+                      'scoring_profile', 'candidate_branches', 'branch_scores'):
+            if field in evidence:
+                result[field] = evidence[field]
+        conditions = plan.object_conditions or evidence.get('matched_object_conditions', [])
+        if conditions:
+            document = system.object_annotations(video, frame, conditions)
             if document and document['objects']:
                 result['mask_annotations'] = mask_overlay(document, paths.dataset_key, video, frame)
     return records, results
@@ -268,7 +277,7 @@ def execute_manual(payload: ExecuteRequest, request: Request):
         payload = ExecuteRequest.model_validate(payload.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if payload.parent_pool_id or payload.scope_pool_id:
+    if payload.parent_pool_id or payload.scope_pool_id or any(step.pool_id for step in payload.steps):
         raise HTTPException(422, 'parent_pool_id is available only in an agent search session')
     if payload.mode == 'semantic' and not payload.query and not payload.visual_queries:
         raise HTTPException(422, 'Semantic plans without query require visual_queries')
@@ -291,6 +300,7 @@ def execute_manual(payload: ExecuteRequest, request: Request):
     records, results = _run_or_503(lambda: execute(payload, system, paths, payload.video_ids,
         {'config': config}), feature_name=payload.mode)
     return {'results': results, 'count': len(results), 'plan': payload.model_dump(),
+            'step_trace': payload._execution_trace,
             'resolved_scope': resolve_scope(payload, outer_video_ids=payload.video_ids).describe(payload)}
 
 
@@ -373,6 +383,7 @@ class RealTools:
                     color_path = self.paths.backend_dir / color_path
                 color_available = color_path.is_file()
             mode_availability = {
+                'pipeline': bool(models),
                 'object': bool(models) and objects['available'],
                 'semantic': bool(models),
                 'temporal': bool(models),
@@ -385,6 +396,10 @@ class RealTools:
                 'color': color_available and bool(models),
             }
             return {'sources': sources, 'models': models, 'object_search': objects,
+                    'pipeline': {'actions': ['load', 'retrieve', 'map', 'attach_context', 'filter', 'score', 'fuse', 'combine', 'rank', 'select', 'rerank'],
+                        'directions': ['top_down', 'bottom_up'], 'score_scale': [0, 1],
+                        'missing_context_score': 0.1, 'context_temperature_default': 0.1,
+                        'max_steps': 24, 'final_level': 'frame', 'filter_sources': ['ocr', 'object']},
                     'scope_modes': {scope: [m for m in modes if mode_availability[m]] for scope, modes in SCOPE_MODES.items()},
                     'current_scope': {'dataset': self.dataset, 'video_ids': self.video_ids},
                     'referenceable_pools': [{'id': p['id'], 'label': p['plan']['label']} for p in self.session['plans'] if p['status'] == 'completed'],
@@ -401,8 +416,17 @@ class RealTools:
             prepared = []
             for plan in batch.plans:
                 resolve_scope(plan, self.session, self.video_ids)
+                for step in plan.steps:
+                    if step.pool_id:
+                        completed_pool(self.session, step.pool_id)
                 parent = pool_by_id(self.session, plan.parent_pool_id) if plan.parent_pool_id else None
                 inherited_images = self.image_paths or (parent.get('image_paths', []) if parent else [])
+                for step in plan.steps:
+                    if step.source == 'visual' and step.action in ('retrieve', 'score'):
+                        if not step.queries and not inherited_images:
+                            raise ValueError('Visual step requires queries or attached images')
+                        if inherited_images and step.query_weights is not None:
+                            raise ValueError('Joint image/text input does not accept query weights')
                 if plan.mode == 'semantic' and not plan.query and not (plan.visual_queries or inherited_images):
                     raise ValueError('Semantic plan without query requires visual_queries or an attached search image')
                 if plan.mode == 'semantic' and not (plan.visual_queries or inherited_images):
@@ -468,6 +492,7 @@ class RealTools:
             entry['resolved_scope'] = resolve_scope(plan, self.session, self.video_ids).describe(plan)
             entry['records'], entry['results'] = execute(plan,
                 self.system, self.paths, self.video_ids, self.session, entry.get('image_paths', self.image_paths))
+            entry['step_trace'] = plan._execution_trace
             entry['rerank_status'] = 'fallback' if any(r.get('rerank_status') == 'fallback' for r in entry['records']) else ('completed' if any(r.get('rerank_status') == 'completed' for r in entry['records']) else 'disabled')
             entry['status'] = 'completed'
         except Exception as exc:

@@ -21,6 +21,9 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
         plan.sequence_top_k = max(plan.sequence_top_k, 2 * plan.top_k)
         plan.pool_k = max(plan.pool_k, 2 * plan.top_k)
     def run():
+        if plan.mode == 'pipeline':
+            from src.retrieval.step_pipeline import run_steps
+            return run_steps(plan, system, scope, session, image_paths)
         if plan.mode == 'object':
             rows = []
             for key in sorted(scope.frames):
@@ -39,7 +42,7 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
         if plan.mode == 'hierarchical':
             kwargs = {k: getattr(plan, k) for k in ('query', 'direction', 'source_queries', 'source_weights',
                 'visual_queries', 'query_weights', 'operation', 'visual_weight', 'sequence_top_k',
-                'pool_k', 'top_k', 'model_key', 'speed', 'ocr_query', 'ocr_match', 'source_query_weights')}
+                'pool_k', 'top_k', 'model_key', 'speed', 'ocr_query', 'ocr_match', 'source_query_weights', 'context_temperature')}
             return system.search_hierarchical(**kwargs, image_paths=image_paths)
         if plan.mode in ('asr', 'caption'):
             return engine.segment_search(plan.mode, plan.query, plan.top_k)
@@ -74,7 +77,7 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
             if len(df):
                 df['model_key'] = index.model_key
             return df
-        if plan.mode == 'semantic' and (plan.visual_queries or image_paths):
+        if plan.mode == 'semantic':
             semantic = system.orchestrator.semantic_search
             index = semantic._resolve(plan.model_key)
             queries = plan.visual_queries or ([] if image_paths else [plan.query])
@@ -88,7 +91,9 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
             rows, scores = engine.visual_scores(rows, queries, plan.query_weights, plan.operation, plan.model_key, image_paths)
             df = pd.DataFrame(rows)
             if len(df):
-                df['retrieval_score'] = scores
+                from src.retrieval.context_scoring import SCORING_PROFILE
+                df['scoring_profile'] = SCORING_PROFILE
+                df['visual_score'] = df['score'] = df['retrieval_score'] = scores
                 df = df.sort_values('retrieval_score', ascending=False).head(plan.top_k).copy()
                 df['rank'] = df['display_rank'] = range(1, len(df)+1)
             return df

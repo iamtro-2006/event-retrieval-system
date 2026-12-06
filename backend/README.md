@@ -32,7 +32,7 @@ vLLM không nằm trong `requirements.txt`: chạy server bằng môi trường 
 
 Đọc [AGENTS.md](../AGENTS.md) và [hợp đồng search/scope](docs/HIERARCHICAL_SEARCH.md) trước khi sửa. Agent thật dùng `/api/agent/chat` và ba tool `list_capabilities`, `register_plans`, `run_next_plan`. `scope` độc lập với `mode`: dataset, videos, pool_frames, pool_videos. Giới hạn video của session là giới hạn ngoài cùng; parent pool chỉ ghi nhận nhánh. Không search global top-k rồi mới lọc.
 
-`pool_frames` hỗ trợ semantic/hierarchical/object. Mapping gần biên khi thiếu keyframe đại diện là chủ đích, không phải lỗi cần loại bỏ.
+`pool_frames` hỗ trợ semantic/hierarchical/object/OCR/pipeline. Mapping gần biên khi thiếu keyframe đại diện là chủ đích, không phải lỗi cần loại bỏ.
 
 API host tối giản dùng `requirements-retrieval.txt`; SAM3 offline và vLLM có requirements riêng. Shot trực tiếp thay caption trong host mới. Object conditions lọc trước recall/top-k; mask API phục vụ overlay; reranker tùy chọn giữ nguyên K. Nguồn Drive nằm trong `configs/drive_sources.json`, không nhập nhầm JPG root thành embedding root.
 
@@ -93,3 +93,5 @@ contract ở `src/api/legacy/video_keyframes.py`; serializer media hiện có v�
 retrieval. Mock có cùng contract, dùng CSV dưới `MOCK_DATA_ROOT` khi có mapping.
 
 Hierarchical deployment: dùng [notebook 08](notebooks/08_download_build_backend_bundle_kaggle.ipynb) để tải/build/đóng gói trước; [notebook 11](notebooks/11_host_hierarchical_backend_kaggle.ipynb) chỉ tải bộ đã index, restore/load và chạy API, không rebuild tại host.
+
+Agent plan mới dùng `mode=pipeline` với các bước độc lập và hướng top_down/bottom_up. Scoring [0,1], context thiếu .1, exponential pooling riêng nguồn; xem contract HIERARCHICAL_SEARCH.md. Không đổi format vector hay yêu cầu encode lại corpus.

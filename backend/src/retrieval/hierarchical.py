@@ -14,16 +14,18 @@ from src.retrieval.segment_data import (
 )
 from src.retrieval.retriever.common.candidate_filter import video_ids_context, frame_keys_context, frame_allowed
 
+from src.retrieval.context_scoring import (
+    unit_scores, normalized_weights, pool_context,
+    DEFAULT_CONTEXT_TEMPERATURE, SCORING_PROFILE,
+)
+
 log = logging.getLogger(__name__)
 QWEN_MODEL_ID = 'Qwen/Qwen3-VL-Embedding-2B'
 
 
 def weighted_scores(matrix, weights=None, operation='weighted'):
-    values = np.clip((np.asarray(matrix, dtype=float) + 1) / 2, 0, 1)
-    w = np.asarray(weights if weights is not None else np.ones(len(values)), dtype=float)
-    if w.shape != (len(values),) or not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
-        raise ValueError('Query weights must be finite, nonnegative, and match query count')
-    w /= w.sum()
+    values = unit_scores(matrix)
+    w = normalized_weights(weights, len(values))
     if operation == 'and':
         return np.exp((np.log(np.maximum(values, 1e-8)) * w[:, None]).sum(axis=0))
     return w @ values
@@ -153,6 +155,10 @@ class HierarchicalSearch:
     def visual_scores(self, rows, queries, weights=None, operation='weighted', model_key=None,
                       image_paths=None):
         from src.retrieval.retriever.semantic_search.pipeline.search import similarities_for_candidates
+        if not queries and not image_paths:
+            raise ValueError('A visual query or input image is required')
+        if not rows:
+            return [], np.array([])
         index = self.orchestrator.semantic_search._resolve(model_key)
         ids, found = [], []
         for row in rows:
@@ -175,11 +181,74 @@ class HierarchicalSearch:
             np.asarray(ids, dtype=np.int64), index.index_vectors)
         return found, weighted_scores(matrix, weights, operation)
 
+    def attach_context(self, rows, sources):
+        """Attach mapped evidence; never recall new frames or rewrite mapping relations."""
+        unavailable = set(sources) - set(self.sources)
+        if unavailable:
+            raise RuntimeError(f'Context indexes unavailable: {sorted(unavailable)}')
+        attached = []
+        for row in rows:
+            item = row.copy()
+            key = (str(row['video_id']), int(row['keyframe_id']))
+            links = {}
+            for source in sources:
+                store = self.sources[source]
+                links[source] = [dict(
+                    segment_id=sid,
+                    **getattr(store.maps, 'relations', {}).get(sid, {}).get(key, {}),
+                ) for sid in dict.fromkeys(store.maps.reverse.get(key, []))
+                    if sid in store.by_id]
+            item['context_links'] = links
+            attached.append(item)
+        return attached
+
+    def score_context(self, rows, source_queries, source_weights=None,
+                      source_query_weights=None, temperature=DEFAULT_CONTEXT_TEMPERATURE):
+        """Score selected sources independently; missing links keep their fixed weight."""
+        if not source_queries:
+            raise ValueError('Select at least one context source')
+        weights = source_weights or {source: 1.0 for source in source_queries}
+        if set(weights) != set(source_queries):
+            raise ValueError('Context weights must match selected sources')
+        normalized = normalized_weights(list(weights.values()), len(weights))
+        weights = dict(zip(weights, normalized))
+        pool_context([], temperature)  # Validate even for an empty pool.
+        unavailable = set(source_queries) - set(self.sources)
+        if unavailable:
+            raise RuntimeError(f'Context indexes unavailable: {sorted(unavailable)}')
+        if not rows:
+            return [], np.array([])
+        if not all(set(source_queries).issubset((row.get('context_links') or {})) for row in rows):
+            rows = self.attach_context(rows, source_queries)
+        else:
+            from copy import deepcopy
+            rows = deepcopy(rows)
+        combined = np.zeros(len(rows))
+        for row in rows:
+            row['context_scores'] = {}
+        for source, queries in source_queries.items():
+            embeddings = self.encode(source, queries)
+            store = self.sources[source]
+            for i, row in enumerate(rows):
+                links = row['context_links'][source]
+                ids = [store.by_id[link['segment_id']] for link in links]
+                scores = weighted_scores(embeddings @ store.vectors[ids].T,
+                    (source_query_weights or {}).get(source)) if ids else np.array([])
+                value, attention = pool_context(scores, temperature)
+                row['context_scores'][source] = value
+                for link, score, weight in zip(links, scores, attention):
+                    link.update(score=float(score), weight=float(weight))
+                combined[i] += weights[source] * value
+        for row, score in zip(rows, combined):
+            row['context_score'] = float(score)
+            row['scoring_profile'] = SCORING_PROFILE
+        return rows, combined
+
     def search(self, *, query, direction='top_down', source_queries=None, source_weights=None,
                visual_queries=None, query_weights=None, operation='weighted', visual_weight=0.7,
                sequence_top_k=30, pool_k=300, top_k=20, model_key=None, speed=None,
                ocr_query=None, ocr_match='phrase', initial_frames=None, image_paths=None,
-               source_query_weights=None):
+               source_query_weights=None, context_temperature=DEFAULT_CONTEXT_TEMPERATURE):
         if direction not in ('top_down', 'bottom_up'):
             raise ValueError('Invalid hierarchical direction')
         if speed is not None:
@@ -238,7 +307,6 @@ class HierarchicalSearch:
                         rows += semantic.multi_query_search([text], pool_k, pool_k, model_key=model_key).to_dict('records')
                 unique = {(str(r['video_id']), int(r['keyframe_id'])): r for r in rows}
                 rows = list(unique.values())
-        allowed = video_ids_context.get()
         rows = [r for r in rows if frame_allowed(r['video_id'], r['keyframe_id'])]
         log.info('Hierarchical direction=%s mapped_frame_pool=%s', direction, len(rows))
         if ocr_query:
@@ -255,24 +323,12 @@ class HierarchicalSearch:
             return pd.DataFrame()
         final = visual.copy()
         if direction == 'bottom_up':
-            # Missing context is neutral; normalize over available context per candidate.
-            numerator, denominator = np.zeros(len(rows)), np.zeros(len(rows))
-            for source, queries in source_queries.items():
-                embeddings = self.encode(source, queries)
-                store = self.sources[source]
-                for i, row in enumerate(rows):
-                    sids = store.maps.reverse.get((str(row['video_id']), int(row['keyframe_id'])), [])
-                    if sids:
-                        ids = [store.by_id[s] for s in sids]
-                        score = weighted_scores(embeddings @ store.vectors[ids].T,
-                            (source_query_weights or {}).get(source)).max()
-                        numerator[i] += weights[source] * score
-                        denominator[i] += weights[source]
-            has = denominator > 0
-            context = np.divide(numerator, denominator, out=np.zeros_like(numerator), where=has)
-            final[has] = visual_weight * visual[has] + (1-visual_weight) * context[has]
+            rows, context = self.score_context(rows, source_queries, weights,
+                source_query_weights, context_temperature)
+            final = visual_weight * visual + (1 - visual_weight) * context
         result = pd.DataFrame(rows)
-        result['visual_score'] = visual
+        result['visual_score'] = unit_scores(visual)
+        result['scoring_profile'] = SCORING_PROFILE
         result['retrieval_score'] = final
         result['score'] = final
         result['search_mode'] = 'hierarchical'

@@ -14,7 +14,7 @@ Call list_capabilities before planning. Use source health, modes, scope_modes, o
 Choose scope independently of mode:
 - dataset: current dataset inside the outer UI/session video limit.
 - videos: nonempty video_ids intersected with the outer limit.
-- pool_frames: only existing frame identities from a completed pool; check scope_modes.
+- pool_frames: only existing frame identities from a completed pool; supports semantic/hierarchical/object/OCR/pipeline when available.
 - pool_videos: discover other frames in the videos of that pool inside outer limits.
 
 parent_pool_id records lineage only. scope_pool_id selects a pool as scope. A selected pool is context, not an automatic restriction. Empty intersections stay empty. Never broaden scope to get more results. Existing-frame reranking cannot discover missing frames; use dataset/videos/pool_videos only when consistent with the user's requested scope.
@@ -54,13 +54,48 @@ Conditions are ANDed. 'Two red cars' does not imply only two cars in total; add 
 
 Object-conditioned plans automatically return available mask annotations for instances matching those labels and primary colors. Zero-count predicates add no masks. The user controls a single global Object masks toggle across the displayed results; do not send show_masks to automatically turn overlays on. Never include or request unrelated object masks. Do not claim to have inspected the overlay or promise every keyframe has masks.
 
-## Hierarchical scoring and query weights
+## Explicit multi-step plans (preferred)
 
-Top-down selects shot/ASR segments, expands mapped frames, applies candidate OCR conditions, then ranks by visual score. Keep sequence_top_k and pool_k at least 2*top_k. Source weights affect candidate selection, not the final top-down visual score.
+Use mode=pipeline to expose each operation. Register one plan with direction=top_down or bottom_up and up to 24 steps. Each step has a unique id; inputs reference earlier step ids. The last step is the published frame pool; intermediate pools are request-local. Existing session pools enter via action=load with pool_id. Loaded embedding scores from older scoring profiles must be recomputed before fusion; filtering alone preserves their display order. The plan scope always constrains loaded pools and retrieval; parent_pool_id is lineage only. Read pipeline capabilities and source health first.
 
-Bottom-up retrieves visual candidates and mixes available context with visual scores (default visual_weight=.7). Missing context is neutral. OCR hierarchical filtering happens inside the recalled pool before final visual top-k; it cannot recover frames absent from that pool. Object conditions are applied before recall. Keep these two filtering stages distinct.
+- top_down: retrieve shot/ASR (caption only if ready), combine segment branches if needed, map to frames, filter/score/rank/select. Never attach upward context in this direction.
+- bottom_up: retrieve frame candidates with visual/OCR/object, or load a frame pool. Attach and score selected shot/ASR context for those same frames. Never retrieve context candidates or map back down to add frames.
+- A filtering-only plan may load a pool and filter it without visual retrieval or context.
 
-For text-only multi-query plans, query_weights weights visual text queries; source_query_weights weights queries within each source; source_weights weights active sources; visual_weight mixes visual/context in bottom-up. Omit optional weights when equal. Weights must be finite, nonnegative, have positive sum and match query/source counts. operation=and is a soft geometric conjunction, not an exact predicate.
+Step contract:
+- load: pool_id identifies a completed session pool, intersected with plan scope. No inputs.
+- retrieve: source=visual|shot|asr|caption|ocr|object, queries, explicit limit. Object uses conditions instead of queries. OCR uses one query plus ocr_match. Text queries may have query_weights. With attached images, visual queries are jointly encoded; no independent query weights.
+- map: one segment input to mapped frames, preserving relation/offset evidence. No implicit candidate cap.
+- attach_context: one frame input, explicit sources=[shot,asr] or a selected subset. Mapping only; no new candidate frames.
+- filter: one frame input, source=ocr with one query/ocr_match OR source=object with conditions. Checks the entire input pool without hidden top-k; preserves input order. Missing extraction is unknown, not a negative/zero. step_trace reports unknown counts. Several filters are ANDed by chaining.
+- score visual: one frame input, queries (or attached images), optional query_weights and score_field (default visual_score). Scores every candidate without selection.
+- score context: first attach the required sources; use explicit source_queries, optional source_weights/source_query_weights, temperature (default .1), score_field (default context_score). Emits context_scores per source and shot_score/asr_score columns. No new frames and no source automatically added.
+- fuse: weights map existing score-field names to nonnegative weights, e.g. {visual_score:.7,context_score:.3}; score_field names the result, e.g. final_score. Missing score columns are errors, never implicit zero.
+- combine: inputs of the same level, method=union|intersection|difference. Dedupe by identity, retain branch evidence. Active ranking scores are invalidated; score the resulting frame pool before ranking/fusion. A segment union may optionally use weights keyed by input IDs; it emits context_selection_score=max(normalized input weight / branch rank), which can be explicitly ranked/selected before map.
+- rank: one input plus score_field; only reorders.
+- select: explicit limit and/or threshold (threshold requires score_field). Only this step reduces an existing pool by rank/score. Retrieve also has its declared candidate limit; filters reduce by exact predicates.
+- rerank: one frame input plus explicit queries. Optional GPU model reorders all inputs, preserving count. No automatic rerank is appended to pipeline plans.
+
+The final pool must contain at most plan.top_k; add explicit select instead of relying on hidden final truncation. For filter-only refinement, set top_k to cover the input pool within top_k_limit. Empty pools stay empty. The API publishes step_trace and per-result context evidence. Candidate limits and not-matched/unknown counts must not be presented as exhaustive dataset evidence.
+
+Bottom-up example steps:
+retrieve visual (limit=300) -> attach_context (sources=[shot,asr]) -> score context
+(source_queries={shot:[visual context],asr:[spoken context]}, source_weights={shot:2,asr:1})
+-> fuse (weights={visual_score:.7,context_score:.3},score_field=final_score)
+-> rank (score_field=final_score) -> select (limit=200) -> optional rerank.
+If the requirement uses only shot, attach and score only shot; do not add ASR.
+
+## Score contract and compatibility recipes
+
+All new embedding relevance scores use fixed clip(cosine,0,1), not per-pool min/max or (cosine+1)/2. Scores are not probabilities. Query scores within a source use declared weighted mean (legacy operation=and remains soft conjunction).
+
+For multiple linked segments: dedupe segment IDs within each source, score queries for each segment, then use a softmax-weighted mean: a_i=exp((s_i-max(s))/T)/sum(exp((s_j-max(s))/T)), source_score=sum(a_i*s_i). T defaults to .1 on the [0,1] scale. More relevant segments dominate without an unbounded exp sum or mixing all modalities into one denominator.
+
+Every selected source with no linked/indexed segment for that frame contributes .1. Keep its configured weight; do not redistribute it to other sources or leave the original visual score unchanged. Sources absent from the plan do not participate. An unavailable/stale index is an execution failure, not a missing-context fallback. Missing shot mapping is a data-quality issue, even though scoring still uses the documented fallback. Preserve nearby-boundary mapping relations: they do not prove the frame occurred inside the segment.
+
+Normalize source weights once for the plan, then fuse visual/context with fixed weights. OCR BM25 and object detector confidences are not embedding relevance and must not be fused directly. Reranker scores remain separate.
+
+Legacy mode=hierarchical remains a compatibility recipe: top_down retrieves context then maps/limits candidates and ranks visual; bottom_up recalls frames then applies the same .1 fallback, unit scale and softmax segment pooling. Its OCR predicate runs after recall, unlike an explicit filter on an entire loaded pool. Object conditions in legacy semantic/hierarchical prefilter before recall. Explicit pipeline steps are preferred when these stages must be independently controlled.
 
 ## Execute and refine
 

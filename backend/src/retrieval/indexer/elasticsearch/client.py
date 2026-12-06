@@ -192,14 +192,43 @@ class ElasticsearchService:
                 matched.add((str(row['video_id']), int(row['keyframe_id'])))
         return matched
 
+    def existing_frame_keys(self, keys):
+        """Distinguish an indexed empty OCR document from missing extraction."""
+        matched = set()
+        for offset in range(0, len(keys), 200):
+            clauses = [{'bool': {'filter': [{'term': {'video_id': str(video)}},
+                {'terms': {'keyframe_id': [str(int(frame)), str(int(frame)).zfill(6)]}}]}}
+                for video, frame in keys[offset:offset + 200]]
+            if not clauses:
+                continue
+            response = self.client.search(index=self.index_name, size=1000,
+                query={'bool': {'should': clauses, 'minimum_should_match': 1}},
+                source=['video_id', 'keyframe_id'])
+            matched.update((str(h['_source']['video_id']), int(h['_source']['keyframe_id']))
+                           for h in response['hits']['hits'])
+        return matched
+
     def search(self, query: str, size: int = 10, match: str | None = None) -> list[dict]:
-        from src.retrieval.retriever.common.candidate_filter import video_ids_context
+        from src.retrieval.retriever.common.candidate_filter import video_ids_context, frame_keys_context
         video_ids = video_ids_context.get()
+        frame_keys = frame_keys_context.get()
         if match is not None:
             if match not in ('terms', 'phrase'):
                 raise ValueError('Unsupported lexical match')
             predicate = ({'match_phrase': {self.search_field: {'query': query, 'slop': 0}}}
                          if match == 'phrase' else {'match': {self.search_field: {'query': query, 'operator': 'and'}}})
+            if frame_keys is not None:
+                keys = sorted((v, f) for v, f in frame_keys if not video_ids or v in video_ids)
+                hits = []
+                for offset in range(0, len(keys), 200):
+                    clauses = [{'bool': {'filter': [{'term': {'video_id': video}},
+                        {'terms': {'keyframe_id': [str(frame), str(frame).zfill(6)]}}]}}
+                        for video, frame in keys[offset:offset + 200]]
+                    response = self.client.search(index=self.index_name, size=size,
+                        query={'bool': {'filter': [{'bool': {'should': clauses,
+                            'minimum_should_match': 1}}], 'must': [predicate]}})
+                    hits.extend(response['hits']['hits'])
+                return sorted(hits, key=lambda hit: -float(hit['_score']))[:size]
             response = self.client.search(index=self.index_name, size=size, query={'bool': {
                 'filter': [{'terms': {'video_id': sorted(video_ids)}}] if video_ids else [],
                 'must': [predicate]}})

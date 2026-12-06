@@ -109,7 +109,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(top.video_id.tolist(), ['v0'])
         self.assertEqual(bottom.video_id.tolist(), ['v0'])
         self.assertAlmostEqual(top.retrieval_score.iloc[0], .95)
-        self.assertAlmostEqual(bottom.retrieval_score.iloc[0], .7 * .95 + .3 * .5)
+        self.assertAlmostEqual(bottom.retrieval_score.iloc[0], .7 * .95 + .3 * 0.0)
 
     def test_capabilities_and_registration_validate_pool_references(self):
         system = SimpleNamespace(text_search_health=lambda: {}, available_models=lambda: ['qwen'])
@@ -120,7 +120,7 @@ class ScopeTests(unittest.TestCase):
             tools = plans.RealTools(session, system, SimpleNamespace(), [])
             capabilities, _ = tools.execute('list_capabilities', {})
             self.assertEqual(capabilities['current_scope']['video_ids'], ['v1'])
-            self.assertEqual(capabilities['scope_modes']['pool_frames'], ['semantic'])
+            self.assertEqual(capabilities['scope_modes']['pool_frames'], ['semantic', 'pipeline'])
             self.assertEqual(len(capabilities['referenceable_pools']), 2)
             with self.assertRaises(ValueError):
                 tools.execute('register_plans', {'plans': [dict(query='q', scope='pool_videos', scope_pool_id='other')]})

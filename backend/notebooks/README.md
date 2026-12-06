@@ -254,3 +254,7 @@ Object JSON mới chỉ giữ `counts` dương và các instance thực sự đ�
 Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. Map ASR phụ thuộc alignment shot/keyframe nên được build tại 08, upload/verify CSV vào map_asr riêng sau ZIP bundle; đồng thời nằm ở `data/map_data/map_asr/<DATASET>/` trong bundle. Host 11 vẫn chỉ tải bundle có sẵn, không dựng/tải từng map để rebuild.
 
 Folder mới không đồng nghĩa artifact đã sinh xong: cần chạy 07 để có ASR vector trước 08. Rà này chỉ đọc metadata folder/file, không chạy lại extraction/index hay benchmark.
+
+## Agent pipeline và context scoring
+
+08 kiểm tra coverage shot cho từng frame và ghi runtime policy; 11 load code/skill pipeline mới, không dựng index. Top-down context -> frame; bottom-up frame + context cố định. Các điểm embedding clip [0,1]; nguồn đã chọn nhưng thiếu = .1, nhiều segment dùng softmax-weighted mean riêng nguồn (T mặc định .1). Không cần re-embed chỉ vì đổi scoring. Các pool/steps là runtime state, không nằm trong artifact ZIP nguồn. 06 ASR giữ nguyên source/output root từ cell cấu hình, không ghi đè bằng catalog.

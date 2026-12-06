@@ -293,6 +293,11 @@ def validate_indexes(root, ranges, sources):
         for source in sources:
             segment = SegmentIndex(root, dataset, source)
             try:
+                if source == 'shot':
+                    expected_frames = {(str(row['video_id']), int(row['keyframe_id'])) for row in rows}
+                    missing = expected_frames - set(segment.maps.reverse)
+                    if missing:
+                        raise ValueError(f'Shot mapping misses {len(missing)} keyframes: {sorted(missing)[:5]}')
                 if len(segment.records) != len(
                     load_indexable_segments(root, dataset, source)
                 ):
@@ -344,7 +349,11 @@ def package_bundle(root, output, ranges, sources, elasticsearch):
             "size": path.stat().st_size,
             "sha256": digest(path),
         }
+    from src.retrieval.context_scoring import SCORING_PROFILE, MISSING_CONTEXT_SCORE, DEFAULT_CONTEXT_TEMPERATURE
     manifest = {
+        "runtime_scoring": {"profile": SCORING_PROFILE, "scale": [0, 1],
+                            "missing_context": MISSING_CONTEXT_SCORE,
+                            "context_temperature": DEFAULT_CONTEXT_TEMPERATURE},
         "format": 1,
         "faiss_version": faiss.__version__,
         "bundle_id": uuid.uuid4().hex,

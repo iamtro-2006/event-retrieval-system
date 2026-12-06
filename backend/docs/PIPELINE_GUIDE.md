@@ -275,3 +275,7 @@ Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
 
 Map ASR có folder Drive riêng `map_asr` (ID ở catalog), được upload sau khi chuẩn bị alignment ở 08. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.
+
+## Runtime scoring và step plans
+
+Không cần sinh lại embedding để dùng step pipeline hoặc scoring mới. Notebook 08 kiểm tra shot mapping phủ đủ keyframe và ghi runtime_scoring vào manifest; ASR context có thể thiếu ở từng frame. Notebook 11 chỉ tải/verify/restore/load, công bố policy [0,1], missing=.1, T=.1. Chỉ các nguồn plan chọn mới có trọng số. Toàn range không có ASR thì chọn profile shot-only; không tạo index/điểm ASR giả. Chi tiết thao tác retrieve/filter/attach/score/fuse ở HIERARCHICAL_SEARCH.md.

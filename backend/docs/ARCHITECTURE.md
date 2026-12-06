@@ -854,3 +854,7 @@ luôn là `retrieval_system.search_<ten>(...)`.
 - [ ] Config riêng ở `configs/<ten>.yaml`, load qua factory, subsystem optional (try/except khi build)
 - [ ] Cập nhật `available_modes` trong `/api/config`
 - [ ] **Cập nhật mục 4/5/12 của `ARCHITECTURE.md` này trong cùng PR**
+
+## Explicit retrieval steps
+
+API schemas: `api/schemas/retrieval_steps.py`; scope/session resolution: `retrieval/search_scope.py`; dispatch facade: `system.py` -> `plan_search.py`; request-local typed pools: `step_pipeline.py`; fixed unit scale/missing-context/softmax pooling: `context_scoring.py`; segment/vector access: `hierarchical.py`. API modules serialize trace and evidence; retrieval modules do not emit UI/HTTP objects. Pipeline outputs remain frame pools and preserve outer scope. See HIERARCHICAL_SEARCH.md for direction, source and score contracts.
