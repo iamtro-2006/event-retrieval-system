@@ -115,7 +115,8 @@ def validate_sources(root, ranges, sources):
                     f"{kind}/{upper}: video directories differ from selected range"
                 )
         if {
-            p.stem for p in (root / "videos" / upper).glob("*") if p.is_file()
+            p.stem for p in (root / "videos" / upper).glob("*")
+            if p.is_file() and p.name != ".gitkeep"
         } != selected:
             raise ValueError("Playback video directory differs from selected range")
         for kind, suffix in [
