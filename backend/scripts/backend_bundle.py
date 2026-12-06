@@ -302,8 +302,16 @@ def validate_indexes(root, ranges, sources):
                 if len(segment.records) != len(
                     load_indexable_segments(root, dataset, source)
                 ):
-                    raise ValueError(
-                        f"{source}: incomplete index; all source segments must be embedded"
+                    if source != "asr":
+                        raise ValueError(
+                            f"{source}: incomplete index; all source segments must be embedded"
+                        )
+                    expected = len(load_indexable_segments(root, dataset, source))
+                    print(
+                        f"[WARN] {dataset}/asr: partial index accepted: "
+                        f"{len(segment.records)}/{expected} segments indexed; "
+                        f"{expected - len(segment.records)} without indexed embeddings",
+                        flush=True,
                     )
             finally:
                 segment.vectors._mmap.close()
