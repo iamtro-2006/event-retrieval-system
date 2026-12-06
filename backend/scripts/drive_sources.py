@@ -40,4 +40,9 @@ def source(dataset, key, rclone='rclone', config=None, remote=None, create=False
         matches = find()
     if len(matches) != 1:
         raise RuntimeError(f'Expected exactly one {name} under {dataset} root; run its extraction notebook first')
+    # Cache only IDs returned by Drive, never guessed folder IDs.
+    catalog[dataset.lower()][key] = matches[0]
+    temporary = DEFAULT_CONFIG.with_suffix('.json.partial')
+    temporary.write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    temporary.replace(DEFAULT_CONFIG)
     return matches[0]

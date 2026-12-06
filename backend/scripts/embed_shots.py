@@ -12,7 +12,8 @@ import tempfile
 import time
 
 import numpy as np
-from tqdm.auto import tqdm
+from scripts import progress as progress_output
+from scripts.progress import bar as tqdm, LogHandler
 from src.embedding_extraction.models.backends.qwen_vllm import QwenVllmEncoder
 from src.retrieval.segment_data import (
     FIELDS,
@@ -89,7 +90,11 @@ def decode_selected(video, indices, folder):
     with (
         errors.open("w") as stderr,
         tqdm(
-            total=len(indices), desc="Decode frames", unit="frame", leave=False
+            total=len(indices),
+            desc="Decode frames",
+            unit="frame",
+            leave=False,
+            position=1,
         ) as bar,
     ):
         command = [
@@ -262,6 +267,7 @@ def process_video(root, dataset, video, encoder, workers):
                 total=len(records),
                 initial=len(records) - len(pending),
                 desc=f"{video} embedding",
+                position=2,
                 unit="shot",
             ) as bar,
         ):
@@ -318,11 +324,16 @@ def main():
     parser.add_argument("--start", type=int, required=True)
     parser.add_argument("--end", type=int, required=True)
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 5))
+    parser.add_argument("--progress-json", action="store_true")
     args = parser.parse_args()
+    progress_output.NOTEBOOK_EVENTS = args.progress_json
     if not 1 <= args.start <= args.end <= (28450 if args.dataset == "V3C" else 75):
         parser.error("Invalid inclusive range")
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s | %(name)s | %(message)s"
+        level=logging.INFO,
+        format="%(asctime)s | %(name)s | %(message)s",
+        handlers=[LogHandler()],
+        force=True,
     )
     encoder = QwenVllmEncoder()
     try:

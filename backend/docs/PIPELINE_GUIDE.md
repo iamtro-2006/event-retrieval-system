@@ -48,7 +48,7 @@ data/
 
 ## Object JSON duy nhất
 
-Ví dụ rút gọn với hai concept đã xử lý; production lưu tất cả concept đã chạy trong counts, kể cả zero:
+Ví dụ rút gọn với hai concept đã xử lý; production chỉ lưu counts dương; processed_labels giữ tên các concept đã xét:
 
 ```json
 {
@@ -63,9 +63,9 @@ Ví dụ rút gọn với hai concept đã xử lý; production lưu tất cả 
     "colors": [{"name": "red", "ratio": 0.8}, {"name": "black", "ratio": 0.2}]
   }],
   "counts": [
-    {"label": "car", "total": 1, "colors": {"red": 1}},
-    {"label": "person", "total": 0, "colors": {}}
-  ]
+    {"label": "car", "total": 1, "colors": {"red": 1}}
+  ],
+  "processed_labels": ["car", "person"]
 }
 ```
 
@@ -273,3 +273,5 @@ Script in ra URL, index name và số document trước khi vào vòng nhập qu
 Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_download_build_backend_bundle_kaggle.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
 
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
+
+Map ASR có folder Drive riêng `map_asr` (ID ở catalog), được upload sau khi chuẩn bị alignment ở 08. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.

@@ -108,7 +108,7 @@ def build_index(root, dataset, recreate=False):
                 raise ValueError(f'Object identity differs from artifact path: {path}')
             # Keep only positive summaries in Lucene: 618 zero concepts must not
             # create thousands of nested documents per keyframe.
-            document['processed_labels'] = [c['label'] for c in document['counts']]
+            document['processed_labels'] = document.get('processed_labels', [c['label'] for c in document['counts']])
             document['counts'] = [c for c in document['counts'] if c['total'] > 0]
             yield {'_index': store.es.index_name, '_id': f"{document['video_id']}:{document['keyframe_id']}", '_source': document}
     count = 0

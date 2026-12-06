@@ -123,7 +123,10 @@ class ShotNotebookStageTests(unittest.TestCase):
                 raise_for_status=lambda: None,
                 json=lambda: {"data": [{"id": "Qwen/Qwen3-VL-Embedding-2B"}]},
             )
-            with patch("httpx.get", return_value=response):
+            with (
+                patch("httpx.get", return_value=response),
+                patch("scripts.notebook_progress.run_logged", side_effect=run),
+            ):
                 for source in self.stages:
                     exec(compile(source, "<shot-notebook-stage>", "exec"), state)
             kinds = [e[0] for e in events]

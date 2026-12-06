@@ -118,3 +118,5 @@ python -m unittest tests.test_qwen_dimensions tests.test_portable_index -v
 From frontend/: npm run test:agent, npm run test:video, npm run test:retrieval, npm run build, npm run lint. CPU/mock tests cover contracts, not model accuracy or T4 performance. GPU model/processor/VRAM integration must be validated in Kaggle before claiming performance improvements.
 
 Prebuilt bundle checks: `python -m unittest test_backend_bundle test_notebook_artifacts test_search_scope test_search_plans test_mapped_search`. The CPU roundtrip builds real FAISS/color/segment artifacts, relocates the ZIP, loads without map/index builders and detects corruption. ES snapshot API transport is checked with a mock service; this does not claim a live Elasticsearch/Kaggle run.
+
+Object serialization now supports sparse positive counts plus explicit processed_labels. Counts omitted for a processed label mean zero retained detections; an unprocessed label is unknown. Legacy dense counts remain readable. ES indexing must preserve processed_labels independently of positive counts.

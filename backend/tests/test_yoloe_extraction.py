@@ -1,13 +1,10 @@
 """Exercise multiclass inference, cache binding and the real offline JSON/mask pipeline."""
 
 import json
-import ast
-import codecs
 from contextlib import redirect_stdout
 import io
 from pathlib import Path
 import sys
-import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -89,38 +86,17 @@ class YoloeTests(unittest.TestCase):
             self.assertTrue(FakeModel.predictions[0]["retina_masks"])
 
     def test_notebook_streams_utf8_logs_and_reports_failure(self):
-        notebook = (
-            Path(__file__).resolve().parents[1]
-            / "notebooks/04_extract_objects_yoloe26x_kaggle.ipynb"
-        )
-        nb = json.loads(notebook.read_text(encoding="utf-8"))
-        source = next(
-            "".join(c["source"])
-            for c in nb["cells"]
-            if "def run_logged" in "".join(c["source"])
-        )
-        fn = next(
-            n
-            for n in ast.parse(source).body
-            if isinstance(n, ast.FunctionDef) and n.name == "run_logged"
-        )
+        import importlib.util
+
+        if importlib.util.find_spec("ipywidgets") is None:
+            self.skipTest("Notebook widget rendering requires ipywidgets")
+        from scripts.notebook_progress import run_logged
+
         with tempfile.TemporaryDirectory() as tmp:
-            ns = dict(
-                sys=sys,
-                subprocess=subprocess,
-                codecs=codecs,
-                BACKEND=Path(tmp),
-                CHECKPOINT=Path(tmp) / "yoloe-26x-seg.pt",
-                ENV={**__import__("os").environ},
-            )
-            exec(
-                compile(ast.Module(body=[fn], type_ignores=[]), "<notebook>", "exec"),
-                ns,
-            )
-            path = Path(tmp) / "logs/extraction.log"
             output = io.StringIO()
+            path = Path(tmp) / "logs/extraction.log"
             with redirect_stdout(output):
-                ns["run_logged"](
+                run_logged(
                     [
                         sys.executable,
                         "-X",
@@ -129,13 +105,17 @@ class YoloeTests(unittest.TestCase):
                         "-c",
                         'print("đang xử lý ảnh")',
                     ],
-                    path,
+                    cwd=Path(tmp),
+                    env=dict(__import__("os").environ),
+                    log_path=path,
                 )
                 with self.assertRaisesRegex(RuntimeError, "failed"):
-                    ns["run_logged"](
-                        [sys.executable, "-c", "raise SystemExit(4)"], path
+                    run_logged(
+                        [sys.executable, "-c", "raise SystemExit(4)"],
+                        cwd=Path(tmp),
+                        env=dict(__import__("os").environ),
+                        log_path=path,
                     )
-            self.assertIn("đang xử lý ảnh", output.getvalue())
             self.assertIn("đang xử lý ảnh", path.read_text(encoding="utf-8"))
 
     def test_prompt_cache_is_bound_to_model_and_class_order(self):
@@ -203,7 +183,8 @@ class YoloeTests(unittest.TestCase):
                 json.loads((root / "objects/V3C/00001/000000.json").read_text())
             )
             totals = {c["label"]: c["total"] for c in document["counts"]}
-            self.assertEqual(totals, {"car": 1, "person": 1, "lamp": 0})
+            self.assertEqual(totals, {"car": 1, "person": 1})
+            self.assertIn("lamp", document["processed_labels"])
             archive = root / "00001.zip"
             package_objects(root, "V3C", "00001", archive)
             restored = root / "restored"

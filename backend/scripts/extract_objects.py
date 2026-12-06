@@ -7,21 +7,21 @@ import hashlib
 import json
 import logging
 import time
-import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from tqdm.auto import tqdm
+from scripts import progress as progress_output
+from scripts.progress import progress
 from src.object_extraction.yoloe import YoloeExtractor, ULTRALYTICS_VERSION, file_sha256
 from src.object_extraction.colors import extract_colors
-from src.object_extraction.schema import summarize, validate
+from src.object_extraction.schema import summarize, validate, compact
 
 log = logging.getLogger("objects")
 
 
 class ProgressLogHandler(logging.Handler):
     def emit(self, record):
-        tqdm.write(self.format(record), file=sys.stderr)
+        progress_output.log_message(self.format(record))
 
 
 def main():
@@ -49,7 +49,9 @@ def main():
     p.add_argument("--image-size", type=int)
     p.add_argument("--max-detections", type=int)
     p.add_argument("--confidence", type=float)
+    p.add_argument("--progress-json", action="store_true")
     args = p.parse_args()
+    progress_output.NOTEBOOK_EVENTS = args.progress_json
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s | %(message)s",
@@ -134,7 +136,7 @@ def main():
         )
     target.write_text(json.dumps(manifest), encoding="utf-8")
     total_created = total_cached = total_objects = 0
-    for number in tqdm(
+    for number in progress(
         range(args.start, args.end + 1), desc="Object videos", unit="video", position=0
     ):
         video_started = time.perf_counter()
@@ -147,16 +149,11 @@ def main():
         ) as stream:
             frames = list(csv.DictReader(stream))
         log.info("%s START | %d keyframes", video, len(frames))
-        for frame in (
-            frame_bar := tqdm(
-                frames, desc=f"{video} keyframes", unit="image", position=1, leave=False
-            )
+        for frame in progress(
+            frames, desc=f"{video} keyframes", unit="image", position=1, leave=False
         ):
             key = int(frame["keyframe_id"])
             frame_started = time.perf_counter()
-            frame_bar.set_postfix(
-                frame=f"{key:06d}", cached=cached, created=created, refresh=False
-            )
             output = folder / video / f"{key:06d}.json"
             if output.exists():
                 previous = validate(json.loads(output.read_text(encoding="utf-8")))
@@ -180,6 +177,13 @@ def main():
                         raise ValueError(
                             f"Existing object document has a missing/invalid mask: {output}"
                         )
+                compressed = compact(previous)
+                if compressed != previous:
+                    temporary = output.with_suffix(".partial")
+                    temporary.write_text(
+                        json.dumps(compressed, ensure_ascii=False), encoding="utf-8"
+                    )
+                    temporary.replace(output)
                 cached += 1
                 continue
             if extractor is None:
@@ -198,7 +202,7 @@ def main():
             objects = []
             detections = list(extractor.extract(image))
             colors_started = time.perf_counter()
-            for detection in tqdm(
+            for detection in progress(
                 detections,
                 desc="Mask colors + PNG",
                 unit="object",
@@ -227,7 +231,7 @@ def main():
                         colors=colors,
                     )
                 )
-            document = validate(
+            document = compact(
                 {
                     "dataset": args.dataset,
                     "video_id": video,

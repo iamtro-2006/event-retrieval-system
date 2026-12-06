@@ -244,3 +244,13 @@ Notebook 04 dùng `requirements-objects.txt`, workspace `/kaggle/tmp/retrieval-o
 Snapshot ES được restore bằng API của cùng version 8.18.0, không đọc JSON để index lại. Dữ liệu Lucene đã build được nạp vào ES runtime riêng theo bundle ID; nếu runtime chứa index của bộ khác thì dừng, không xóa để thay tự động. ASR runtime dùng FAISS, không cần một index Elasticsearch ASR riêng. Tất cả JSON/map/vector phải phủ đủ range; range chỉ có ASR rỗng cần bỏ `asr` khỏi source profile trước khi chuẩn bị, không giả tạo index ASR.
 
 Chuẩn bị full bundle có video nên cần dung lượng cho data local và ZIP cùng lúc. Bắt đầu range nhỏ để xác nhận bộ producer đã đủ. Không có bước download/build nào trong notebook host ngoài tải bộ đã đóng gói và cài/nạp runtime.
+
+## Progress và quản lý file thống nhất
+
+Notebook dùng `tqdm.notebook`. Nhánh object, shot và ASR embedding stream event JSON theo từng dòng từ process con vào widget cố định; mỗi slot được reset/reuse thay vì tạo bar mới sau mỗi ảnh. Log hiển thị trong một panel cao cố định, giữ 16 dòng mới nhất; file log vẫn lưu đầy đủ. Không render escape cursor của tqdm terminal vào notebook. CLI thông thường vẫn dùng tqdm terminal.
+
+Object JSON mới chỉ giữ `counts` dương và các instance thực sự được giữ lại trong `objects`; `processed_labels` giữ danh sách tên class đã xét để phân biệt zero detection với class chưa xử lý. Không lưu 618 record count rỗng nữa. Reader vẫn đọc được JSON cũ; khi resume nhánh object sẽ chuyển cached JSON cũ sang dạng gọn, không chạy lại model. Elasticsearch giữ đúng `processed_labels` để filter zero không bị sai.
+
+Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. Map ASR phụ thuộc alignment shot/keyframe nên được build tại 08, upload/verify CSV vào map_asr riêng sau ZIP bundle; đồng thời nằm ở `data/map_data/map_asr/<DATASET>/` trong bundle. Host 11 vẫn chỉ tải bundle có sẵn, không dựng/tải từng map để rebuild.
+
+Folder mới không đồng nghĩa artifact đã sinh xong: cần chạy 07 để có ASR vector trước 08. Rà này chỉ đọc metadata folder/file, không chạy lại extraction/index hay benchmark.

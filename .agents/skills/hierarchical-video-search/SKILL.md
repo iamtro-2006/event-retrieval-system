@@ -27,7 +27,7 @@ Shot context uses one embedding per original source scene with eight ordered fra
 
 - asr: words likely spoken; keep speech separate from visible evidence.
 - ocr: visible text. ocr_match=phrase preserves analyzed token order, terms requires all tokens. Neither is byte-for-byte string equality.
-- object: structured conditions on detected object class, primary color and count. The primary offline extractor is Ultralytics YOLOE-26x-seg with all configured classes in each image prediction. Counts describe retained detections, not guaranteed real-world counts; confidence thresholds and detection limits can omit instances. Masks/colors/count JSON keep the same API contract.
+- object: structured conditions on detected object class, primary color and count. The primary offline extractor is Ultralytics YOLOE-26x-seg with all configured classes in each image prediction. Object JSON stores positive counts plus processed_labels; zero is meaningful only for a processed label, not for an unprocessed class. Counts describe retained detections, not guaranteed real-world counts; confidence thresholds and detection limits can omit instances. Masks/colors/count JSON keep the same API contract.
 - temporal: explicitly ordered events; preserve their order and duration constraints.
 - similarity: reference_video/reference_frame, without a text edit.
 - color: existing spatial color grid, distinct from object-mask colors.

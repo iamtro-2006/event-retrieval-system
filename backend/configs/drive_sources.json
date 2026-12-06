@@ -10,9 +10,16 @@
     "videos": "1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il",
     "videos_output": "19bzfQhud6fwrWJE_wyKiV7OyBs_WsQTQ",
     "ocr": "1YgxyIh9vBKT5CbX8luRCX5egIGds67sO",
-    "asr": "1mr6OrhXbXpstdZhXnkpkqPWiOHkEow8j"
+    "asr": "1mr6OrhXbXpstdZhXnkpkqPWiOHkEow8j",
+    "map_shot": "1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT",
+    "map_asr": "18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql",
+    "asr_embeddings": "1_crWV225c0NOpV97V-8vmmyOcrWBAiej",
+    "backend": "1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8"
   },
   "resolve_names": {
+    "map_asr": "map_asr",
+    "map_shot": "map_shot",
+    "backend": "backend",
     "asr": "asr",
     "asr_embeddings": "asr_embeddings_qwen3_vl_embedding_2b_vllm"
   }
