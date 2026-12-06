@@ -4,6 +4,8 @@ Hai dataset vật lý của API là `v3c` và `lhe`. CAM là tên nhánh cũ, kh
 
 ## Thứ tự chuẩn bị hiện hành
 
+Video đầu vào cho shot embedding và ASR dùng cùng nguồn Google Drive với notebook keyframe: `1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il` (key `videos` trong catalog). Folder `videos_output` dưới root đóng gói là vị trí media đầu ra riêng, không dùng làm nguồn video trích xuất. Notebook 03 và 06 chỉ lấy Drive, không có nhánh SFTP.
+
 1. Dùng ảnh keyframe và map đã có; `02_embed_keyframes_qwen_vllm_kaggle.ipynb` tạo Qwen keyframe embeddings khi cần. Nguồn JPG không phải nguồn NPY.
 2. `03_embed_shots_qwen_vllm_kaggle.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy tối đa sáu frame theo thứ tự/cửa sổ 12 giây, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed.
 3. `04_extract_objects_sam3_kaggle.ipynb`: tải JPG + map, SAM3 với vocab trong `configs/vocabularies/objects.txt`, tái sử dụng text features; backbone một lần/ảnh, grounding vẫn mỗi concept/ảnh. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
