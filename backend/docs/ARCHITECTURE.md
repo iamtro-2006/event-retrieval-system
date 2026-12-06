@@ -26,6 +26,8 @@ Reranker HTTP Qwen3-VL-Reranker-2B do facade điều phối sau semantic/hierarc
 
 Drive sources ở `configs/drive_sources.json`. JPG keyframe, Qwen vector, scenes và map là các nguồn riêng. Map canonical: `map_data/map_keyframe`, `map_data/map_shot`, `map_data/map_asr`. Reranker và composed search cần tải ảnh thật; overlay cần tải mask. Không chỉ tải index.
 
+Notebook 08 chuẩn bị toàn bộ data/index/map/cache và snapshot Elasticsearch trong bộ `hierarchical-backend.zip`. Notebook 11 và `scripts/kaggle_host.py` chỉ load: kiểm gói, restore snapshot, nạp FAISS và chạy API; không seed/index/map build ở startup. `scripts/backend_bundle.py` quản lý preflight/đóng gói, `scripts/elasticsearch_runtime.py` quản lý ES snapshot, `scripts/prebuilt_archive.py` tái sử dụng transport archive của notebook visual cũ.
+
 ## Mục lục
 
 1. [Tổng quan hệ thống & tech stack](#1-tổng-quan-hệ-thống--tech-stack)

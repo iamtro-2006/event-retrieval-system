@@ -1,6 +1,7 @@
 """Execute notebook stages with fake Drive/model services to check phase barriers."""
 
 import json
+import ast
 from pathlib import Path
 import shutil
 import tempfile
@@ -157,18 +158,24 @@ class ShotNotebookStageTests(unittest.TestCase):
 
     def test_host_reads_separate_map_shot_source(self):
         nb = json.loads(
-            (NOTEBOOKS / "08_build_indexes_host_backend_kaggle.ipynb").read_text(
+            (NOTEBOOKS / "08_download_build_backend_bundle_kaggle.ipynb").read_text(
                 encoding="utf-8"
             )
         )
-        source = "\n".join("".join(c["source"]) for c in nb["cells"])
-        self.assertIn(
-            "download_drive_folder(ids['map_shot'], DATA/'map_data/map_shot'", source
+        source = "\n".join(
+            "".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"
         )
-        self.assertNotIn(
-            "download_drive_folder(ids['shot_embeddings'], DATA/'map_data/map_shot'",
-            source,
-        )
+        calls = [
+            node
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "download_drive_folder"
+            and len(node.args) > 1
+            and "map_data/map_shot" in ast.unparse(node.args[1])
+        ]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(ast.literal_eval(calls[0].args[0].slice), "map_shot")
 
 
 if __name__ == "__main__":

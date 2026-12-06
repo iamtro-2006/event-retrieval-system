@@ -1,0 +1,420 @@
+"""Prepare and validate a complete, relocatable hierarchical backend data bundle."""
+
+import copy
+import csv
+import hashlib
+import json
+import re
+from pathlib import Path, PurePosixPath
+import subprocess
+import sys
+import uuid
+import zipfile
+
+import faiss
+import numpy as np
+import yaml
+from tqdm.auto import tqdm
+
+from scripts.drive_artifacts import video_ids
+from scripts.elasticsearch_runtime import ES_VERSION
+
+BACKEND = Path(__file__).resolve().parents[1]
+VECTOR_ROOT = "embeddings/embeddings_qwen3_vl_embedding_2b_vllm"
+INDEX_ROOT = "database/faiss_qwen3_vl_embedding_2b_vllm"
+MANIFEST = "backend_bundle.json"
+KINDS = {
+    "keyframes",
+    "videos",
+    "scenes",
+    "map_data",
+    "asr",
+    "ocr",
+    "objects",
+    "masks",
+    "embeddings",
+    "database",
+    "elasticsearch_snapshot",
+}
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def visual_folder(root, dataset):
+    return Path(root) / INDEX_ROOT / "keyframe" / f"{dataset.upper()}_vllm"
+
+
+def runtime_config(root, ranges):
+    root = Path(root).resolve()
+    cfg = yaml.safe_load((BACKEND / "configs/app.yaml").read_text(encoding="utf-8"))
+    cfg["datasets"]["available"] = {
+        d: copy.deepcopy(cfg["datasets"]["available"][d]) for d in ranges
+    }
+    cfg["datasets"]["default"] = next(iter(ranges))
+    cfg["segment_data"] = {"data_root": str(root)}
+    cfg["asr"] = None
+    cfg["translate"]["enabled_default"] = False
+    cfg["reranking"] = {
+        "enabled": True,
+        "url": "http://127.0.0.1:8003",
+        "batch_size": 8,
+        "timeout": 120,
+    }
+    for dataset, spec in cfg["datasets"]["available"].items():
+        spec.update(
+            root=str(root),
+            keyframes_root=str(root / "keyframes"),
+            videos_root=str(root / "videos"),
+            map_keyframes_root=str(root / "map_data/map_keyframe"),
+            database_root=str(root / "database"),
+            color_index_path=str(root / "database" / f"color_5x5_{dataset}.npz"),
+        )
+        spec["semantic_models"]["qwen3-vl-embedding-2b"]["index_dir"] = str(
+            visual_folder(root, dataset)
+        )
+    for model in cfg["semantic"]["models"]:
+        model["model_extra"]["engine"] = "vllm"
+        model.update(vector_cache_mode="memmap", allow_npy_fallback=False)
+    return cfg
+
+
+def validate_sources(root, ranges, sources):
+    from scripts.keyframe_artifacts import (
+        validate_keyframe_artifacts,
+        validate_frame_reference,
+    )
+    from src.object_extraction.schema import validate
+    from src.retrieval.segment_data import SHOT_PROFILE
+
+    root = Path(root)
+    if (
+        not ranges
+        or set(ranges) - {"v3c", "lhe"}
+        or "shot" not in sources
+        or set(sources) - {"asr", "shot"}
+    ):
+        raise ValueError(
+            "Full hierarchical preparation requires valid datasets and the original-shot source"
+        )
+    for dataset, (start, end) in ranges.items():
+        upper = dataset.upper()
+        selected = set(video_ids(upper, start, end))
+        for kind in [
+            "keyframes",
+            "objects",
+            VECTOR_ROOT + "/keyframe",
+            VECTOR_ROOT + "/shot",
+        ]:
+            if {
+                p.name for p in (root / kind / upper).iterdir() if p.is_dir()
+            } != selected:
+                raise ValueError(
+                    f"{kind}/{upper}: video directories differ from selected range"
+                )
+        if {
+            p.stem for p in (root / "videos" / upper).glob("*") if p.is_file()
+        } != selected:
+            raise ValueError("Playback video directory differs from selected range")
+        for kind, suffix in [
+            ("map_data/map_keyframe", ".csv"),
+            ("map_data/map_shot", ".csv"),
+            ("ocr", ".json"),
+        ] + ([("asr", ".json")] if "asr" in sources else []):
+            actual = {p.stem for p in (root / kind / upper).glob("*" + suffix)}
+            if actual != selected:
+                raise ValueError(
+                    f"{kind}/{upper}: files differ from selected range; use a clean data root"
+                )
+        for video in sorted(selected):
+            validate_keyframe_artifacts(root, upper, video, require_vectors=True)
+            if len(list((root / "videos" / upper).glob(video + ".*"))) != 1:
+                raise ValueError(f"Missing/ambiguous playback video: {upper}/{video}")
+            if not (root / "scenes" / upper / f"{video}.scenes.txt").is_file():
+                raise FileNotFoundError(f"Missing source scenes for {video}")
+            shot_meta = json.loads(
+                (
+                    root / VECTOR_ROOT / "shot" / upper / video / "extraction.meta"
+                ).read_text()
+            )
+            if (
+                shot_meta["profile"] != SHOT_PROFILE
+                or shot_meta["scene_sha256"]
+                != digest(root / "scenes" / upper / f"{video}.scenes.txt")
+                or shot_meta["video_size"]
+                != next((root / "videos" / upper).glob(video + ".*")).stat().st_size
+            ):
+                raise ValueError(
+                    f"{video}: shot embeddings belong to another video/scenes profile"
+                )
+            ocr = json.loads(
+                (root / "ocr" / upper / f"{video}.json").read_text(encoding="utf-8")
+            )
+            provenance = root / "objects" / upper / video / "extraction.meta"
+            if (
+                not provenance.is_file()
+                or json.loads(provenance.read_text())["engine"]
+                != "ultralytics-yoloe26x"
+            ):
+                raise ValueError(
+                    f"{video}: regenerate object ZIP with notebook 04 YOLOE"
+                )
+            with (root / "map_data/map_keyframe" / upper / f"{video}.csv").open(
+                encoding="utf-8-sig"
+            ) as stream:
+                frame_rows = list(csv.DictReader(stream))
+                if {int(k) for k in ocr} != {
+                    int(row["keyframe_id"]) for row in frame_rows
+                }:
+                    raise ValueError(
+                        f"{video}: OCR JSON does not cover the keyframe map"
+                    )
+                for row in frame_rows:
+                    key = int(row["keyframe_id"])
+                    doc = validate(
+                        json.loads(
+                            (
+                                root / "objects" / upper / video / f"{key:06d}.json"
+                            ).read_text(encoding="utf-8")
+                        )
+                    )
+                    if (doc["video_id"], doc["keyframe_id"]) != (video, key):
+                        raise ValueError("Object identity differs from keyframe")
+                    validate_frame_reference(doc, row)
+                    for obj in doc["objects"]:
+                        mask = (root / obj["mask"]).resolve()
+                        if (
+                            not mask.is_relative_to((root / "masks").resolve())
+                            or not mask.is_file()
+                        ):
+                            raise FileNotFoundError(f"Missing object mask: {mask}")
+
+
+def build_indexes(root, ranges, sources):
+    """CPU only: all embeddings are existing NPY inputs; no model server."""
+    from src.retrieval.indexer.faiss.index_builder import build_faiss_artifacts
+    from src.color_retrieval.extraction import extract_metadata
+
+    root = Path(root).resolve()
+    validate_sources(root, ranges, sources)
+    indexing = yaml.safe_load(
+        (BACKEND / "configs/indexing.yaml").read_text(encoding="utf-8")
+    )
+    for dataset, (start, end) in ranges.items():
+        index_cfg = {
+            **indexing["index"],
+            **indexing["datasets"]["available"][dataset]["index"],
+        }
+        build_faiss_artifacts(
+            root / VECTOR_ROOT / "keyframe",
+            root / "keyframes",
+            root / "map_data/map_keyframe",
+            visual_folder(root, dataset),
+            index_cfg,
+            collection=dataset,
+            source_groups=[dataset.upper()],
+            video_ids=video_ids(dataset, start, end),
+            backend_root=root.parent / "backend",
+        )
+        color = extract_metadata(
+            visual_folder(root, dataset) / "metadata.csv",
+            root / "database" / f"color_5x5_{dataset}.npz",
+            root / "keyframes",
+        )
+        if color["failures"]:
+            raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
+        subprocess.run(
+            [
+                sys.executable,
+                "-u",
+                "-m",
+                "scripts.build_segment_data",
+                "--dataset",
+                dataset,
+                "--data-root",
+                str(root),
+                "--embeddings-root",
+                str(root / VECTOR_ROOT),
+                "--sources",
+                *sources,
+            ],
+            cwd=BACKEND,
+            check=True,
+        )
+    validate_indexes(root, ranges, sources)
+
+
+def validate_indexes(root, ranges, sources):
+    from src.retrieval.hierarchical import SegmentIndex
+    from src.retrieval.segment_data import load_indexable_segments
+
+    root = Path(root)
+    for dataset in ranges:
+        folder = visual_folder(root, dataset)
+        index = faiss.read_index(str(folder / "keyframe.faiss"))
+        cache = np.load(folder / "vectors_fp32.npy", mmap_mode="r", allow_pickle=False)
+        try:
+            if (
+                index.d != 1024
+                or cache.shape != (index.ntotal, 1024)
+                or not index.ntotal
+            ):
+                raise ValueError("Visual FAISS/cache dimensions or counts differ")
+            with (folder / "metadata.csv").open(encoding="utf-8-sig") as stream:
+                rows = list(csv.DictReader(stream))
+            if len(rows) != index.ntotal:
+                raise ValueError("Visual metadata/index count differs")
+            samples = np.linspace(0, index.ntotal - 1, min(10, index.ntotal), dtype=int)
+            for number in samples:
+                if not np.allclose(
+                    index.reconstruct(int(number)), cache[number], atol=1e-5
+                ):
+                    raise ValueError("Visual FAISS/cache vector mismatch")
+            for row in rows:
+                for key in ("keyframe_path", "embedding_path", "map_path"):
+                    raw = row.get(key, "").replace("\\", "/")
+                    if raw and (Path(raw).is_absolute() or ":" in raw):
+                        raise ValueError(
+                            "Bundle metadata must use portable relative paths"
+                        )
+                    if raw and not (
+                        root.parent / "backend" / raw
+                    ).resolve().is_relative_to(root.resolve()):
+                        raise ValueError("Bundle metadata path escapes data root")
+            with np.load(
+                root / "database" / f"color_5x5_{dataset}.npz", allow_pickle=False
+            ) as color:
+                if color["colors"].shape != (index.ntotal, 25):
+                    raise ValueError("Color index does not align with visual metadata")
+        finally:
+            cache._mmap.close()
+        for source in sources:
+            segment = SegmentIndex(root, dataset, source)
+            try:
+                if len(segment.records) != len(
+                    load_indexable_segments(root, dataset, source)
+                ):
+                    raise ValueError(
+                        f"{source}: incomplete index; all source segments must be embedded"
+                    )
+            finally:
+                segment.vectors._mmap.close()
+
+
+def package_bundle(root, output, ranges, sources, elasticsearch):
+    root, output = Path(root).resolve(), Path(output).resolve()
+    validate_sources(root, ranges, sources)
+    validate_indexes(root, ranges, sources)
+    if elasticsearch["version"] != ES_VERSION or set(elasticsearch["indices"]) != {
+        f"{kind}_{d}" for d in ranges for kind in ("ocr", "objects")
+    }:
+        raise ValueError(
+            "Bundle must contain OCR and object Elasticsearch indexes for every dataset"
+        )
+    for dataset in ranges:
+        frames = 0
+        for path in (root / "map_data/map_keyframe" / dataset.upper()).glob("*.csv"):
+            with path.open(encoding="utf-8-sig") as stream:
+                frames += sum(1 for _ in csv.DictReader(stream))
+        if any(
+            elasticsearch["indices"][f"{kind}_{dataset}"] != frames
+            for kind in ("ocr", "objects")
+        ):
+            raise ValueError(
+                "Elasticsearch indexes do not cover every keyframe in the bundle range"
+            )
+    files = {}
+    paths = [
+        p
+        for p in root.rglob("*")
+        if p.is_file() and p.relative_to(root).parts[0] in KINDS
+    ]
+    if not any(p.relative_to(root).parts[0] == "elasticsearch_snapshot" for p in paths):
+        raise FileNotFoundError("Missing prebuilt Elasticsearch snapshot repository")
+    for path in tqdm(sorted(paths), desc="Verify + hash bundle files", unit="file"):
+        if (
+            path.is_symlink()
+            or not path.resolve().is_relative_to(root)
+            or path.name.endswith((".partial", ".tmp"))
+        ):
+            raise ValueError(f"Incomplete/unsafe bundle file: {path}")
+        files[path.relative_to(root).as_posix()] = {
+            "size": path.stat().st_size,
+            "sha256": digest(path),
+        }
+    manifest = {
+        "format": 1,
+        "faiss_version": faiss.__version__,
+        "bundle_id": uuid.uuid4().hex,
+        "ranges": ranges,
+        "sources": sources,
+        "elasticsearch": elasticsearch,
+        "files": files,
+    }
+    (root / MANIFEST).write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_suffix(".zip.partial")
+    with zipfile.ZipFile(
+        partial, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+    ) as bundle:
+        for relative in tqdm(
+            [MANIFEST, *files], desc="Package prebuilt backend", unit="file"
+        ):
+            bundle.write(root / relative, "data/" + relative)
+    partial.replace(output)
+    return manifest
+
+
+def verify_bundle(root):
+    root = Path(root).resolve()
+    manifest = load_manifest(root)
+    for relative, spec in tqdm(
+        manifest["files"].items(), desc="Verify prebuilt data", unit="file"
+    ):
+        parts = PurePosixPath(relative)
+        target = (root / relative).resolve()
+        if (
+            parts.is_absolute()
+            or ".." in parts.parts
+            or "\\" in relative
+            or not target.is_relative_to(root)
+        ):
+            raise ValueError("Unsafe bundle manifest path")
+        if (
+            not target.is_file()
+            or target.stat().st_size != spec["size"]
+            or digest(target) != spec["sha256"]
+        ):
+            raise ValueError(
+                f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
+            )
+    validate_sources(root, manifest["ranges"], manifest["sources"])
+    validate_indexes(root, manifest["ranges"], manifest["sources"])
+    return manifest
+
+
+def load_manifest(root):
+    manifest = json.loads((Path(root) / MANIFEST).read_text(encoding="utf-8"))
+    if (
+        manifest.get("format") != 1
+        or not re.fullmatch("[0-9a-f]{32}", manifest.get("bundle_id", ""))
+        or manifest["elasticsearch"]["version"] != ES_VERSION
+        or manifest["elasticsearch"]["name"] != "retrieval"
+        or not manifest["ranges"]
+        or set(manifest["ranges"]) - {"v3c", "lhe"}
+        or "shot" not in manifest["sources"]
+        or set(manifest["sources"]) - {"shot", "asr"}
+    ):
+        raise ValueError("Unsupported/incomplete hierarchical backend bundle")
+    for dataset, (start, end) in manifest["ranges"].items():
+        video_ids(dataset, start, end)
+    expected = {
+        f"{kind}_{d}" for d in manifest["ranges"] for kind in ("ocr", "objects")
+    }
+    if set(manifest["elasticsearch"]["indices"]) != expected or not manifest["files"]:
+        raise ValueError("Bundle lacks required Elasticsearch indexes/files")
+    return manifest

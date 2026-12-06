@@ -70,8 +70,8 @@ class EmbeddingContracts(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 download('drive', Path(directory), '.json', ['00002'], False)
 
-    def test_host_rebuild_is_not_guarded_by_existing_index_or_cache(self):
-        tree = ast.parse(notebook_source('08_build_indexes_host_backend_kaggle.ipynb'))
+    def test_preparation_rebuild_is_not_guarded_by_existing_index_or_cache(self):
+        tree = ast.parse(notebook_source('08_download_build_backend_bundle_kaggle.ipynb'))
         # Existing files must never suppress rebuilding from newly downloaded ranges.
         for node in ast.walk(tree):
             if isinstance(node, ast.If):
@@ -103,7 +103,7 @@ class EmbeddingContracts(unittest.TestCase):
 
     def test_related_notebooks_compile(self):
         for name in ('02_embed_keyframes_qwen_vllm_kaggle.ipynb', '07_embed_asr_qwen_vllm_kaggle.ipynb',
-                     '08_build_indexes_host_backend_kaggle.ipynb'):
+                     '08_download_build_backend_bundle_kaggle.ipynb'):
             compile(notebook_source(name), name, 'exec', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
 

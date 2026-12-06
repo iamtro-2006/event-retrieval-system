@@ -121,7 +121,7 @@ class NotebookArtifactTests(unittest.TestCase):
     def test_full_host_extracts_only_selected_video_zips(self):
         source = next(
             s
-            for s in cells("08_build_indexes_host_backend_kaggle.ipynb")
+            for s in cells("08_download_build_backend_bundle_kaggle.ipynb")
             if "def unpack_video_embedding_zips" in s
         )
         fn = next(

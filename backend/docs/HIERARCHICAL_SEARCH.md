@@ -102,7 +102,7 @@ python -m scripts.ocr.index.run --dataset v3c --recreate
 python -m scripts.build_object_index --dataset v3c --data-root ../data --recreate
 ~~~
 
-The updated 08_build_indexes_host_backend_kaggle.ipynb downloads keyframes, vectors, maps, OCR/ASR and object ZIPs including masks. It builds visual FAISS/cache and segment indexes, seeds OCR/object ES, checks GPU services and then hosts API in the foreground. Source ranges are explicit; missing active sources fail instead of silently substituting data. Both T4s are reserved for online models; YOLOE and offline extraction run separately. Kaggle quotas/OOM remain platform constraints.
+Notebook 08_download_build_backend_bundle_kaggle.ipynb is CPU-only preparation: download keyframes, playback videos, scenes, vectors, maps, OCR/ASR and object/mask ZIPs for exactly the selected range; build visual/shot/ASR FAISS, FP32 caches, segment maps, 5x5 color index and OCR/object Elasticsearch; export an ES 8.18.0 filesystem snapshot, stop ES, hash/package data into hierarchical-backend.zip and upload it under the existing dataset root/backend folder. Notebook 11_host_hierarchical_backend_kaggle.ipynb only downloads/extracts/verifies this prebuilt bundle, restores the ES snapshot, loads FAISS/maps/caches, and serves query models + API. No online map creation, corpus encoding, FAISS/cache building or OCR/object bulk seeding is permitted. Missing/stale data fails preflight; it is never silently rebuilt. Startup HierarchicalSearch only reads SegmentMaps. Both T4s are reserved for query embedding and reranking. GPU quality/performance and live ES/Kaggle restore remain platform checks.
 
 ## Verification
 
@@ -116,3 +116,5 @@ python -m unittest tests.test_qwen_dimensions tests.test_portable_index -v
 ~~~
 
 From frontend/: npm run test:agent, npm run test:video, npm run test:retrieval, npm run build, npm run lint. CPU/mock tests cover contracts, not model accuracy or T4 performance. GPU model/processor/VRAM integration must be validated in Kaggle before claiming performance improvements.
+
+Prebuilt bundle checks: `python -m unittest test_backend_bundle test_notebook_artifacts test_search_scope test_search_plans test_mapped_search`. The CPU roundtrip builds real FAISS/color/segment artifacts, relocates the ZIP, loads without map/index builders and detects corruption. ES snapshot API transport is checked with a mock service; this does not claim a live Elasticsearch/Kaggle run.

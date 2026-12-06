@@ -10,7 +10,7 @@ import pandas as pd
 from src.embedding_extraction.utils.similarity import QWEN_EMBEDDING_DIMENSION
 
 from src.retrieval.segment_data import (
-    SegmentMaps, build_maps, fingerprint, load_indexable_segments, load_segments,
+    SegmentMaps, fingerprint, load_indexable_segments, load_segments,
 )
 from src.retrieval.retriever.common.candidate_filter import video_ids_context, frame_keys_context, frame_allowed
 
@@ -68,12 +68,6 @@ class HierarchicalSearch:
         self.orchestrator = orchestrator
         self.root, self.dataset = Path(root), dataset
         self.sources, self.errors = {}, {}
-        try:
-            counts = build_maps(self.root, self.dataset)
-            log.info('Built startup segment maps dataset=%s asr=%d context=%d',
-                     self.dataset, counts['asr'], counts.get('shot', counts.get('caption', 0)))
-        except Exception as exc:
-            log.warning('Could not build startup segment maps for %s: %s', self.dataset, exc)
         self.context_source = 'shot' if any((self.root / 'map_data/map_shot' / dataset.upper()).glob('*.csv')) else 'caption'
         for source in ('asr', self.context_source):
             try:

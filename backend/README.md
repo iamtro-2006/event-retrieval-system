@@ -91,3 +91,5 @@ trả thêm `image_url`, `image_rel_path`, `fps` và chỉ số keyframe để F
 contract ở `src/api/legacy/video_keyframes.py`; serializer media hiện có vẫn tạo
 đường dẫn tương đối theo root dataset. Không đọc CSV ở FE và không sửa thuật toán
 retrieval. Mock có cùng contract, dùng CSV dưới `MOCK_DATA_ROOT` khi có mapping.
+
+Hierarchical deployment: dùng [notebook 08](notebooks/08_download_build_backend_bundle_kaggle.ipynb) để tải/build/đóng gói trước; [notebook 11](notebooks/11_host_hierarchical_backend_kaggle.ipynb) chỉ tải bộ đã index, restore/load và chạy API, không rebuild tại host.

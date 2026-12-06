@@ -10,7 +10,8 @@ Video đầu vào cho shot embedding và ASR dùng cùng nguồn Google Drive v�
 2. `03_embed_shots_qwen_vllm_kaggle.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy 8 frame theo thứ tự trong toàn bộ shot gốc, không chia cửa sổ, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed. Các cell chạy tách giai đoạn: tải xong toàn bộ range → embed xong toàn bộ range → upload/verify hết ZIP → upload/verify CSV vào folder Drive riêng `map_shot`. Không chạy chồng các giai đoạn, không tự xóa video.
 3. `04_extract_objects_yoloe26x_kaggle.ipynb`: tải JPG + map, Ultralytics YOLOE-26x-seg với vocab trong `configs/vocabularies/objects.txt`; encode/cache toàn bộ class một lần, mỗi ảnh một prediction cho mọi class, mask ở kích thước ảnh gốc. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
 4. `06_extract_asr_whisper_kaggle.ipynb` tạo transcript nếu chưa có; `07_embed_asr_qwen_vllm_kaggle.ipynb` mặc định chỉ embed ASR. Nhánh caption bên trong chỉ phục vụ dữ liệu legacy. JSON OCR đã có có thể dùng lại; không chạy OCR lúc search.
-5. `08_build_indexes_host_backend_kaggle.ipynb` tải đúng range: ảnh, keyframe/shot/ASR vectors, map, transcript, OCR và object ZIP kèm mask. Build visual FAISS/cache + shot/ASR FAISS, seed OCR/object Elasticsearch rồi mở API. GPU 0 embedding, GPU 1 reranker, TP=1/FP16; không chạy object extraction đồng thời trong host.
+5. `08_download_build_backend_bundle_kaggle.ipynb`: tải đúng range gồm ảnh/video/scenes, vector, map, transcript, OCR và object/mask. Build visual/shot/ASR FAISS + FP32 cache, màu 5×5, map_shot/map_asr, OCR/object Elasticsearch; xuất ES snapshot 8.18.0 và đóng/upload `backend/hierarchical-backend.zip`. Chỉ CPU, không host API.
+6. `11_host_hierarchical_backend_kaggle.ipynb`: chỉ tải bộ đã index, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
 
 Nguồn chung nằm ở [drive_sources.json](../configs/drive_sources.json); helper rclone chọn remote theo backend Drive, không buộc tên iamtro. Root ASR/OCR kế thừa notebook cũ, chưa xác minh quyền truy cập bằng token hiện tại. Folder ASR embeddings được producer tìm/tạo theo tên dưới V3C root; host chỉ đọc và báo thiếu nếu producer chưa chạy. Không cần nhập thêm root ID. Notebook không thay đổi dữ liệu Drive ngoài upload artifact đầu ra đã chọn.
 
@@ -22,7 +23,7 @@ Composed query ghép ảnh + text ngay trong input model. Object có thể searc
 
 Tài liệu này mô tả pipeline offline. Search runtime dùng `search_scope.py` → `RetrievalSystem.search_plan` → `plan_search.py` → backend với `retriever/common/candidate_filter.py`. Scope video/frame được áp dụng trước top-k, không sửa index chung và không yêu cầu build lại embedding khi đổi phạm vi. Pool ID chỉ được giải trong session; không phải tên index/dataset.
 
-Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Notebook 08 kiểm tra bộ ID JPG/map_keyframe/NPY bằng `scripts/keyframe_artifacts.py` trước khi build; object JSON phải khớp frame_idx/timestamp trong map. Notebook 09 đóng gói map vào cùng đường dẫn canonical để notebook 10 nạp trực tiếp. ASR transcript rỗng vẫn cần ZIP rỗng từ notebook 07; thiếu transcript không được coi là transcript rỗng.
+Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Notebook chuẩn bị 08 kiểm tra bộ ID JPG/map_keyframe/NPY bằng `scripts/keyframe_artifacts.py` trước khi build; object JSON phải khớp frame_idx/timestamp trong map. Notebook 09 đóng gói map vào cùng đường dẫn canonical để notebook 10 nạp trực tiếp. ASR transcript rỗng vẫn cần ZIP rỗng từ notebook 07; thiếu transcript không được coi là transcript rỗng.
 
 Mapping gần biên khi segment không có frame đại diện là chủ đích; không xóa fallback để chỉ giữ frame nằm trong shot.
 
@@ -163,8 +164,7 @@ Nếu log notebook hiện `_vllm_vllm` rồi báo thiếu vector, cập nhật
 `src/embedding_extraction/pipeline/extract_embeddings.py` trong checkout Kaggle;
 đó là lỗi đường dẫn output, không chứng minh ZIP keyframe hỏng. Lỗi extraction
 Qwen được truyền ra CLI để job không báo thành công khi chưa ghi đủ vector.
-Notebook host build lại visual FAISS và cache từ vector vừa tải mỗi lần chạy
-cell chuẩn bị index, tránh dùng index của range cũ. Khi tự build lại FAISS ngoài
+Notebook chuẩn bị 08 build visual FAISS và cache từ vector vừa tải. Host 11 chỉ load bộ đã index; không build lại khi khởi động. Khi tự build lại FAISS ngoài
 notebook, cần build lại cache cùng lần để giữ đúng thứ tự vector/metadata.
 
 Chạy từ thư mục `backend/` sau khi có embedding `.npy` và map CSV:
@@ -270,6 +270,6 @@ Script in ra URL, index name và số document trước khi vào vòng nhập qu
 
 ## Chạy dịch vụ
 
-Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_build_indexes_host_backend_kaggle.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
+Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_download_build_backend_bundle_kaggle.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
 
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
