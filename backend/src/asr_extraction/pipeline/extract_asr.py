@@ -7,7 +7,6 @@ from pathlib import Path
 
 from faster_whisper import WhisperModel
 
-
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
 
 
@@ -74,20 +73,26 @@ class ExtractASRPipeline:
             vad_filter=self.vad_filter,
         )
         records = []
-        for segment in segments:  # Faster-Whisper starts inference while iterating.
-            text = segment.text.strip()
-            start = float(segment.start)
-            end = float(segment.end)
-            if not text:
-                continue
-            if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
-                raise ValueError(f"Invalid ASR timestamps in {video_path}: {start}, {end}")
-            records.append({
-                "video_id": video_path.stem,
-                "start": start,
-                "end": end,
-                "transcript": text,
-            })
+        from scripts.progress import bar
+        duration = float(getattr(_info, 'duration', 0) or 0)
+        self.logger.info('Transcribing %s | duration=%.1fs', video_path.name, duration)
+        with bar(total=duration, desc=f'ASR {video_path.stem}', position=1, unit='s', leave=False) as progress_bar:
+            for segment in segments:  # Faster-Whisper starts inference while iterating.
+                text = segment.text.strip()
+                start = float(segment.start)
+                end = float(segment.end)
+                if not text:
+                    continue
+                if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+                    raise ValueError(f"Invalid ASR timestamps in {video_path}: {start}, {end}")
+                records.append({
+                    "video_id": video_path.stem,
+                    "start": start,
+                    "end": end,
+                    "transcript": text,
+                })
+                progress_bar.update(max(0, min(end, duration) - progress_bar.n))
+            progress_bar.update(max(0, duration - progress_bar.n))
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_path = output_path.with_suffix(".json.tmp")

@@ -345,7 +345,7 @@ export default function SearchBar({
                 aria-label={reasoningEnabled ? "Disable Reasoning" : "Enable Reasoning"}
                 title={
                   reasoningEnabled
-                    ? "Assistant uses tools to search and inspect frames"
+                    ? "Assistant plans searches and filters using available sources"
                     : "Enable assistant chat and tool use"
                 }
                 onClick={() => onReasoningToggle?.(!reasoningEnabled)}

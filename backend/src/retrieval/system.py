@@ -184,7 +184,7 @@ class RetrievalSystem:
             ),
             model_key,
         )
-        return self.rerank_results(query, result), plan
+        return result, plan
 
     def search_temporal(
         self,
@@ -292,9 +292,6 @@ class RetrievalSystem:
         """Shared scoped-plan pipeline used by manual and agent API requests."""
         from src.retrieval.plan_search import search_plan
         result = search_plan(plan, self, paths, scope, session, image_paths)
-        # Object/OCR/ASR/temporal scores have distinct evidence contracts.
-        if getattr(self, 'reranker', None) and plan.mode in ('semantic', 'hierarchical'):
-            return self.reranker.rerank(' '.join(plan.visual_queries) if plan.visual_queries is not None else plan.query, result, image_paths)
         return result
 
     def rerank_results(self, query, result, references=None):
@@ -304,8 +301,6 @@ class RetrievalSystem:
 
     def run_search(self, **kwargs):
         result, plan = self.orchestrator.run_search(**kwargs)
-        if kwargs.get('mode') in ('semantic', 'hierarchical', 'auto') and not any(result.get('matched_sequence', [])):
-            result = self.rerank_results(kwargs.get('query'), result)
         return result, plan
 
     def object_annotations(self, video, frame, conditions=None):

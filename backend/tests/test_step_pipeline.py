@@ -14,6 +14,33 @@ from src.retrieval.search_scope import ResolvedScope
 
 
 class StepPipelineTests(unittest.TestCase):
+    def test_one_step_ocr_requires_no_visual_context_or_rerank(self):
+        from src.retrieval.execution_progress import observer
+        import pandas as pd
+        calls, events = [], []
+        def retrieve(query, limit, **kwargs):
+            calls.append((query, limit))
+            return [dict(video_id='v', keyframe_id=1, ocr_score=2.)]
+        system = SimpleNamespace(orchestrator=SimpleNamespace(
+            mapped_search=SimpleNamespace(),
+            ocr_search_pipeline=SimpleNamespace(search=retrieve,
+                repository=SimpleNamespace(es=SimpleNamespace())),
+            _enrich_ocr_hits=lambda hits, limit: pd.DataFrame(hits)))
+        plan = SearchPlan(mode='pipeline', direction='bottom_up', top_k=20,
+            steps=[dict(id='text',action='retrieve',source='ocr',queries=['COFFEE'],limit=20)])
+        token = observer.set(events.append)
+        try:
+            result = search_plan(plan, system, None, ResolvedScope(None, None))
+        finally:
+            observer.reset(token)
+        self.assertEqual(calls, [('COFFEE',20)])
+        self.assertEqual(result.keyframe_id.tolist(), [1])
+        self.assertEqual([e['status'] for e in events], ['running','completed'])
+        self.assertIsNone(observer.get())
+        self.assertEqual(events[-1]['output_count'],1)
+        for mode in ['semantic','ocr','asr']:
+            self.assertEqual(SearchPlan(mode=mode,query='q').steps, [])
+
     def test_pooling_is_bounded_and_favors_best_segment(self):
         score, attention = pool_context([0.2, 0.5, 0.8], 0.1)
         self.assertGreater(attention[-1], 0.95)

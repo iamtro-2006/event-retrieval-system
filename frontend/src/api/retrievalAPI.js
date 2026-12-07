@@ -10,6 +10,7 @@ const resolveMediaUrl = createMediaUrlResolver({
   mediaBases: {
     keyframes: import.meta.env?.VITE_KEYFRAMES_BASE_URL,
     videos: import.meta.env?.VITE_VIDEOS_BASE_URL,
+    masks: import.meta.env?.VITE_MASKS_BASE_URL,
     mapKeyframes: import.meta.env?.VITE_MAP_KEYFRAMES_BASE_URL,
   },
 });
@@ -677,7 +678,7 @@ export function normalizeResults(results, fallbackDataset = "") {
       model_key: item.model_key || raw.model_key || "",
       search_mode: item.search_mode || raw.search_mode || "",
       show_masks: Boolean(item.show_masks ?? raw.show_masks),
-      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? raw.mask_annotations),
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? raw.mask_annotations, collection),
       rerank_status: item.rerank_status ?? raw.rerank_status ?? "disabled",
       rerank_score: item.rerank_score ?? raw.rerank_score ?? null,
       retrieval_score: item.retrieval_score ?? raw.retrieval_score ?? null,
@@ -738,7 +739,7 @@ function normalizeMatchedSequence(sequence, parentCollection = "") {
 
     return {
       ...item,
-      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? item.raw?.mask_annotations),
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? item.raw?.mask_annotations, collection),
       collection,
       id: `${baseId}-${index}`,
       sub_query_idx: safeNumber(item.sub_query_idx, index),
@@ -930,6 +931,7 @@ export async function transcribeSpeech(blob) {
 // Send the current results to the backend for VLM reranking.
 // ─────────────────────────────────────────────────────────────────────────────
 export async function rerankResults({
+  dataset = "v3c",
   results,
   query,
   searchMode = "semantic",
@@ -937,6 +939,7 @@ export async function rerankResults({
   topK = 20,
 }) {
   const payload = {
+    dataset,
     results,
     query,
     search_mode: searchMode,
@@ -964,7 +967,7 @@ export async function rerankResults({
   }
 
   const data = await response.json();
-  const normalizedResults = normalizeResults(data.results ?? []);
+  const normalizedResults = normalizeResults(data.results ?? [], dataset);
 
   console.table({
     mode: "rerank",
@@ -975,17 +978,19 @@ export async function rerankResults({
 
   return {
     query: data.query,
+    rerankStatus: data.rerank_status,
     latencyMs: data.latency_ms ?? null,
     count: data.count ?? 0,
     results: normalizedResults,
   };
 }
 
-export function normalizeMaskAnnotations(annotation) {
+export function normalizeMaskAnnotations(annotation, dataset = "v3c") {
   if (!annotation?.objects?.length || !(annotation.image_size?.width > 0 && annotation.image_size?.height > 0)) return null;
-  const objects = annotation.objects.filter(object => object.mask_url && object.bbox?.length === 4).map(object => ({
+  const objects = annotation.objects.filter(object => object.mask_url || object.mask_rel_path).map(object => ({
     ...object,
-    mask_url: /^(https?:|data:image\/)/.test(object.mask_url) ? object.mask_url : apiUrl(object.mask_url),
+    mask_url: /^data:image\//.test(object.mask_url) ? object.mask_url
+      : resolveMediaUrl(dataset, "masks", object.mask_rel_path, object.mask_url),
   }));
   return objects.length ? { ...annotation, objects } : null;
 }

@@ -22,7 +22,7 @@ Luồng chính dùng Qwen3-VL-Embedding-2B/vLLM 1024 chiều cho keyframe, shot 
 
 Composed search đưa ảnh tham chiếu và text vào cùng một input Qwen, tạo một vector. Object extraction nằm trong `src/object_extraction/`; schema JSON duy nhất chứa instance/mask/màu và counts. ObjectStore ở `src/retrieval/objects.py` giải điều kiện loại/màu/số lượng trước recall và top-k. API object/mask nằm trong `api/routers/objects.py`; `system.py` là facade. Không dùng điểm object đồng nhất làm độ tin cậy.
 
-Reranker HTTP Qwen3-VL-Reranker-2B do facade điều phối sau semantic/hierarchical. GPU 0 giữ embedding, GPU 1 giữ reranker; giữ nguyên candidate và retrieval_score, thêm rerank_score. Lỗi dịch vụ trả toàn bộ thứ tự cũ với trạng thái fallback. YOLOE-26x chạy offline riêng. API CPU có requirements-retrieval.txt, object có requirements-objects.txt, vLLM có requirements-vllm.txt; không cài chồng ba môi trường.
+Reranker HTTP Qwen3-VL-Reranker-2B chỉ chạy khi người dùng yêu cầu hoặc bấm Rerank; retrieval không tự gọi sau semantic/hierarchical. GPU 0 giữ embedding, GPU 1 giữ reranker; giữ nguyên candidate và retrieval_score, thêm rerank_score. Lỗi dịch vụ trả toàn bộ thứ tự cũ với trạng thái fallback. YOLOE-26x chạy offline riêng. API CPU có requirements-retrieval.txt, object có requirements-objects.txt, vLLM có requirements-vllm.txt; không cài chồng ba môi trường.
 
 Drive sources ở `configs/drive_sources.json`. JPG keyframe, Qwen vector, scenes và map là các nguồn riêng. Map canonical: `map_data/map_keyframe`, `map_data/map_shot`, `map_data/map_asr`. Reranker và composed search cần tải ảnh thật; overlay cần tải mask. Không chỉ tải index.
 
@@ -858,3 +858,15 @@ luôn là `retrieval_system.search_<ten>(...)`.
 ## Explicit retrieval steps
 
 API schemas: `api/schemas/retrieval_steps.py`; scope/session resolution: `retrieval/search_scope.py`; dispatch facade: `system.py` -> `plan_search.py`; request-local typed pools: `step_pipeline.py`; fixed unit scale/missing-context/softmax pooling: `context_scoring.py`; segment/vector access: `hierarchical.py`. API modules serialize trace and evidence; retrieval modules do not emit UI/HTTP objects. Pipeline outputs remain frame pools and preserve outer scope. See HIERARCHICAL_SEARCH.md for direction, source and score contracts.
+
+
+Request-local execution progress lives in `retrieval/execution_progress.py`.
+`step_pipeline.py` emits operational action/status/count events; `api/routers/plans.py`
+transports them over the existing agent stream. Retrieval never knows the HTTP
+queue or frontend labels. Explicit reranking enters through the system facade;
+manual retrieval and composed search do not append it automatically.
+
+Repeated notebook setup and Drive mechanics live in `scripts/notebook_runtime.py`;
+`scripts/notebook_progress.py` renders worker output. Notebooks retain configuration,
+phase order and artifact-specific validation. Shared helpers do not decide ranges
+or overwrite explicit Drive source IDs.

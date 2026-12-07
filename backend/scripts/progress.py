@@ -1,12 +1,14 @@
 """CLI progress with a newline event protocol for notebook widget rendering."""
 
 import json
-import sys
 import logging
+import os
+import sys
 import threading
+
 from tqdm.auto import tqdm
 
-NOTEBOOK_EVENTS = False
+NOTEBOOK_EVENTS = os.environ.get('ERS_NOTEBOOK_PROGRESS') == '1'
 PREFIX = "ERS_EVENT "
 _OUTPUT_LOCK = threading.Lock()
 

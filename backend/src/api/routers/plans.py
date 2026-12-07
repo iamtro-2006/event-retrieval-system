@@ -18,9 +18,13 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
-
-from src.api.schemas.retrieval_steps import ObjectCondition, RetrievalStep, validate_steps
+from src.api.schemas.retrieval_steps import (
+    ObjectCondition,
+    RetrievalStep,
+    validate_steps,
+)
 from src.retrieval.search_scope import SCOPE_MODES, completed_pool, resolve_scope
+
 
 def get_dataset_resources(request, dataset):
     from src.api.legacy.deps import get_dataset_resources as resolve
@@ -37,6 +41,61 @@ log = logging.getLogger(__name__)
 ROOT = Path(os.environ.get('SEARCH_STATE_ROOT', Path(__file__).resolve().parents[4] / 'data' / 'search_state'))
 LOCK = RLock()
 TASKS = {}
+
+
+class RerankRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    dataset: Literal['v3c', 'lhe'] = 'v3c'
+    query: str = Field(min_length=1, max_length=4000)
+    results: list[dict] = Field(min_length=1, max_length=500)
+    search_mode: str = 'semantic'
+    top_candidate: Literal[1.0] = 1.0
+    top_k: int | None = Field(default=None, ge=1, le=500)
+
+
+@router.post('/api/rerank')
+def rerank_current_results(payload: RerankRequest, request: Request):
+    """Explicit reranking only; resolve server metadata rather than client media paths."""
+    import pandas as pd
+    from src.api.routers.search import _records_from_df
+
+    if not payload.query.strip():
+        raise HTTPException(422, 'A reranking instruction is required')
+    system, _config, _paths = get_dataset_resources(request, payload.dataset)
+    if not getattr(system, 'reranker', None):
+        raise HTTPException(503, 'Reranker is not enabled on this backend')
+    originals, rows = {}, []
+    for item in payload.results:
+        if item.get('matched_sequence'):
+            raise HTTPException(422, 'Reranking supports individual frames, not sequences')
+        try:
+            video = str(item['video_id'])
+            frame = int(item.get('frame_id', item.get('keyframe_id')))
+        except (KeyError, ValueError, TypeError):
+            raise HTTPException(422, 'Every candidate needs a video_id and frame_id')
+        key = (video, frame)
+        if key in originals:
+            raise HTTPException(422, 'Duplicate frame candidates')
+        metadata = system.orchestrator.index.metadata_row_for_ocr_hit(video, str(frame))
+        if metadata is None:
+            raise HTTPException(422, f'Candidate is not in {payload.dataset}: {video}/{frame}')
+        originals[key] = item
+        rows.append(dict(metadata, retrieval_score=item.get('retrieval_score', item.get('similarity', 0))))
+    started = time.monotonic()
+    ranked = _run_or_503(lambda: system.rerank_results(payload.query, pd.DataFrame(rows)), feature_name='rerank')
+    output = []
+    for row in _records_from_df(ranked):
+        key = (str(row['video_id']), int(row['keyframe_id']))
+        if key not in originals:
+            raise HTTPException(502, 'Reranker returned an unexpected candidate')
+        output.append({**originals[key], **{name: row[name] for name in
+            ('rerank_score', 'rerank_status', 'rank', 'display_rank', 'original_rank') if name in row}})
+    identities = {(str(row['video_id']), int(row.get('frame_id', row.get('keyframe_id')))) for row in output}
+    if len(output) != len(originals) or identities != set(originals):
+        raise HTTPException(502, 'Reranker must preserve every candidate')
+    return {'results': output, 'count': len(output), 'query': payload.query,
+            'search_mode': payload.search_mode, 'latency_ms': round((time.monotonic()-started)*1000),
+            'rerank_status': 'fallback' if any(row.get('rerank_status') == 'fallback' for row in output) else 'completed'}
 
 
 class SearchPlan(BaseModel):
@@ -490,8 +549,22 @@ class RealTools:
         try:
             plan = SearchPlan.model_validate(entry['plan'])
             entry['resolved_scope'] = resolve_scope(plan, self.session, self.video_ids).describe(plan)
-            entry['records'], entry['results'] = execute(plan,
-                self.system, self.paths, self.video_ids, self.session, entry.get('image_paths', self.image_paths))
+            from src.retrieval.execution_progress import observer
+            sink = getattr(self, 'progress_sink', None)
+            token = observer.set(lambda event: sink({'type': 'search_step', 'plan_id': entry['id'], **event}) if sink else None)
+            try:
+                direct = plan.mode != 'pipeline'
+                if direct and sink:
+                    sink({'type': 'search_step', 'plan_id': entry['id'], 'id': 'search',
+                          'action': 'retrieve', 'source': 'visual' if plan.mode in ('semantic', 'similarity') else plan.mode,
+                          'status': 'running'})
+                entry['records'], entry['results'] = execute(plan,
+                    self.system, self.paths, self.video_ids, self.session, entry.get('image_paths', self.image_paths))
+                if direct and sink:
+                    sink({'type': 'search_step', 'plan_id': entry['id'], 'id': 'search',
+                          'action': 'retrieve', 'status': 'completed', 'output_count': len(entry['results'])})
+            finally:
+                observer.reset(token)
             entry['step_trace'] = plan._execution_trace
             entry['rerank_status'] = 'fallback' if any(r.get('rerank_status') == 'fallback' for r in entry['records']) else ('completed' if any(r.get('rerank_status') == 'completed' for r in entry['records']) else 'disabled')
             entry['status'] = 'completed'
@@ -584,6 +657,8 @@ async def chat(payload: ChatRequest, request: Request):
                     stored.write_bytes(image.read_bytes())
                     images.append(str(stored))
                 tools = RealTools(session, system, paths, images)
+                loop = asyncio.get_running_loop()
+                tools.progress_sink = lambda event: loop.call_soon_threadsafe(queue.put_nowait, event)
                 server_top_k_limit = int(config.get('search', {}).get('max_top_k', 500))
                 tools.top_k_limit = min(payload.top_k_limit, server_top_k_limit, 500)
                 tools.color_cells = payload.color_cells

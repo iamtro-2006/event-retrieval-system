@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import zipfile
 
 import numpy as np
@@ -19,6 +19,10 @@ NOTEBOOKS = Path(__file__).resolve().parents[1] / "notebooks"
 
 class ShotNotebookStageTests(unittest.TestCase):
     def setUp(self):
+        widget = patch('tqdm.notebook.tqdm', Mock(side_effect=lambda items, **kwargs: items,
+                                                 write=lambda *args, **kwargs: None))
+        widget.start()
+        self.addCleanup(widget.stop)
         notebook = json.loads(
             (NOTEBOOKS / "03_embed_shots_qwen_vllm_kaggle.ipynb").read_text(
                 encoding="utf-8"
@@ -95,6 +99,7 @@ class ShotNotebookStageTests(unittest.TestCase):
                 DATA=data,
                 DATASET="V3C",
                 WORK=root,
+                runtime=SimpleNamespace(stage="download"),
                 Path=Path,
                 VIDEOS=videos,
                 jobs=[{"video_id": v, "remote_path": v + ".mp4"} for v in videos],
@@ -125,6 +130,7 @@ class ShotNotebookStageTests(unittest.TestCase):
             )
             with (
                 patch("httpx.get", return_value=response),
+                patch("tqdm.notebook.tqdm", Mock(side_effect=lambda items, **kwargs: items, write=lambda *args, **kwargs: None)),
                 patch("scripts.notebook_progress.run_logged", side_effect=run),
             ):
                 for source in self.stages:

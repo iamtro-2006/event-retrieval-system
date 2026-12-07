@@ -49,3 +49,12 @@ test("Stop passes the AbortSignal through to fetch", async (t) => {
   };
   await assert.rejects(streamAgentChat({}, { signal: controller.signal, onEvent() {} }), { name: "AbortError" });
 });
+
+
+test("execution updates stay chronological across several plans", async () => {
+  const { activityTimeline } = await import("../src/utils/agentActivity.js");
+  const item = {tools: [{name:"run_next_plan",order:0}, {name:"run_next_plan",order:2}],
+    steps: [{key:"a:frames",action:"retrieve",order:1,status:"completed"}, {key:"b:frames",action:"retrieve",order:3,status:"running"}]};
+  assert.deepEqual(activityTimeline(item).map(x=>x.order),[0,1,2,3]);
+  assert.equal(activityTimeline(item).at(-1).data.status,"running");
+});

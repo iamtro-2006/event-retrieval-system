@@ -87,7 +87,7 @@ def validate_sources(root, ranges, sources):
         validate_frame_reference,
     )
     from src.object_extraction.schema import validate
-    from src.retrieval.segment_data import SHOT_PROFILE
+    from src.retrieval.segment_data import SUPPORTED_SHOT_PROFILES
 
     root = Path(root)
     if (
@@ -141,7 +141,7 @@ def validate_sources(root, ranges, sources):
                 ).read_text()
             )
             if (
-                shot_meta["profile"] != SHOT_PROFILE
+                shot_meta["profile"] not in SUPPORTED_SHOT_PROFILES
                 or shot_meta["scene_sha256"]
                 != digest(root / "scenes" / upper / f"{video}.scenes.txt")
                 or shot_meta["video_size"]

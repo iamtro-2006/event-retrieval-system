@@ -3,15 +3,14 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from src.utils.config import resolve_data_path
 
 import cv2
 from PIL import Image
-from tqdm import tqdm
-
+from scripts.progress import progress as tqdm
 from src.ocr_extraction.models.dataset import build_loader
 from src.ocr_extraction.models.engine import load_ocr_model
 from src.ocr_extraction.models.qwen_engine import extract_text_lines, load_qwen_model
+from src.utils.config import resolve_data_path
 
 
 class ExtractOCRPipeline:
@@ -184,7 +183,7 @@ class ExtractOCRPipeline:
 
         data: dict[str, list] = {}
 
-        for batch in tqdm(loader, desc=f"OCR {video_dir.name}", leave=False):
+        for batch in tqdm(loader, desc=f"OCR {video_dir.name}", leave=False, position=1):
             if not batch:
                 continue
 

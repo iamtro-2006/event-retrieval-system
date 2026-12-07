@@ -1,18 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
 import gc
 import logging
+from pathlib import Path
 
 import cv2
 import numpy as np
 import torch
 from PIL import Image
-from tqdm import tqdm
-
+from scripts.progress import bar as tqdm
 from src.embedding_extraction.models.backends.base import LoadedModel
 from src.embedding_extraction.models.registry import load_model as _load_model
-
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -112,6 +110,7 @@ def encode_keyframe_images(
 	for start in tqdm(
 		range(0, len(image_paths), batch_size),
 		desc="Embed keyframes",
+		position=1,
 		unit="batch",
 	):
 		batch_paths = image_paths[start:start + batch_size]

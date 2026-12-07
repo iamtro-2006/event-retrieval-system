@@ -34,3 +34,12 @@ backend/notebooks/.resolve-output.txt
 
 # Local SAM3 notebook overlays, instance masks and reports.
 **/sam3_output/
+
+# Disposable local runtimes, dependency overlays and generated previews.
+.cache/
+.video-tools/
+.venvs/
+.venv/
+.ipynb_checkpoints/
+.coverage
+htmlcov/

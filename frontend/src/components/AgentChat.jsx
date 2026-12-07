@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Bot, Check, ChevronRight, LoaderCircle, Plus, Users, Wrench, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
+import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline } from "../utils/agentActivity";
 import AssistantMarkdown from "./AssistantMarkdown";
 import "./AgentChat.css";
 
@@ -147,10 +148,9 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     feedbackParentPool.current = null;
     selectedPool.current = null;
     setPoolSelection(null);
-    if (!parentPoolId) onResults([], message, null);
     follow.current = true;
     onOpenChange(true);
-    setBusy(true); setError(""); setPhase("Connecting…"); onBusyChange(true);
+    setBusy(true); setError(""); setPhase("Đang chuẩn bị tìm kiếm"); onBusyChange(true);
     function updateAssistant(update) {
       setMessages((items) => items.map((item) => item.id === id ? update(item) : item));
     }
@@ -159,7 +159,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (controller.signal.aborted) return;
       setMessages((items) => [...items.slice(-30), { id: `${id}-user`, role: "user", text: message,
         imageCount: images.length, frameCount: frameIds.length },
-        { id, role: "assistant", text: "", tools: [], workers: [] }]);
+        { id, role: "assistant", text: "", tools: [], workers: [], steps: [] }]);
       onAccepted();
       await streamAgentChat({ message, dataset, provider, model: provider === "codex" ? model || null : null,
         session_id: session.current, parent_pool_id: parentPoolId, top_k: topK, top_k_limit: topK, video_ids: videoIds,
@@ -211,17 +211,28 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
               return { ...item, tools };
             });
           }
-          else if (event.type === "status") setPhase(event.message);
+          else if (event.type === "search_step") {
+            setPhase(stepTitle(event));
+            updateAssistant(item => {
+              const key = `${event.plan_id}:${event.id}`;
+              const steps = item.steps || [];
+              return { ...item, steps: steps.some(step => step.key === key)
+                ? steps.map(step => step.key === key ? { ...step, ...event } : step)
+                 : [...steps, { ...event, key, order: item.tools.length + steps.length }] };
+            });
+          }
+          else if (event.type === "status") setPhase(phaseTitle(event.message));
           else if (event.type === "delta") updateAssistant((item) => ({ ...item, text: item.text + event.text }));
           else if (event.type === "tool_start") {
-            setPhase(`Calling ${event.name}…`);
-            updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true }] }));
+            setPhase(toolTitle(event.name));
+            updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));
           } else if (event.type === "tool_end") {
-            setPhase("Reading tool result…");
+            setPhase("Đang tổng hợp kết quả");
             updateAssistant((item) => {
               const index = item.tools.findIndex((tool) => tool.name === event.name && tool.running);
               return { ...item, tools: item.tools.map((tool, i) => i === index ? { ...tool, running: false,
-                success: event.success, count: event.count, error: event.error } : tool) };
+                success: event.success, count: event.count, error: event.error } : tool),
+                steps: (item.steps || []).map(step => event.success === false && step.status === "running" ? { ...step, status: "failed" } : step) };
             });
           } else if (event.type === "worker_start") {
             setPhase("Agents working in parallel…");
@@ -234,7 +245,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             onResults(event.results, event.query, event.plan?.mode);
             updateAssistant((item) => ({ ...item, results: event.results }));
           } else if (event.type === "done") {
-            setPhase("Completed");
+            setPhase("Hoàn tất");
             if (session.current) getSearchSession(session.current).then((saved) => {
               if (active.current === controller && mounted.current) setPlans(saved.plans || []);
             }).catch(() => {});
@@ -245,9 +256,10 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (active.current !== controller || !mounted.current) return;
       const stopped = err.name === "AbortError";
       if (!stopped) setError(err.message);
-      setPhase(stopped ? "Stopped" : "Failed");
+      setPhase(stopped ? "Đã dừng" : "Không thể hoàn tất");
       updateAssistant((item) => ({ ...item, text: item.text || (stopped ? "Đã dừng lượt chat." : "Lượt chat chưa hoàn tất."),
         tools: item.tools.map((tool) => tool.running ? { ...tool, running: false, stopped } : tool),
+        steps: (item.steps || []).map(step => step.status === "running" ? { ...step, status: stopped ? "stopped" : "failed" } : step),
         workers: item.workers.map((worker) => worker.running ? { ...worker, running: false, stopped } : worker) }));
     } finally {
       if (active.current === controller && mounted.current) {
@@ -260,45 +272,54 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
 
   return <>
     {open && <section className="agent-panel" aria-label="AI search assistant">
-      <header className="agent-header"><div><Bot size={20} /><div><strong>Assistant activity</strong><small>{dataset.toUpperCase()} · {provider === "demo" ? "scripted demo" : "Codex"} · sequential plans</small></div></div>
-        <div><button type="button" title="New chat" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
+      <header className="agent-header">
+        <div><span className="agent-avatar"><Bot size={18} /></span><div><strong>Trợ lý tìm kiếm</strong><small>{dataset.toUpperCase()} · {provider === "demo" ? "Demo" : "Codex"}</small></div></div>
+        <div><button type="button" title="Cuộc trò chuyện mới" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
           <button type="button" aria-label="Close AI chat" onClick={() => onOpenChange(false)}><X size={17} /></button></div>
       </header>
-      <div className="agent-scope-history" aria-label="Phạm vi tìm kiếm">
-        <small>Giới hạn: {dataset.toUpperCase()} · {videoIds?.length ? `Video: ${videoIds.join(", ")}` : "Tất cả video"}</small>
-        {plans.map((entry) => {
+      {plans.length > 0 && <details className="agent-history">
+        <summary>Các nhóm kết quả <span>{plans.filter(plan => plan.status === "completed").length}</span></summary>
+        <div className="agent-pool-list">{plans.map(entry => {
           const scope = entry.resolved_scope || entry.plan || {};
-          const labels = { dataset: "Dataset trong giới hạn đã chọn", videos: "Các video chỉ định", pool_frames: "Trong các frame của pool", pool_videos: "Trong các video của pool" };
-          const source = plans.find((candidate) => candidate.id === scope.scope_pool_id);
-          return <details key={entry.id}>
-            <summary>{entry.plan?.label || "Search"} · {labels[scope.scope || "dataset"]} · {entry.status}</summary>
-            {source && <p>Pool nguồn: {source.plan?.label}</p>}
-            {scope.video_ids && <p>Video: {scope.video_ids.join(", ") || "Phạm vi rỗng"}</p>}
-            {scope.frame_count != null && <p>{scope.frame_count} frame trong phạm vi</p>}
-            {entry.status === "completed" && <button type="button" disabled={busy} onClick={() => showPool(entry)}>Xem kết quả</button>}
-          </details>;
-        })}
-      </div>
+          const scopeNames = { dataset: "Bộ dữ liệu", videos: "Video đã chọn", pool_frames: "Ảnh trong nhóm", pool_videos: "Video trong nhóm" };
+          return <button key={entry.id} type="button" className={poolSelection === entry.id ? "is-selected" : ""}
+            disabled={entry.status !== "completed" || busy} onClick={() => showPool(entry)}>
+            <span>{entry.plan?.label || "Kết quả tìm kiếm"}<small>{scopeNames[scope.scope || "dataset"]} · {planStatus(entry.status)}</small></span>
+            <span>{entry.results?.length ?? entry.count ?? ""}<ChevronRight size={13} /></span>
+          </button>;
+        })}</div>
+      </details>}
       <div className="agent-messages" ref={viewport} onScroll={() => {
         const node = viewport.current; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
       }}>
         {!messages.length && <div className="agent-empty"><div className="agent-empty-icon"><Bot size={29} /></div>
-          <h2>Bắt đầu từ thanh search</h2><p>Chọn gợi ý để điền vào thanh chính, sau đó nhấn gửi.</p>
-          {["Tìm một cảnh ngoài trời và xem thử các ảnh", "Tìm theo shot và ASR rồi cho tôi chọn pool", "Tìm hình ảnh trước rồi xếp hạng theo bối cảnh"].map((text) =>
+          <h2>Bạn muốn tìm khoảnh khắc nào?</h2><p>Mô tả một cảnh, đính kèm ảnh hoặc tìm tiếp từ nhóm kết quả đang xem.</p>
+          {["Tìm một cảnh ngoài trời và xem thử các ảnh", "Tìm một cảnh có người đang mở cửa xe", "Tìm cảnh có chữ trên biển hiệu"].map((text) =>
             <button key={text} type="button" onClick={() => onCompose(text)}>{text}<ChevronRight size={14} /></button>)}
         </div>}
         {messages.map((item) => <article key={item.id} className={`agent-message is-${item.role}`}>
           <span className="agent-message-label">{item.role === "user" ? "Bạn" : provider === "demo" ? "Demo assistant" : "Codex"}</span>
           {(item.imageCount > 0 || item.frameCount > 0) && <small className="agent-message-label">{item.imageCount || 0} images · {item.frameCount || 0} frame references</small>}
-          {item.tools?.length > 0 && <div className="agent-tools">{item.tools.map((tool, index) => <details key={`${index}-${tool.name}`}
-            className={tool.poolId ? `agent-tool-pool${poolSelection === tool.poolId ? " is-selected" : ""}` : undefined}>
-            <summary className={tool.poolId ? "agent-tool-pool-summary" : undefined}
-              title={tool.poolId ? "Bấm để hiển thị pool do lần chạy này tạo" : undefined}
-              onClick={tool.poolId ? () => { const plan = plans.find((candidate) => candidate.id === tool.poolId); if (plan) showPool(plan); } : undefined}>
-              {tool.running ? <LoaderCircle className="agent-spin" size={13} /> : tool.success ? <Check size={13} /> : <Wrench size={13} />}
-              <code>{tool.name}</code><span>{tool.running ? "running" : tool.stopped ? "stopped" : tool.success ? tool.count == null ? "done" : `${tool.count} kết quả` : "failed"}</span></summary>
-            <pre>{JSON.stringify(displayToolArguments(tool.args), null, 2)}</pre>{tool.error && <p>{tool.error}</p>}
-          </details>)}</div>}
+          {(item.tools?.length > 0 || item.steps?.length > 0) && <details className="agent-thinking" open={busy && item.id === messages.at(-1)?.id ? true : undefined}>
+            <summary>{busy && item.id === messages.at(-1)?.id ? <LoaderCircle className="agent-spin" size={13} /> : <Check size={13} />}
+              <span>{busy && item.id === messages.at(-1)?.id ? phase : "Quá trình tìm kiếm"}</span><ChevronRight size={12} /></summary>
+            <div className="agent-timeline">
+              {activityTimeline(item).map(({ kind, data, key }) => {
+                const running = kind === "tool" ? data.running : data.status === "running";
+                const success = kind === "tool" ? data.success : data.status === "completed";
+                return <div key={key} className={`agent-activity ${running ? "is-running" : ""}`}>
+                  <span className="agent-activity-mark">{running ? <LoaderCircle className="agent-spin" size={12} /> : success ? <Check size={12} /> : <Wrench size={12} />}</span>
+                  <div><span>{kind === "tool" ? toolTitle(data.name) : stepTitle(data)}</span>
+                    {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "đoạn" : "ảnh"}</small>}
+                    {data.poolId && <button type="button" className="agent-pool-link" onClick={() => { const plan = plans.find(candidate => candidate.id === data.poolId); if (plan) showPool(plan); }}>
+                      Xem {data.count ?? ""} kết quả <ChevronRight size={12} /></button>}
+                    {data.error && <p className="agent-inline-error">{data.error}</p>}
+                    {kind === "tool" && <details className="agent-technical"><summary>Chi tiết</summary><pre>{JSON.stringify(displayToolArguments(data.args), null, 2)}</pre></details>}
+                  </div>
+                </div>;
+              })}
+            </div>
+          </details>}
           {item.workers?.length > 0 && <div className="agent-workers">{item.workers.map((worker) => <details key={worker.worker_id}>
             <summary>{worker.running ? <LoaderCircle size={13} className="agent-spin" /> : <Users size={13} />}
               <span>{worker.label}</span><small>{worker.running ? "running" : worker.stopped ? "stopped" : worker.success ? "done" : "failed"}</small></summary>
@@ -312,7 +333,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             Đưa {item.results.length} ảnh vào thanh chính ↗</button>}
         </article>)}
       </div>
-      <footer className="agent-log-footer"><div className="agent-phase" role="status">{busy && <LoaderCircle size={12} className="agent-spin" />}{phase || "Ready"}</div>
+      <footer className="agent-log-footer"><div className="agent-phase" role="status">{busy && <LoaderCircle size={12} className="agent-spin" />}{phase || "Sẵn sàng"}</div>
         {error && <p className="agent-error" role="alert">{error}</p>}
       </footer>
     </section>}

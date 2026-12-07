@@ -157,6 +157,10 @@ class BackendBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing/corrupt"):
                 verify_bundle(destination / "data")
 
+    def test_legacy_windows_are_packaged_with_their_actual_profile(self):
+        with patch(__name__ + '.SHOT_PROFILE', 'six_ordered_frames_12_seconds'):
+            self.test_build_package_relocate_verify_without_building_at_host()
+
     def test_elasticsearch_snapshot_export_and_load_never_seed_documents(self):
         calls = []
 

@@ -42,3 +42,14 @@ test("both backend URL styles resolve on the configured media host within their 
   const local = createMediaUrlResolver({ apiBaseUrl: "http://127.0.0.1:8001" });
   assert.equal(local("v3c", "keyframes", "V3C/video/3.jpg", "/keyframes/V3C/video/3.jpg"), "http://127.0.0.1:8001/keyframes/V3C/video/3.jpg");
 });
+
+
+test('mask PNGs use the independent local host with new metadata or old backend URLs', () => {
+  const resolve = createMediaUrlResolver({apiBaseUrl:'https://api.example',
+    mediaBases:{masks:'http://127.0.0.1:3174/masks'}});
+  const expected='http://127.0.0.1:3174/masks/V3C/00001/000003/2.png';
+  assert.equal(resolve('v3c','masks','V3C/00001/000003/2.png','/api/object-masks/v3c/00001/3/2'),expected);
+  assert.equal(resolve('v3c','masks',null,'https://old-api.example/api/object-masks/v3c/00001/3/2'),expected);
+  assert.equal(resolve('lhe','masks','LHE/LHE01/000003/2.png','/api/object-masks/lhe/LHE01/3/2'),
+    'http://127.0.0.1:3174/masks/LHE/LHE01/000003/2.png');
+});

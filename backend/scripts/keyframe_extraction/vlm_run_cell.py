@@ -3,23 +3,12 @@ sys.path.insert(0, str(SOURCE_ROOT))
 from src.keyframe_extraction.worker_session import VlmWorkerSession
 
 worker_path = SOURCE_ROOT/'vlm_worker.py'
-bars = {}
-
-
-def show_worker_line(line):
-    if re.search(r'\d+%\|', line):
-        stage = line.split(':', 1)[0]
-        payload = {'text/plain': line.rstrip()}
-        if stage not in bars:
-            bars[stage] = display(payload, raw=True, display_id=True)
-        else:
-            bars[stage].update(payload, raw=True)
-    else:
-        print(line, end='', flush=True)
+from scripts.notebook_progress import output_for
+worker_output = output_for(runtime.logs/'keyframes.log')
+show_worker_line = worker_output.feed
 
 
 def extract_video(config, config_path):
-    bars.clear()
     session.extract(config, config_path)
 
 

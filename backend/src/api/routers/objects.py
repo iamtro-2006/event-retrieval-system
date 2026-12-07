@@ -10,7 +10,8 @@ def mask_overlay(document, dataset, video, frame):
     """Serialize only relevant instances; PNGs load when the global toggle is on."""
     return {'image_size': document['image_size'], 'objects': [
         {**{k: obj[k] for k in ('id', 'label', 'primary_color', 'bbox', 'score')},
-         'mask_url': f'/api/object-masks/{dataset}/{video}/{frame}/{obj["id"]}'}
+         'mask_url': f'/api/object-masks/{dataset}/{video}/{frame}/{obj["id"]}',
+         'mask_rel_path': f'{dataset.upper()}/{video}/{frame:06d}/{obj["id"]}.png'}
         for obj in document['objects']]}
 
 @router.get('/api/objects/{dataset}/{video}/{frame}')
@@ -24,6 +25,7 @@ def annotations(dataset: str, video: str, frame: int, request: Request):
         raise HTTPException(404, 'Object annotations are not available for this keyframe')
     for obj in document['objects']:
         obj['mask_url'] = f'/api/object-masks/{dataset}/{video}/{frame}/{obj["id"]}'
+        obj['mask_rel_path'] = f'{dataset.upper()}/{video}/{frame:06d}/{obj["id"]}.png'
     return document
 
 @router.get('/api/object-masks/{dataset}/{video}/{frame}/{instance}')

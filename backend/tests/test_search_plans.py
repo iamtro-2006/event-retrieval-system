@@ -73,6 +73,8 @@ class SearchPlanTests(unittest.TestCase):
                 second, _ = tools.execute('run_next_plan',{})
             self.assertEqual(first['status'],'failed')
             self.assertEqual(second['status'],'completed')
+            from src.retrieval.execution_progress import observer
+            self.assertIsNone(observer.get())
 
 
 if __name__ == '__main__':

@@ -184,3 +184,82 @@ Prebuilt bundle checks: `python -m unittest test_backend_bundle test_notebook_ar
 Object serialization now supports sparse positive counts plus explicit processed_labels. Counts omitted for a processed label mean zero retained detections; an unprocessed label is unknown. Legacy dense counts remain readable. ES indexing must preserve processed_labels independently of positive counts.
 
 ASR bundles may contain a partial index when transcript segments lack embeddings. Preparation/package/host verification warns with indexed/expected counts instead of rejecting incomplete ASR coverage. Source hashes, indexed identities, dimensions, vector/cache alignment and full shot coverage remain validated. Missing ASR segments are not retrieved; selected per-frame ASR context with no indexed links contributes .1. A zero-document ASR index is not enabled by this policy.
+
+
+## Explicit cost and progress policy
+
+Direct semantic, OCR, ASR and object modes are independent searches: no hierarchical
+steps are required. `direction` describes only hierarchical/pipeline execution.
+A bottom_up pipeline can consist of a single frame retrieve whose declared limit
+is no greater than plan.top_k. A plan is an independent strategy/result pool;
+steps are operations within that plan. The planner should generate as many useful,
+distinct executable strategies as the request and ready sources support, up to 6
+plans per registration batch. Detailed queries call for complementary entry
+modalities and direction choices; one multi-step plan does not replace that breadth.
+Simple or ambiguous requests still use one or a few grounded inexpensive plans.
+Avoid duplicate strategies and invented constraints. Minimize redundant operations
+within each plan, not useful independent strategies.
+
+The runtime skill gives multi-step its own planning rule: for each strategy, choose
+one-step or explicit mode=pipeline with dependent typed steps (up to 24). Retrieval,
+filters, map/context attachment, scoring, fusion and selection remain separate
+operations when needed. Detailed requests may use several complementary multi-step
+plans. Multi-plan controls strategy breadth; multi-step controls composition within
+each plan. They are independent and should be used together when useful.
+
+Routes are direct standalone search, top_down context-to-frame search, and
+bottom_up frame-to-context scoring. Top_down can retrieve shot/ASR branches, combine
+them, map to frames, then use necessary OCR/object filters and visual scoring.
+Bottom_up can retrieve/combine visual/OCR/object frame branches or load a pool,
+filter, optionally attach/score selected context and fuse/rank/select. Operations
+are selected and ordered within the validator's contract. Keep one direction per
+pipeline; upward context adds weighted evidence without adding frame candidates.
+No route or query difficulty automatically authorizes reranking.
+
+Planning separates the retrieval task from a plan's evidence strategy. A detailed
+scene or temporal task can use one-step full-description semantic recall, weighted
+semantic multi-query, independent partial-clue/event searches, existing-pool
+object refinement and complementary context pipelines. Do not require every clue
+in one frame or turn descriptive mentions into mandatory OCR/object predicates.
+Missing sampled/detected evidence is not proof of absence. Explicit scope and
+user-mandated hard filters still constrain all alternatives. Partial-clue pools
+must not be presented as complete matches.
+
+Temporal tasks can mix dedicated temporal-mode plans with semantic event/scene
+plans and shot-context plans. Only the sequence strategy applies the dedicated
+ordering/duration contract; semantic or multi-query relevance alone is not proof
+of that order or duration. Keep the full temporal goal for final assessment and
+label clue/event candidates separately from ordered-sequence results.
+
+
+Retrieval never automatically invokes the reranker, including semantic,
+composed and legacy facade paths. Only an explicitly requested pipeline `rerank`
+step or the UI Rerank button invokes it. `POST /api/rerank` resolves candidate
+identities against server metadata, accepts one dataset and rejects duplicate,
+unknown or sequence candidates. It preserves the entire input pool even if
+`top_k` is smaller. Retrieval and rerank scores remain separate. A failed reranker
+preserves input order with `rerank_status=fallback`; a malformed subset is rejected.
+
+Agent streaming includes `search_step` operational events (plan_id, step ID,
+action/source, running/completed, counts). These are execution updates, not private
+model reasoning. They use a request-local observer and the existing NDJSON stream.
+The client renders a compact timeline, with tool arguments inside collapsed details.
+It keeps the displayed results during submission, inference and errors; a newly
+published pool commits the replacement and scrolls the result pane to the top.
+
+Legacy shot artifacts with profile `six_ordered_frames_12_seconds` remain readable
+with their original map_shot windows. New extraction uses
+`eight_ordered_frames_per_original_shot`. Segment indexes record each video's
+actual profile; scene hashes, video sizes and profile agreement remain mandatory.
+Supporting old artifacts does not turn a 12-second window into a whole-shot vector.
+
+
+Object mask media can be hosted independently from the search API, like keyframes.
+Search annotations include `mask_rel_path=DATASET/video/frame-six-digits/instance.png`.
+The frontend resolves it through `VITE_MASKS_BASE_URL` (local data host: port 3174,
+root `data/`, CORS enabled); it also recognizes existing `/api/object-masks/...`
+URLs for prebuilt hosts returning the earlier metadata shape. Annotation metadata
+comes from the search API, but PNG bytes can come entirely from the media host.
+The overlay renders segmentation pixels without a bounding-box substitute.
+The prebuilt bundle and object ZIP already include canonical `data/masks/` files;
+hosting those files locally requires downloading the matching mask artifacts.

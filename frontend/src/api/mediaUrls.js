@@ -1,6 +1,7 @@
 const MEDIA_DIRECTORIES = {
   keyframes: "keyframes",
   videos: "videos",
+  masks: "masks",
   mapKeyframes: "map-keyframes",
 };
 
@@ -22,6 +23,13 @@ function relativePathFromUrl(url, dataset, directory, apiBaseUrl) {
   if (!url || url === "#") return "";
   try {
     const parts = new URL(url, `${cleanBase(apiBaseUrl)}/`).pathname.split("/").filter(Boolean);
+    if (directory === "masks") {
+      const index = parts.indexOf("object-masks");
+      if (index >= 0 && parts[index + 1]?.toLowerCase() === dataset
+        && /^\d+$/.test(parts[index + 3] || "") && /^\d+$/.test(parts[index + 4] || "")) {
+        return `${parts[index + 2]}/${String(Number(parts[index + 3])).padStart(6, "0")}/${Number(parts[index + 4])}.png`;
+      }
+    }
     const directories = directory === "map-keyframes" ? [directory, "mapkeyframes", "map_keyframes"] : [directory];
     for (let i = 0; i < parts.length - 2; i += 1) {
       const left = parts[i].toLowerCase();

@@ -1,5 +1,7 @@
 """Exercise the notebook's real ZIP/download helpers without Drive or a GPU."""
 import ast
+from functools import partial
+from scripts import prebuilt_archive
 import gc
 import hashlib
 import json
@@ -28,6 +30,10 @@ NOTEBOOK = Path(__file__).resolve().parents[1]/'notebooks/10_host_visual_backend
 def notebook_helpers():
     notebook = json.loads(NOTEBOOK.read_text(encoding='utf-8'))
     namespace = dict(globals())
+    namespace.update({name: getattr(prebuilt_archive, name) for name in
+                      ('archive_digests', 'download_drive_archive', 'extract_data_archive')})
+    namespace['find_drive_archive'] = partial(prebuilt_archive.find_drive_archive,
+                                              filename='event-retrieval-system.zip')
     for cell in notebook['cells']:
         if cell['cell_type'] != 'code':
             continue
@@ -95,15 +101,17 @@ class VisualArchiveNotebookTests(unittest.TestCase):
 
     def test_drive_lookup_only_lists_root_and_backend(self):
         calls = []
-        def listing(config, remote, folder, dirs=False):
+        def listing(config, remote, folder, dirs=False, **kwargs):
             calls.append((folder, dirs))
             return ([dict(Name='backend', ID='folder')] if dirs else
                     [dict(Name='event-retrieval-system.zip', ID='zip-id', Size=123)])
-        self.ns['rclone_json'] = listing
+        active = patch.object(prebuilt_archive, 'rclone_json', side_effect=listing)
+        active.start()
+        self.addCleanup(active.stop)
         source = self.ns['find_drive_archive']('config', 'remote:', 'root')
         self.assertEqual(source['ID'], 'zip-id')
         self.assertEqual(calls, [('root', True), ('folder', False)])
-        self.ns['rclone_json'] = lambda *args: []
+        prebuilt_archive.rclone_json.side_effect = lambda *args, **kwargs: []
         with self.assertRaisesRegex(RuntimeError, 'backend folder'):
             self.ns['find_drive_archive']('config', 'remote:', 'root')
 
@@ -116,7 +124,9 @@ class VisualArchiveNotebookTests(unittest.TestCase):
         def download(command, size):
             calls.append(command)
             Path(command[command.index('zip-id')+1]).write_bytes(content)
-        self.ns['stream_rclone'] = download
+        active = patch.object(prebuilt_archive, 'stream_rclone', side_effect=download)
+        active.start()
+        self.addCleanup(active.stop)
         run = self.ns['download_drive_archive']
         run(source, target, 'config', 'remote:', 'root')
         self.assertIn('copyid', calls[0])

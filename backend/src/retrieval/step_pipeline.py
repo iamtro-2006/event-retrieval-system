@@ -1,16 +1,15 @@
 """Request-local pool operations. No API serialization or online artifact building."""
 
+import logging
 from copy import deepcopy
 from dataclasses import dataclass
-import logging
 
 import numpy as np
 import pandas as pd
-
-from src.retrieval.context_scoring import normalized_weights, SCORING_PROFILE
-from src.retrieval.search_scope import completed_pool
+from src.retrieval.context_scoring import SCORING_PROFILE, normalized_weights
+from src.retrieval.execution_progress import emit_step
 from src.retrieval.retriever.common.candidate_filter import frame_allowed
-
+from src.retrieval.search_scope import completed_pool
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +101,7 @@ def run_steps(plan, system, scope, session=None, image_paths=None):
             "input_count": before,
             "limit": step.limit,
         }
+        emit_step(id=step.id, action=step.action, source=step.source, status='running', input_count=before)
         if step.action == "load":
             source = completed_pool(session, step.pool_id)
             rows = []
@@ -398,6 +398,7 @@ def run_steps(plan, system, scope, session=None, image_paths=None):
             for row in pool.rows:
                 row["scoring_profile"] = SCORING_PROFILE
         report.update(output_count=len(pool.rows), level=pool.level)
+        emit_step(**report, status='completed')
         trace.append(report)
         log.info(
             "Step %s action=%s level=%s input=%d output=%d",

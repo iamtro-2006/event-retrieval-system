@@ -4,14 +4,21 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from src.utils.config import resolve_data_path
 
-from src.retrieval.segment_data import (SegmentMaps, build_maps, fingerprint,
-                                        load_segment_files, load_segments)
+from src.retrieval.segment_data import (
+    SegmentMaps,
+    build_maps,
+    fingerprint,
+    load_segment_files,
+)
+from src.utils.config import resolve_data_path
 
 
 def main():
-    from src.embedding_extraction.models.backends.qwen_vllm import MODEL_ID, EMBEDDING_DIM
+    from src.embedding_extraction.models.backends.qwen_vllm import (
+        EMBEDDING_DIM,
+        MODEL_ID,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dataset', choices=['v3c', 'lhe'], required=True)
@@ -47,12 +54,11 @@ def main():
     try:
         for source in args.sources:
             source_files = list(load_segment_files(root, args.dataset, source))
+            profiles = {}
             if source == 'shot':
-                from src.retrieval.segment_data import SHOT_PROFILE
-                for video_id, _ in source_files:
-                    manifest = embeddings_root/'shot'/args.dataset.upper()/video_id/'extraction.meta'
-                    if not manifest.is_file() or json.loads(manifest.read_text()).get('profile') != SHOT_PROFILE:
-                        raise ValueError(f'{video_id}: rebuild shot embeddings with eight frames per original shot; window vectors are incompatible')
+                from src.retrieval.segment_data import read_shot_profile
+                profiles = {video_id: read_shot_profile(embeddings_root/'shot'/args.dataset.upper()/video_id)
+                            for video_id, _ in source_files}
             if source in ('caption', 'shot'):
                 all_records = [record for _, file_records in source_files for record in file_records]
                 maps = SegmentMaps(root, args.dataset, source, all_records)
@@ -124,7 +130,7 @@ def main():
             (folder / 'metadata.json.tmp').write_text(json.dumps({
                 'model': MODEL_ID, 'engine': 'vllm', 'source_hash': fingerprint(all_indexable_records),
                 'records': records,
-                **({'shot_profile': SHOT_PROFILE} if source == 'shot' else {}),
+                **({'shot_profiles': profiles} if source == 'shot' else {}),
             }, ensure_ascii=False), encoding='utf-8')
             (folder / 'metadata.json.tmp').replace(folder / 'metadata.json')
 

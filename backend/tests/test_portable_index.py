@@ -212,6 +212,7 @@ class PortableIndexTests(unittest.TestCase):
                     ns['embedding_members'](bundle, '00001')
 
 
+    @patch("tqdm.notebook.tqdm", tqdm)
     def test_colab_local_check_build_query_zip_and_failure_gate(self):
         """Execute notebook cells themselves with offline Drive archives."""
         backend_source = Path(__file__).resolve().parents[1]
@@ -234,7 +235,7 @@ class PortableIndexTests(unittest.TestCase):
             (backend/'configs/indexing.yaml').write_text(yaml.safe_dump(cfg))
             data = repo/'data'
             embeddings = data/'embeddings/embeddings_qwen3_vl_embedding_2b_vllm/keyframe/V3C'
-            maps, reports = data/'map_keyframes/V3C', data/'_reports/v3c1'
+            maps, reports = data/'map_data/map_keyframe/V3C', data/'_reports/v3c1'
             for folder in (embeddings, maps, reports):
                 folder.mkdir(parents=True)
             source_map = base/'00001.csv'

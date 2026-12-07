@@ -31,3 +31,6 @@
   .result-latency { padding-left:8px; }
   .result-density input { width:55px; }
 }
+
+.result-view-controls > button:disabled { opacity:.45; cursor:default; }
+.result-view-controls > .result-rerank-button { border-color:var(--border-subtle); }

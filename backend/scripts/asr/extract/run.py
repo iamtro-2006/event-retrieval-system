@@ -44,7 +44,8 @@ def main() -> None:
     if not videos:
         raise FileNotFoundError(f"No videos found in {input_dir}")
 
-    for video in videos:
+    from scripts.progress import progress
+    for video in progress(videos, desc="ASR videos", position=0, unit="video"):
         try:
             pipeline.process_video(video, overwrite=args.overwrite)
         except Exception:

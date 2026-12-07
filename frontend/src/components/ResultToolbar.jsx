@@ -1,4 +1,4 @@
-import { Cpu, Grid2X2, Grid3X3, Rows3, Scan, Timer } from "lucide-react";
+import { Cpu, Grid2X2, Grid3X3, Rows3, Scan, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
 import './ResultToolbar.css';
 
 export default function ResultToolbar({
@@ -12,8 +12,12 @@ export default function ResultToolbar({
   masksVisible = false,
   onMasksToggle,
   collapsed = false,
+  canRerank = false,
+  rerankDisabled = false,
+  reranking = false,
+  onRerank,
 }) {
-  if (collapsed && !hasMasks) return null;
+  if (collapsed && !hasMasks && !canRerank) return null;
   const modelLabel = model === 'qwen3-vl-embedding-2b' ? 'Qwen3 VL · 2B' : model;
   return (
     <div className={`result-toolbar${collapsed ? ' is-compact' : ''}`}>
@@ -35,6 +39,12 @@ export default function ResultToolbar({
           <span>{grouped ? 'Grouped' : 'Grid'}</span>
         </button>
         </>}
+        {canRerank && <button type="button" className="result-rerank-button"
+          disabled={rerankDisabled || reranking} onClick={onRerank}
+          title="Reorder the current results using your query" aria-label="Rerank current results">
+          {reranking ? <LoaderCircle size={15} className="agent-spin" /> : <ArrowDownUp size={15} />}
+          <span>{reranking ? 'Reranking…' : 'Rerank'}</span>
+        </button>}
         {hasMasks && <button type="button" className="result-mask-toggle" aria-label="Show matching object masks"
           aria-pressed={masksVisible} onClick={onMasksToggle} title="Show masks matching object filters">
           <Scan size={15} aria-hidden="true" /><span>Object masks</span>

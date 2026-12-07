@@ -38,9 +38,18 @@ class SegmentIndex:
                   / source / dataset.upper())
         meta = json.loads((folder / 'metadata.json').read_text(encoding='utf-8'))
         if source == 'shot':
-            from src.retrieval.segment_data import SHOT_PROFILE
-            if meta.get('shot_profile') != SHOT_PROFILE:
-                raise RuntimeError('Rebuild shot FAISS from eight-frame original-shot embeddings')
+            from src.retrieval.segment_data import SUPPORTED_SHOT_PROFILES, read_shot_profile
+            declared = meta.get('shot_profiles')
+            videos = {r['video_id'] for r in meta['records']}
+            if declared is None:
+                profile = meta.get('shot_profile')
+                if profile not in SUPPORTED_SHOT_PROFILES:
+                    raise RuntimeError('Unsupported shot index profile')
+                declared = {video: profile for video in videos}
+            for video in videos:
+                profile = read_shot_profile(root/'embeddings/embeddings_qwen3_vl_embedding_2b_vllm/shot'/dataset.upper()/video)
+                if declared.get(video) != profile:
+                    raise RuntimeError(f'{video}: shot index/artifact profiles differ')
         self.records = meta['records']
         source_records = list(load_segments(root, dataset, source))
         indexable_records = load_indexable_segments(root, dataset, source)

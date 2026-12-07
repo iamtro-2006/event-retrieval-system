@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
 import logging
+from pathlib import Path
 
 import numpy as np
-from tqdm import tqdm
-from src.utils.config import resolve_data_path
-
+from scripts.progress import bar as tqdm
 from src.embedding_extraction.models.embedder import (
-    load_embedding_model,
-    list_image_paths,
     encode_keyframe_images,
+    list_image_paths,
+    load_embedding_model,
 )
+from src.utils.config import resolve_data_path
 
 
 class ExtractEmbeddingPipeline:

@@ -10,6 +10,18 @@ from pathlib import Path
 
 FIELDS = ['segment_id', 'start_time', 'end_time', 'keyframe_id', 'relation', 'offset_seconds', 'selection_cost']
 SHOT_PROFILE = 'eight_ordered_frames_per_original_shot'
+SUPPORTED_SHOT_PROFILES = frozenset({SHOT_PROFILE, 'six_ordered_frames_12_seconds'})
+
+
+def read_shot_profile(vector_dir):
+    manifest = Path(vector_dir) / 'extraction.meta'
+    if not manifest.is_file():
+        raise ValueError(f'Missing shot provenance: {manifest}')
+    profile = json.loads(manifest.read_text(encoding='utf-8')).get('profile')
+    if profile not in SUPPORTED_SHOT_PROFILES:
+        raise ValueError(f'Unsupported shot profile at {manifest}: {profile}')
+    return profile
+
 
 
 def choose_asr_fallback(times, values, start, end, tau=5., right_weight=2.):

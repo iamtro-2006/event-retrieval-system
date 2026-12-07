@@ -226,13 +226,29 @@ function RetrievalApp() {
 
   // ── Rerank state ─────────────────────────────────────
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
-  const rerankEnabled = false;
   const [reranking, setReranking] = useState(false);
   const [rerankResultsData, setRerankResultsData] = useState(null);
   const [groupSearchOverrides, setGroupSearchOverrides] = useState({});
   const [groupSearchLoading, setGroupSearchLoading] = useState({});
   const [groupSearchQueries, setGroupSearchQueries] = useState({});
   const groupSearchRunRef = useRef(new Map());
+
+  const handleResultsCommit = useCallback((data) => {
+    rerankRunRef.current += 1;
+    setReranking(false);
+    setSelected(null);
+    setRerankResultsData(null);
+    setGodModeResults([]);
+    setGroupSearchOverrides({});
+    setGroupSearchLoading({});
+    setGroupSearchQueries({});
+    groupSearchRunRef.current.clear();
+    if (data.searchMode !== "agent") setGrouped(["caption", "temporal", "asr"].includes(data.searchMode));
+    requestAnimationFrame(() => {
+      resultListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }, []);
 
   // ── Search hook ──────────────────────────────────────
   const {
@@ -250,7 +266,7 @@ function RetrievalApp() {
     applyExternalResults,
     cancel: cancelSearch,
     reset,
-  } = useRetrievalSearch();
+  } = useRetrievalSearch({ onCommit: handleResultsCommit });
   const loading = retrievalLoading || agentBusy;
   const normalizedAgentPoolsRef = useRef(new Map());
 
@@ -288,7 +304,6 @@ function RetrievalApp() {
     if (value) {
       rerankRunRef.current += 1;
       setReranking(false);
-      setRerankResultsData(null);
     }
   }, []);
 
@@ -630,7 +645,10 @@ function RetrievalApp() {
         setMockServer(Boolean(config.mock));
         setAgentAvailable(false);
         getAgentStatus().then((agentStatus) => {
-          if (alive) setAgentAvailable(Boolean(agentStatus.codex?.available));
+          if (alive) {
+            setAgentAvailable(Boolean(agentStatus.codex?.available));
+            handleAgentConnection({ ...agentStatus.codex, checking: false });
+          }
         }).catch(() => { if (alive) setAgentAvailable(false); });
         setSemanticModelRoles(config.semantic_model_roles || { local: null, global: null });
         if (Array.isArray(config.datasets?.available)) setAvailableDatasets(config.datasets.available);
@@ -683,7 +701,7 @@ function RetrievalApp() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [handleAgentConnection]);
 
   useEffect(() => {
     const toastTimers = toastTimersRef.current;
@@ -825,21 +843,15 @@ function RetrievalApp() {
         return;
       }
 
-      scrollResultsToTop();
-      setGodModeResults([]);
-      setGroupSearchOverrides({});
-      setGroupSearchLoading({});
-      setGroupSearchQueries({});
-      groupSearchRunRef.current.clear();
+      // Keep the current result pool visible until a new response arrives.
       const searchId = ++searchIdRef.current;
       rerankRunRef.current += 1;
+      setReranking(false);
 
       const searchMode =
         typeof payload === "object" && payload?.searchMode
           ? payload.searchMode
           : resolvedMode;
-
-      setGrouped(["caption", "temporal", "asr"].includes(searchMode));
 
       const nextDurationLimit =
         typeof payload === "object" && payload?.durationLimit !== undefined
@@ -847,11 +859,6 @@ function RetrievalApp() {
           : searchMode === "temporal"
             ? Number(durationLimit)
             : -1;
-
-      startNonUrgentUpdate(() => {
-        setSelected(null);
-        setRerankResultsData(null);
-      });
 
       try {
         if (hasImages) {
@@ -919,7 +926,7 @@ function RetrievalApp() {
         pushToast("warning", "Search failed", getErrorMessage(err));
       }
     },
-    [agentAvailable, agentContextIds, reasoningEnabled, colorGrid, handleColorSearch, backendReady, clauseImages, durationLimit, fusionConfig, loading, model, pushToast, queryClauses, queryConnectors, resolvedMode, scrollResultsToTop, search, searchMultimodal, searchWithFusion, settings]
+    [agentAvailable, agentContextIds, reasoningEnabled, colorGrid, handleColorSearch, backendReady, clauseImages, durationLimit, fusionConfig, loading, model, pushToast, queryClauses, queryConnectors, resolvedMode, search, searchMultimodal, searchWithFusion, settings]
   );
 
   const handleSearchInVideo = useCallback(
@@ -970,58 +977,27 @@ function RetrievalApp() {
     [backendReady, fusionConfig, model, pushToast, resolvedMode, settings]
   );
 
-  // Debounce automatic reranking and ignore stale updates.
-  useEffect(() => {
-    if (!rerankEnabled || mode === "fusion" || rawResults.length === 0 || loading || !lastQuery) return;
-
+  const handleRerank = useCallback(async () => {
+    if (loading || reranking || !lastQuery || !visibleResults.length) return;
     const runId = ++rerankRunRef.current;
-    let cancelled = false;
-
-    const timer = setTimeout(async () => {
-      if (cancelled) return;
-
-      setReranking(true);
-
-      try {
-        const data = await rerankResults({
-          results: rawResults,
-          query: lastQuery,
-          searchMode: resolvedMode,
-          topCandidate: 1.0,
-          topK: settings.topK,
-        });
-
-        if (cancelled || runId !== rerankRunRef.current) return;
-
-        startTransition(() => {
-          setRerankResultsData(data.results ?? []);
-        });
-      } catch (err) {
-        if (cancelled || runId !== rerankRunRef.current) return;
-        console.warn("[AUTO-RERANK] failed:", err?.message || err);
-        pushToast("warning", "Automatic reranking failed", getErrorMessage(err));
-      } finally {
-        if (!cancelled && runId === rerankRunRef.current) {
-          setReranking(false);
-        }
+    setReranking(true);
+    try {
+      const data = await rerankResults({
+        dataset: settings.dataset, results: visibleResults, query: lastQuery,
+        searchMode: resultSearchMode, topK: visibleResults.length,
+      });
+      if (runId !== rerankRunRef.current) return;
+      setGroupSearchOverrides({});
+      setRerankResultsData(data.results);
+      if (data.rerankStatus === "fallback") {
+        pushToast("warning", "Rerank unavailable", "The original order has been preserved.");
       }
-    }, isHeavyDataset ? 260 : 140);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    rawResults,
-    rerankEnabled,
-    loading,
-    lastQuery,
-    resolvedMode,
-    mode,
-    settings.topK,
-    pushToast,
-    isHeavyDataset,
-  ]);
+    } catch (err) {
+      if (runId === rerankRunRef.current) pushToast("warning", "Rerank failed", getErrorMessage(err));
+    } finally {
+      if (runId === rerankRunRef.current) setReranking(false);
+    }
+  }, [loading, reranking, lastQuery, visibleResults, settings.dataset, resultSearchMode, pushToast]);
 
   const handleOpenSurroundingImages = useCallback(
     async (result) => {
@@ -1373,7 +1349,7 @@ function RetrievalApp() {
                 {backendStatus}
               </div>
 
-              <h1 className="main-title">Multimodal Retrieval System</h1>
+              <h1 className="main-title">Find the moment.</h1>
 
               <SearchBar {...searchBarProps} onSearch={handleSearch} />
             </section>
@@ -1390,6 +1366,10 @@ function RetrievalApp() {
                       grouped={grouped}
                       onColumnsChange={handleColumnsChange}
                       onGroupedChange={handleGroupedChange}
+                      onRerank={handleRerank}
+                      reranking={reranking}
+                      canRerank={Boolean(lastQuery && visibleResults.length && !visibleResults.some(item => item.matched_sequence?.length))}
+                      rerankDisabled={loading}
                       hasMasks={maskFrameCount > 0}
                       masksVisible={masksVisible}
                       onMasksToggle={() => setMasksVisible(value => !value)}

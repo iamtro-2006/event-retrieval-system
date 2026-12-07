@@ -279,3 +279,12 @@ Map ASR có folder Drive riêng `map_asr` (ID ở catalog), được upload sau 
 ## Runtime scoring và step plans
 
 Không cần sinh lại embedding để dùng step pipeline hoặc scoring mới. Notebook 08 kiểm tra shot mapping phủ đủ keyframe và ghi runtime_scoring vào manifest; ASR context có thể thiếu ở từng frame. Notebook 11 chỉ tải/verify/restore/load, công bố policy [0,1], missing=.1, T=.1. Chỉ các nguồn plan chọn mới có trọng số. Toàn range không có ASR thì chọn profile shot-only; không tạo index/điểm ASR giả. Chi tiết thao tác retrieve/filter/attach/score/fuse ở HIERARCHICAL_SEARCH.md.
+
+
+Notebook 00–11 now share `scripts/notebook_runtime.py` for stable workspaces,
+private Drive configuration, resolved rclone binaries, stamped environments and
+checked uploads. See `backend/notebooks/README.md` for paths and per-profile
+exceptions. Progress is rendered by `scripts/notebook_progress.py` using persistent
+notebook bars and bounded stage logs. Preparation 08 builds all artifacts; host 11
+only restores the prebuilt bundle. Reranking services may be warm on GPU 1, but
+inference happens only on an explicit rerank request.

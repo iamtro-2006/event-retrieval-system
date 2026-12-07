@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useVideoFilter } from "../components/VideoFilter";
 import { searchRetrieval, searchFusion, searchMultimodalRetrieval, similaritySearch, searchColorRetrieval, cancelRetrievalRequest } from "../api/retrievalAPI";
 
-export function useRetrievalSearch() {
+export function useRetrievalSearch({ onCommit } = {}) {
   const { activeIds } = useVideoFilter();
   const requestIdRef = useRef(0);
 
@@ -61,6 +61,7 @@ export function useRetrievalSearch() {
         return;
       }
 
+      onCommit?.(data);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries(data.subQueries ?? []);
@@ -78,10 +79,6 @@ export function useRetrievalSearch() {
         return;
       }
 
-      setResults([]);
-      setLatency(null);
-      setSubQueries([]);
-      setCount(0);
       setError(err.message || "Search failed");
     } finally {
       if (requestId === requestIdRef.current) {
@@ -128,6 +125,7 @@ export function useRetrievalSearch() {
         return;
       }
 
+      onCommit?.(data);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);
@@ -144,10 +142,6 @@ export function useRetrievalSearch() {
         return;
       }
 
-      setResults([]);
-      setLatency(null);
-      setSubQueries([]);
-      setCount(0);
       setError(err.message || "Fusion search failed");
     } finally {
       if (requestId === requestIdRef.current) {
@@ -163,6 +157,7 @@ export function useRetrievalSearch() {
     try {
       const data = await searchMultimodalRetrieval({ ...options, videoIds: activeIds });
       if (requestId !== requestIdRef.current) return;
+      onCommit?.(data);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries(data.subQueries ?? []);
@@ -174,10 +169,6 @@ export function useRetrievalSearch() {
     } catch (err) {
       if (err.name === "AbortError" || err.name === "StaleSearchError") return;
       if (requestId !== requestIdRef.current) return;
-      setResults([]);
-      setLatency(null);
-      setSubQueries([]);
-      setCount(0);
       setError(err.message || "Multimodal search failed");
       throw err;
     } finally {
@@ -209,6 +200,7 @@ export function useRetrievalSearch() {
         return;
       }
 
+      onCommit?.(data);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);
@@ -221,10 +213,6 @@ export function useRetrievalSearch() {
         return;
       }
 
-      setResults([]);
-      setLatency(null);
-      setSubQueries([]);
-      setCount(0);
       setError(err.message || "Similarity search failed");
     } finally {
       if (requestId === requestIdRef.current) {
@@ -240,6 +228,7 @@ export function useRetrievalSearch() {
     try {
       const data = await searchColorRetrieval({ dataset, cells, topK, videoIds: activeIds });
       if (requestId !== requestIdRef.current) return;
+      onCommit?.(data);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);
@@ -249,7 +238,7 @@ export function useRetrievalSearch() {
       setDurationLimit(-1);
     } catch (err) {
       if (err.name === "AbortError" || err.name === "StaleSearchError" || requestId !== requestIdRef.current) return;
-      setResults([]); setLatency(null); setCount(0); setError(err.message || "Color search failed");
+      setError(err.message || "Color search failed");
       throw err;
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
@@ -258,6 +247,7 @@ export function useRetrievalSearch() {
 
   const applyExternalResults = useCallback((rows, query) => {
     requestIdRef.current += 1;
+    onCommit?.({ searchMode: "agent" });
     setResults(rows);
     setCount(rows.length);
     setLastQuery(query);
@@ -266,7 +256,7 @@ export function useRetrievalSearch() {
     setSearchMode("agent");
     setError("");
     setLoading(false);
-  }, []);
+  }, [onCommit]);
 
   const cancel = useCallback(() => {
     requestIdRef.current += 1;

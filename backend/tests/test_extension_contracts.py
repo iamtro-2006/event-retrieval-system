@@ -47,8 +47,43 @@ class ExtensionTests(unittest.TestCase):
             annotations = results[0]['mask_annotations']
             self.assertEqual([o['id'] for o in annotations['objects']], [0,1])
             self.assertEqual(annotations['objects'][0]['mask_url'], '/api/object-masks/v3c/00001/3/0')
+            self.assertEqual(annotations['objects'][0]['mask_rel_path'], 'V3C/00001/000003/0.png')
             self.assertNotIn('mask', annotations['objects'][0])
             store.es.client.close()
+
+    def test_mask_endpoint_returns_segmentation_pixels_not_a_box(self):
+        import io
+        import numpy as np
+        from PIL import Image
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from src.api.routers import objects as routes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pixels = np.zeros((16,16),dtype=np.uint8)
+            pixels[2:14,2:5] = 255
+            pixels[11:14,2:13] = 255
+            mask = root/'masks/V3C/00001/000003/0.png'
+            mask.parent.mkdir(parents=True)
+            Image.fromarray(pixels).save(mask)
+            store = object.__new__(ObjectStore)
+            store.root,store.dataset = root,'v3c'
+            folder=root/'objects/V3C/00001';folder.mkdir(parents=True)
+            (folder/'000003.json').write_text(json.dumps({'image_size':{'width':16,'height':16},
+                'objects':[dict(id=0,label='car',primary_color='red',score=.9,bbox=[2,2,13,14],
+                    mask='masks/V3C/00001/000003/0.png')]}))
+            system=SimpleNamespace(object_mask=store.mask_path,object_annotations=store.annotation)
+            app=FastAPI();app.include_router(routes.router)
+            with patch.object(routes,'get_dataset_resources',return_value=(system,None,None)),TestClient(app) as client:
+                metadata=client.get('/api/objects/v3c/00001/3').json()
+                self.assertEqual(metadata['objects'][0]['mask_rel_path'],'V3C/00001/000003/0.png')
+                response=client.get(metadata['objects'][0]['mask_url'])
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.headers['content-type'],'image/png')
+                decoded=np.asarray(Image.open(io.BytesIO(response.content)))
+                np.testing.assert_array_equal(decoded,pixels)
+                self.assertEqual(decoded[5,10],0)  # inside bbox, outside the L-shaped mask
+                self.assertEqual(decoded[12,10],255)
 
     def test_configured_reranker_is_attached_to_runtime_facade(self):
         from src.retrieval.system import build_system

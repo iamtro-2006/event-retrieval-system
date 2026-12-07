@@ -110,6 +110,11 @@ class NotebookArtifactTests(unittest.TestCase):
                 zipfile=zipfile,
                 subprocess=SimpleNamespace(run=lambda args, **kw: events.append(args)),
             )
+            from scripts.notebook_runtime import NotebookRuntime
+            runtime = NotebookRuntime(root, BACKEND)
+            runtime.run = ns['subprocess'].run
+            runtime.rclone, runtime.config, runtime.remote = 'rclone', 'config', 'drive:'
+            ns['runtime'] = runtime
             exec(cells("07_embed_asr_qwen_vllm_kaggle.ipynb")[-1], ns)
             with zipfile.ZipFile(root / "upload_zips/asr/V3C/00001.zip") as bundle:
                 self.assertEqual(bundle.namelist(), [])
@@ -144,8 +149,8 @@ class NotebookArtifactTests(unittest.TestCase):
 
     def test_visual_packager_uses_canonical_map_and_vector_source(self):
         source = "\n".join(cells("09_package_v3c1_visual_index_colab.ipynb"))
-        self.assertIn("drive_source('v3c', 'keyframe_embeddings'", source)
-        self.assertIn("drive_source('v3c', 'map_keyframes'", source)
+        self.assertIn("runtime.root('v3c','keyframe_embeddings'", source)
+        self.assertIn("runtime.root('v3c','map_keyframes'", source)
         self.assertIn("MAPS = DATA / 'map_data/map_keyframe'", source)
         self.assertNotIn("DATA / 'map_keyframes", source)
 

@@ -31,9 +31,9 @@ export default function AgentReasoningPicker({ config, disabled }) {
 
   return <div className="agent-reasoning-picker" ref={host}>
     <button type="button" className="search-select agent-reasoning-trigger" disabled={disabled || !model}
-      aria-label={`Model and reasoning: ${model?.name || "Loading models"}${label ? `, ${label}` : ""}`}
+      aria-label={`Model and reasoning: ${model?.name || model?.model || "Loading models"}${label ? `, ${label}` : ""}`}
       aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen(!open); setView("effort"); }}>
-      <span>{model?.name || "Loading models…"}</span>{label && <span className="agent-effort-value">{label}</span>}<ChevronDown size={13} />
+      <span>{model?.name || model?.model || "Loading models…"}</span>{label && <span className="agent-effort-value">{label}</span>}<ChevronDown size={13} />
     </button>
     {open && <div className="agent-reasoning-popover" role="dialog" aria-label="Model and reasoning settings"
       style={{ "--effort-color": `hsl(${215 + progress * 165} 85% 65%)` }}>
@@ -43,7 +43,7 @@ export default function AgentReasoningPicker({ config, disabled }) {
           onClick={() => config.onEffortChange(model.default_reasoning_effort)}><RotateCcw size={16} /></button>
         <div className="agent-effort-heading">{label || "Model default"}</div>
         <button type="button" className="agent-effort-model" onClick={() => setView("models")}>
-          {model.name}<ChevronRight size={13} />
+          {model.name || model.model}<ChevronRight size={13} />
         </button>
         {levels.length > 1 ? <>
           <div className="agent-effort-slider" style={{ "--effort-fill": `calc(${progress * 100}% + ${16 - progress * 32}px)` }}>

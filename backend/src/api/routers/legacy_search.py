@@ -506,7 +506,6 @@ async def search_multimodal_api(
             if mode != 'temporal' and not any(c.connector_before == 'THEN' for c in payload.clauses):
                 text = ' '.join(t for t in translated_clause_texts if t)
                 result = system.search_composed(text, image_paths, top_k, candidate_k, payload.model_key)
-                result = system.rerank_results(text, result, image_paths)
                 return result, 'semantic', [text or 'Reference images'], [[text or 'Reference images']], index.model_key
 
             labels: list[str] = []
