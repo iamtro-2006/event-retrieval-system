@@ -33,7 +33,8 @@ Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
 thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,
 giữ tỷ lệ và không phóng lớn ảnh nhỏ. vLLM reranker dùng 85% VRAM để chừa chỗ cho
-DALI; embedding GPU 0 không đổi. Không cần build lại bundle/index. Hiệu suất thực
+DALI; embedding GPU 0 không đổi. `RERANK_BATCH_SIZE=4` áp dụng cho cả batch candidate
+và DALI; tối đa 6 ảnh tham chiếu cũng được chia batch, không bị cắt. Không cần build lại bundle/index. Hiệu suất thực
 tế cần kiểm tra trên hai T4 của Kaggle.
 
 Worker xuất tiến trình để `notebook_progress.py` vẽ `tqdm.notebook`: tái sử dụng

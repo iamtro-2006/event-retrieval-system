@@ -60,7 +60,7 @@ def runtime_config(root, ranges):
     cfg["reranking"] = {
         "enabled": True,
         "url": "http://127.0.0.1:8003",
-        "batch_size": 8,
+        "batch_size": 4,
         "timeout": 120,
     }
     for dataset, spec in cfg["datasets"]["available"].items():

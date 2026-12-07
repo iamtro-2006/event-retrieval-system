@@ -142,7 +142,7 @@ debug:
 reranking:
   enabled: false
   url: http://127.0.0.1:8003
-  batch_size: 8
+  batch_size: 4
   timeout: 120
   image_preparation:
     device_id: 1

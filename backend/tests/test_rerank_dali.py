@@ -71,6 +71,7 @@ class RerankDaliTests(unittest.TestCase):
 
     def test_pipeline_is_reused_and_notebook_requires_gpu1_preflight(self):
         self.assertIs(get_rerank_images(), get_rerank_images())
+        self.assertEqual(get_rerank_images().batch_size, 4)
         backend = Path(__file__).resolve().parents[1]
         nb = json.loads((backend / 'notebooks/11_host_hierarchical_backend_kaggle.ipynb').read_text(encoding='utf-8'))
         source = '\n'.join(''.join(cell['source']) for cell in nb['cells'] if cell['cell_type'] == 'code')
@@ -79,6 +80,25 @@ class RerankDaliTests(unittest.TestCase):
         self.assertIn('rerank_images.prepare([probe_image])', source)
         self.assertNotIn('image_backend', source)
         self.assertNotIn('RERANK_IMAGE_BACKEND', source)
+        self.assertIn('RERANK_BATCH_SIZE = 4', source)
+        self.assertNotIn('max(host_config["reranking"]["batch_size"], 6)', source)
+
+    def test_default_four_also_chunks_six_references_without_losing_candidates(self):
+        model = QwenReranker('http://test')
+        model.client.close()
+        self.assertEqual(model.batch_size, 4)
+        self.assertEqual(model.images.batch_size, 4)
+        def score(request):
+            count = len(json.loads(request.content)['documents'])
+            self.assertLessEqual(count, 4)
+            return httpx.Response(200, json={'data': [dict(index=i, score=.5) for i in range(count)]})
+        model.client = httpx.Client(transport=httpx.MockTransport(score))
+        self.addCleanup(model.client.close)
+        frame = pd.DataFrame([dict(keyframe_id=i, keyframe_path=f'{i}.jpg') for i in range(9)])
+        with patch.object(model.images, 'prepare', side_effect=lambda paths: ['data:image/jpeg;base64,eA=='] * len(paths)) as prepare:
+            output = model.rerank('car', frame, [f'ref{i}.jpg' for i in range(6)])
+        self.assertEqual([len(call.args[0]) for call in prepare.call_args_list], [4, 2, 4, 4, 1])
+        self.assertEqual(output.keyframe_id.tolist(), list(range(9)))
 
 
 if __name__ == '__main__':

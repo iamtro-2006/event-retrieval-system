@@ -9,7 +9,7 @@ from threading import RLock
 import numpy as np
 
 class RerankImages:
-    def __init__(self, batch_size=8, device_id=1, max_side=1024, num_threads=2):
+    def __init__(self, batch_size=4, device_id=1, max_side=1024, num_threads=2):
         if min(batch_size, max_side, num_threads) < 1 or device_id < 0:
             raise ValueError('Invalid rerank image preparation configuration')
         self.batch_size, self.device_id = batch_size, device_id
@@ -70,6 +70,6 @@ class RerankImages:
 
 
 @lru_cache(maxsize=4)
-def get_rerank_images(batch_size=8, device_id=1, max_side=1024, num_threads=2):
+def get_rerank_images(batch_size=4, device_id=1, max_side=1024, num_threads=2):
     """Reuse the preflighted pipeline across dataset facades on one host."""
     return RerankImages(batch_size, device_id, max_side, num_threads)

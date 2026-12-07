@@ -8,13 +8,13 @@ log = logging.getLogger(__name__)
 
 
 class QwenReranker:
-    def __init__(self, url, batch_size=8, timeout=120, image_preparation=None):
+    def __init__(self, url, batch_size=4, timeout=120, image_preparation=None):
         if batch_size < 1 or timeout <= 0:
             raise ValueError('Reranker batch size and timeout must be positive')
         self.url = url.rstrip('/')
         self.batch_size = batch_size
         self.client = httpx.Client(timeout=timeout)
-        self.images = get_rerank_images(batch_size=max(batch_size, 6), **(image_preparation or {}))
+        self.images = get_rerank_images(batch_size=batch_size, **(image_preparation or {}))
 
     def rerank(self, query, frame, references=None):
         if frame.empty or (not query and not references):
@@ -23,8 +23,9 @@ class QwenReranker:
         try:
             if references:
                 content = []
-                for encoded in self.images.prepare(references):
-                    content.append({'type': 'image_url', 'image_url': {'url': encoded}})
+                for offset in range(0, len(references), self.batch_size):
+                    for encoded in self.images.prepare(references[offset:offset + self.batch_size]):
+                        content.append({'type': 'image_url', 'image_url': {'url': encoded}})
                 content.append({'type': 'text', 'text': query or ''})
                 query = {'content': content}
             scores = []
