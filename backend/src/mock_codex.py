@@ -162,7 +162,14 @@ async def codex_status(cwd):
     try:
         async with CodexProcess(cwd) as client:
             account = (await client.rpc("account/read", {"refreshToken": False})).get("account")
-            models = await client.rpc("model/list", {}) if account else {}
+            catalog_error = None
+            try:
+                models = await client.rpc("model/list", {}) if account else {}
+            except (TimeoutError, RuntimeError) as exc:
+                # Catalog refresh can fail independently of a verified login.
+                # Keep chat usable with its existing/default model selection.
+                models = {}
+                catalog_error = str(exc) or 'Model catalog request timed out'
             return {"available": bool(account), "auth_type": (account or {}).get("type"),
                     "models": [{"id": row.get("id"), "model": row.get("model"),
                                 "name": row.get("displayName", row.get("id")),
@@ -170,9 +177,10 @@ async def codex_status(cwd):
                                 "default_reasoning_effort": row.get("defaultReasoningEffort"),
                                 "supported_reasoning_efforts": row.get("supportedReasoningEfforts", [])}
                                for row in models.get("data", [])],
-                    "message": "Codex login detected" if account else "Run codex login in your terminal, then refresh."}
+                    "message": (f"Codex login detected; model catalog unavailable: {catalog_error}" if catalog_error
+                                else "Codex login detected") if account else "Run codex login in your terminal, then refresh."}
     except Exception as exc:
-        return {"available": False, "models": [], "message": str(exc)}
+        return {"available": False, "models": [], "message": str(exc) or 'Codex connection timed out'}
 
 
 async def stream_codex(cwd, tools, message, history, model=None):
@@ -251,10 +259,11 @@ async def stream_codex(cwd, tools, message, history, model=None):
                             model_data = {**data, "results": [
                                 {key: value for key, value in row.items() if key not in {"keyframe_path", "raw"}}
                                 for row in data.get("results", [])[:getattr(tools, 'model_result_limit', 100)]]}
-                            success = data.get("successful_workers", 1) > 0
+                            success = data.get('status') != 'failed' and data.get("successful_workers", 1) > 0
                             response = {"success": success, "contentItems": [
                                 {"type": "inputText", "text": json.dumps(model_data, ensure_ascii=False)}, *images]}
-                            yield {"type": "tool_end", "name": name, "count": data.get("count"), "success": success}
+                            yield {"type": "tool_end", "name": name, "count": data.get("count"), "success": success,
+                                   **({'error': data['error']} if data.get('error') else {})}
                             if name == "register_plans":
                                 yield {"type": "plans", "plans": data["plans"]}
                             if name == "run_next_plan":

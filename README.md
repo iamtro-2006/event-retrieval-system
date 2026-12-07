@@ -43,8 +43,7 @@ retrieval thật ở cổng **8000**. Cài Codex CLI và đăng nhập trên má
 cài `backend/requirements-mock.txt`, rồi chạy frontend bằng `npm ci` và
 `npm run dev:mock`. Không cần GPU/model/index cho chế độ này.
 
-Codex chat và xem ảnh thật; search vẫn lấy mẫu ngẫu nhiên từ ảnh dataset. Mô tả này chỉ áp dụng cho mock. Backend thật có agent gọi RetrievalSystem qua
-plan pipeline và skill hierarchical-video-search; xem [hợp đồng search/scope](backend/docs/HIERARCHICAL_SEARCH.md).
+Mock dùng chung router agent, skill, multi-plan, session/pool và bộ thực thi multi-step với backend thật. Nguồn embedding/OCR/context bên dưới được mô phỏng; object JSON và mask có thể dùng file local thật. Xem [hợp đồng search/scope](backend/docs/HIERARCHICAL_SEARCH.md).
 Xem [hướng dẫn mock/Codex](backend/docs/MOCK_SERVER.md) để dựng môi trường trên máy
 mới, chuẩn bị ảnh, kiểm tra kết nối và hiểu các giới hạn.
 

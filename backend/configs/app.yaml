@@ -144,3 +144,7 @@ reranking:
   url: http://127.0.0.1:8003
   batch_size: 8
   timeout: 120
+  image_preparation:
+    device_id: 1
+    max_side: 1024
+    num_threads: 2

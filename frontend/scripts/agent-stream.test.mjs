@@ -58,3 +58,42 @@ test("execution updates stay chronological across several plans", async () => {
   assert.deepEqual(activityTimeline(item).map(x=>x.order),[0,1,2,3]);
   assert.equal(activityTimeline(item).at(-1).data.status,"running");
 });
+
+test('a completed pool reaches the UI while the next plan is still running', async (t) => {
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; });
+  const encoder = new TextEncoder();
+  let stream;
+  globalThis.fetch = async () => new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+  let sawFirst;
+  const first = new Promise(resolve => { sawFirst = resolve; });
+  const events = [];
+  const request = streamAgentChat({}, { onEvent(event) {
+    events.push(event);
+    if (event.type === 'pool') sawFirst();
+  } });
+  const emit = event => stream.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+  emit({ type: 'plans', plans: [{ id: 'a', status: 'queued' }, { id: 'b', status: 'queued' }] });
+  emit({ type: 'plan_status', id: 'a', status: 'running' });
+  emit({ type: 'pool', id: 'a', status: 'completed', results: [{ id: 'frame' }] });
+  emit({ type: 'plan_status', id: 'b', status: 'running' });
+  await first;
+  assert.equal(events.find(event => event.type === 'pool').id, 'a');
+  assert.equal(events.some(event => event.type === 'done'), false);
+  emit({ type: 'pool', id: 'b', status: 'completed', results: [] });
+  emit({ type: 'done' });
+  stream.close();
+  await request;
+  assert.deepEqual(events.filter(event => event.type === 'pool').map(event => event.id), ['a', 'b']);
+});
+
+test('stale queued snapshots cannot replace a completed pool or its results', async () => {
+  const { mergePlans, planProgress } = await import('../src/utils/agentPools.js');
+  let state = mergePlans([], [{ id: 'a', status: 'queued' }, { id: 'b', status: 'queued' }]);
+  state = mergePlans(state, [{ id: 'a', status: 'running' }]);
+  state = mergePlans(state, [{ id: 'a', status: 'completed', results: [{ id: 'frame' }] }]);
+  state = mergePlans(state, [{ id: 'a', status: 'queued' }, { id: 'b', status: 'running', plan: { label: 'next' } }]);
+  assert.equal(state[0].status, 'completed');
+  assert.deepEqual(state[0].results, [{ id: 'frame' }]);
+  assert.deepEqual(planProgress(state), { completed: 1, running: state[1], queued: 0, failed: 0, total: 2 });
+});

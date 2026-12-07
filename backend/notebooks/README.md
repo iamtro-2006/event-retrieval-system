@@ -29,6 +29,13 @@ bằng interpreter đã khai báo. Ngoại lệ 00 chỉ dùng FFmpeg hệ thố
 CUDA/NVDEC của Kaggle để chạy PE/Omni, ghi rõ ở cell cài đặt. Notebook 08/09 và API
 host dùng kernel CPU cho build/load, vLLM ở venv riêng.
 
+Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
+qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
+thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,
+giữ tỷ lệ và không phóng lớn ảnh nhỏ. vLLM reranker dùng 85% VRAM để chừa chỗ cho
+DALI; embedding GPU 0 không đổi. Không cần build lại bundle/index. Hiệu suất thực
+tế cần kiểm tra trên hai T4 của Kaggle.
+
 Worker xuất tiến trình để `notebook_progress.py` vẽ `tqdm.notebook`: tái sử dụng
 bar theo slot, một panel log giới hạn chiều cao cho mỗi stage, giữ log đầy đủ trên
 đĩa. Worker persistent 01 cũng dùng panel này, không xóa/tạo lại bar sau mỗi video.

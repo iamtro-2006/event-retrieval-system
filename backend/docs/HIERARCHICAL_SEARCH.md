@@ -70,6 +70,25 @@ Top-down source weights select segment candidates; final score is visual. Bottom
 
 The host supplies configs/qwen3_vl_reranker.jinja alongside the classifier overrides, following the [vLLM scoring example](https://docs.vllm.ai/en/latest/examples/pooling/score/).
 
+Every actual rerank image, including references and the last partial candidate
+batch, passes through the shared NVIDIA DALI pipeline on GPU 1. Embedding and
+ordinary retrieval do not import or invoke DALI. Notebook 11 installs
+`requirements-rerank-dali.txt` in the API kernel, runs a real one-image GPU-1
+preflight, and reuses that pipeline across dataset facades. Failure of the
+preflight stops hosting; there is no original-image/CPU preparation bypass.
+Reranker vLLM reserves 85% of GPU 1, leaving room for DALI decoder/resize.
+
+DALI decodes with EXIF orientation and resizes without cropping/upscaling,
+bounding the longer side by `RERANK_IMAGE_MAX_SIDE` (default 1024). RGB JPEG
+quality 95 is encoded on CPU because the existing vLLM HTTP `/score` endpoint
+consumes encoded images, not DALI GPU tensors. Corpus files and embedding inputs
+remain unchanged. See NVIDIA's [decoder](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/operations/nvidia.dali.fn.decoders.image.html)
+and [resize](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/operations/nvidia.dali.fn.resize.html)
+APIs. CPU tests validate routing/order/count and failure handling; T4 throughput,
+VRAM and relevance effects require a Kaggle run. No speedup is claimed from CPU
+checks. Runtime rerank failure retains the existing whole-pool fallback order;
+it does not retry scoring through CPU image preparation.
+
 Reranking preserves every retrieved candidate and retrieval_score; rerank_score and rank are separate. On missing images, invalid scores or timeout the entire original order is returned with rerank_status=fallback. Sequence reranking is not enabled. Exact constraints and scope are not relaxed. Explicit top_k is honored up to the configured limit; no confidence threshold discards candidates.
 
 GET /api/objects/<dataset>/<video>/<frame> returns one object document and mask_url fields. GET /api/object-masks/<dataset>/<video>/<frame>/<instance> serves an existing mask constrained to data/masks. Object-conditioned plans automatically attach mask_annotations to each result with available matching masks, independently of the legacy show_masks hint. Only instances matching the filtered labels/primary colors are included; zero-count predicates add no instances. PNG bytes load only when the user enables the single global results toggle. The agent does not inspect pixels. The frontend labels synthetic annotation previews MOCK. Missing annotations return 404 rather than fabricated evidence.
@@ -88,7 +107,7 @@ Video is a scope, not a scored context source. Shot and ASR are separate tempora
 | action | Parameters and behavior |
 | --- | --- |
 | load | pool_id from a completed same-session pool; intersects outer and explicit frame scope |
-| retrieve | source, queries (conditions for object), explicit limit; outputs segment or frame pool |
+| retrieve | source, queries (object_conditions for object), explicit limit; outputs segment or frame pool |
 | map | segment inputs -> mapped frames; no hidden candidate cap |
 | attach_context | frame inputs + selected sources; attach deduplicated segment links without recall |
 | filter | OCR query/match or object conditions on every input frame; preserves order, reports unknown extraction |
@@ -188,6 +207,47 @@ ASR bundles may contain a partial index when transcript segments lack embeddings
 
 ## Explicit cost and progress policy
 
+### Plan/tool parameter contract
+
+Agent tools expose separate JSON-schema branches per mode and per step action/source.
+Unrelated fields and retired knobs are absent. Runtime validation still checks graph
+levels, scopes, weights, image assignments and score provenance before execution.
+
+| Meaning | Canonical input | Enforcement |
+| --- | --- | --- |
+| Standalone OCR/ASR/temporal text | `query` | Required for text retrieval; OCR supports `ocr_match` |
+| Hierarchical OCR predicate | `ocr_filter` | Filters recalled frames, before final visual top-k |
+| OCR filter on any frame pool | `load -> filter(source=ocr, queries=[text])` | Whole input, preserves order; segment pools must map first |
+| Object predicates | `object_conditions` on plans and steps | Class/color/inclusive minimum/maximum; no text `object_query` |
+| Visual multi-query weights | `query_weights` | Aligned with visual queries; disallowed for joint image/text |
+| Context sources / their queries | `source_queries`, `source_weights`, `source_query_weights` | Matching source keys and per-query counts |
+| Pipeline fusion | `weights` keyed by produced score columns | Output defaults to `final_score`; OCR/detector/reranker scores are not fusion inputs |
+| UI selection | Chat `selected_pool_id` | Context only; does not constrain recall |
+| Branch lineage | Plan `parent_pool_id` | Does not constrain recall |
+| Restricted search | `scope` with `scope_pool_id` or `video_ids` | Intersects outer limits; empty remains empty |
+| Saved input versus step dependency | `load.pool_id` versus `inputs` | Completed session pool versus earlier step IDs |
+| Output versus recall budget | `top_k`, `retrieve.limit`, `select.limit`, adapter `pool_k`/`sequence_top_k` | Filter/score/rank/rerank do not hide a subset cap |
+| Spatial color | Typed `color_cells` | Required row/col 0..4 and palette color; distinct from object mask colors |
+
+API compatibility decoding maps old `ocr_query` to `query` in standalone OCR or
+`ocr_filter` in hierarchical, old step `conditions` to `object_conditions`, and old
+chat `parent_pool_id` to `selected_pool_id`. Conflicting duplicate names are rejected;
+canonical output never emits the old names. Object predicates are never inferred
+from a free-text string. Existing scopes and source artifacts require no rebuild.
+
+### Incremental publication
+
+Registration publishes queued plans, `plan_status` announces the running plan,
+and every finished plan streams its own `pool` before the next plan/turn finishes.
+The NDJSON response disables proxy buffering and transformation. A failed plan
+does not prevent later plans from publishing.
+
+The shared UI shows all plan states/counts while searching and enables each
+completed pool immediately. It follows the newest completed pool until the user
+selects a pool; that selection stays pinned while other pools complete. The user
+can resume following new results. Stale queued/running snapshots cannot overwrite
+a completed pool. Existing results stay visible until a replacement pool arrives.
+
 Direct semantic, OCR, ASR and object modes are independent searches: no hierarchical
 steps are required. `direction` describes only hierarchical/pipeline execution.
 A bottom_up pipeline can consist of a single frame retrieve whose declared limit
@@ -253,6 +313,14 @@ with their original map_shot windows. New extraction uses
 actual profile; scene hashes, video sizes and profile agreement remain mandatory.
 Supporting old artifacts does not turn a 12-second window into a whole-shot vector.
 
+
+The UI mock now mounts the same plans router, RealTools and runtime skill. Its
+source adapter uses the production plan dispatcher, step executor and hierarchy
+with synthetic vectors/context/OCR, while local object JSON/masks remain usable.
+Session pools, scope constraints, progress and explicit rerank follow the same
+contract; source relevance is simulated. See MOCK_SERVER.md. The optional
+app-state plan_resources/plan_executor hooks isolate this adapter from normal
+RetrievalSystem execution. The old playground lives under /api/demo/agent only.
 
 Object mask media can be hosted independently from the search API, like keyframes.
 Search annotations include `mask_rel_path=DATASET/video/frame-six-digits/instance.png`.

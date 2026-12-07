@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import json
 import random
 import re
 from pathlib import Path
@@ -83,15 +84,19 @@ TOOL_DEFINITIONS = {
 
 
 class MockCatalog:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, datasets=None, video_ids=None):
         self.root = root.resolve()
+        self.video_ids_filter = set(video_ids or [])
+        self.datasets = tuple(DATASETS if datasets is None else datasets)
+        if not self.datasets or set(self.datasets) - set(DATASETS):
+            raise ValueError("Mock datasets must be v3c and/or lhe")
         self.frames: dict[str, list[dict]] = {key: [] for key in DATASETS}
         self.by_id: dict[str, dict] = {}
         self.by_video: dict[tuple[str, str], list[dict]] = {}
 
     def load(self):
         timing_by_video = {}
-        for dataset in DATASETS:
+        for dataset in self.datasets:
             folder = self.root / "keyframes" / dataset.upper()
             videos = {}
             video_root = self.root / "videos" / dataset.upper()
@@ -101,7 +106,9 @@ class MockCatalog:
                         videos.setdefault(path.stem, path.relative_to(self.root).as_posix())
             if not folder.exists():
                 continue
-            for path in sorted(folder.rglob("*")):
+            image_folders = [folder / video for video in sorted(self.video_ids_filter)] if self.video_ids_filter else [folder]
+            paths = (path for image_folder in image_folders for path in image_folder.rglob("*"))
+            for path in sorted(paths):
                 if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"} or not path.is_file():
                     continue
                 # Never follow a dataset symlink to another dataset or arbitrary files.
@@ -168,7 +175,7 @@ class MockCatalog:
         return {
             "mock": True, "notice": "Random dataset images. Scores/transcripts are simulated; timing uses CSV maps when available.",
             "datasets": [{"key": key, "label": key.upper(), "frame_count": len(self.frames[key]),
-                          "video_count": len(self.video_ids(key))} for key in DATASETS],
+                          "video_count": len(self.video_ids(key))} for key in self.datasets],
             "modes": list(MODES), "models": [MODEL],
         }
 
@@ -237,13 +244,29 @@ class MockCatalog:
                 ]
             results.append(result)
         if query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
-            # Explicit UI fixture, never inferred detections or actual SAM3 evidence.
+            # Explicit synthetic UI fixture, not detector evidence.
             for result in results[::2]:
                 result['mask_annotations'] = {'mock': True, 'image_size': {'width': 1000, 'height': 600}, 'objects': []}
                 for instance, x in enumerate((120, 560)):
                     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="black"/><rect x="{x}" y="180" width="280" height="250" rx="30" fill="white"/></svg>'
                     result['mask_annotations']['objects'].append({'id':instance,'label':'car','primary_color':'red',
                         'bbox':[x,180,x+280,430], 'mask_url':'data:image/svg+xml,'+quote(svg)})
+        if query.strip().startswith('mock:masks:'):
+            label = query.strip().split(':', 2)[2].strip().lower()
+            for result in results:
+                video, frame = result['video_id'], int(result['frame_id'])
+                path = self.root/'objects'/dataset.upper()/video/f'{frame:06d}.json'
+                if not path.is_file():
+                    continue
+                document = json.loads(path.read_text(encoding='utf-8'))
+                objects = []
+                for obj in document.get('objects', []):
+                    relative = f"{dataset.upper()}/{video}/{frame:06d}/{obj['id']}.png"
+                    if obj['label'] == label and (self.root/'masks'/relative).is_file():
+                        objects.append({**{key: obj[key] for key in ('id','label','primary_color','bbox','score')},
+                                        'mask_rel_path': relative, 'mask_url': '/masks/'+relative})
+                if objects:
+                    result['mask_annotations'] = {'mock': True, 'image_size': document['image_size'], 'objects': objects}
         return {"mock": True, "query": query, "original_query": query, "mode": mode,
                 "search_mode": mode, "model_key": model_key, "count": len(results),
                 "results": results, "latency_ms": 15, "notice": "Random ranking; not real retrieval."}

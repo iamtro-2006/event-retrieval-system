@@ -34,6 +34,23 @@ parent_pool_id records lineage only. scope_pool_id selects a pool as scope. A se
 
 Use supported mode/scope combinations. Choose search modes by retrieval strategy, not by copying the task category into a mode name; describe partial-clue and sequence plans accurately. Do not send unsupported parameters. A query mentioning text is not an OCR constraint.
 
+## Parameter contract
+
+Use the mode/action-specific registered schema; do not fill unrelated fields with guessed defaults.
+
+| Purpose | Fields |
+| --- | --- |
+| Standalone text retrieval (OCR/ASR/temporal) | query; OCR additionally accepts ocr_match |
+| Visual multi-query | visual_queries and aligned query_weights; joint image/text has no independent weights |
+| Object retrieval/filtering | object_conditions at both plan and step level: label, optional color, minimum/maximum per frame |
+| OCR pool filtering | pipeline load -> filter, source=ocr, queries=[text], ocr_match; checks the whole frame input without reranking |
+| Hierarchical OCR adapter | ocr_filter constrains recalled frames before final visual top_k; it is not standalone OCR retrieval |
+| Context scoring | source_queries keyed by shot/asr, source_weights for those sources, source_query_weights within each source |
+| Score fusion | weights keyed by produced score fields; output score_field defaults to final_score |
+| Candidate counts | plan.top_k is final output cap; retrieve.limit is recall cap; select.limit reduces an input; pool_k/sequence_top_k are adapter recall budgets |
+| Pool references | selected_pool_id is the UI's context; parent_pool_id is plan lineage; scope_pool_id restricts scope; load.pool_id loads saved input; step.inputs contains earlier step IDs |
+
+OCR and object filters can refine any frame pool regardless of its retrieval source. Map segment pools to frames first. filter/score/rank/rerank do not accept a candidate limit; use select explicitly. Missing fields or incompatible weights are errors, not permission to relax the user's constraints. Each completed plan publishes its pool immediately; continue remaining queued strategies without withholding completed results.
 ## Joint reference queries
 
 For semantic reference search, the service encodes all attached images and the user's instruction in one joint multimodal input. No caption generation, mean pooling or vector arithmetic is needed. Preserve relative edits such as 'same layout, but a blue car'. Use query for the instruction; omit visual_queries unless supplying explicit text instead. visual_queries=[] means image-only input. Do not invent a description of the attached images.
@@ -145,10 +162,10 @@ Use mode=pipeline for explicit operations, with direction=top_down or bottom_up 
 
 Step contract:
 - load: pool_id identifies a completed session pool, intersected with plan scope. No inputs.
-- retrieve: source=visual|shot|asr|caption|ocr|object, queries, explicit limit. Object uses conditions instead of queries. OCR uses one query plus ocr_match. Text queries may have query_weights. With attached images, visual queries are jointly encoded; no independent query weights.
+- retrieve: source=visual|shot|asr|caption|ocr|object, queries, explicit limit. Object uses object_conditions instead of queries. OCR uses one query plus ocr_match. Text queries may have query_weights. With attached images, visual queries are jointly encoded; no independent query weights.
 - map: one segment input to mapped frames, preserving relation/offset evidence. No implicit candidate cap.
 - attach_context: one frame input, explicit sources=[shot,asr] or a selected subset. Mapping only; no new candidate frames.
-- filter: one frame input, source=ocr with one query/ocr_match OR source=object with conditions. Checks the entire input pool without hidden top-k; preserves input order. Missing extraction is unknown, not a negative/zero. step_trace reports unknown counts. Several filters are ANDed by chaining.
+- filter: one frame input, source=ocr with one query/ocr_match OR source=object with object_conditions. Checks the entire input pool without hidden top-k; preserves input order. Missing extraction is unknown, not a negative/zero. step_trace reports unknown counts. Several filters are ANDed by chaining.
 - score visual: one frame input, queries (or attached images), optional query_weights and score_field (default visual_score). Scores every candidate without selection.
 - score context: first attach the required sources; use explicit source_queries, optional source_weights/source_query_weights, temperature (default .1), score_field (default context_score). Emits context_scores per source and shot_score/asr_score columns. No new frames and no source automatically added.
 - fuse: weights map existing score-field names to nonnegative weights, e.g. {visual_score:.7,context_score:.3}; score_field names the result, e.g. final_score. Missing score columns are errors, never implicit zero.

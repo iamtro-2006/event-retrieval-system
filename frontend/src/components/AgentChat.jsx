@@ -1,9 +1,17 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Bot, Check, ChevronRight, LoaderCircle, Plus, Users, Wrench, X } from "lucide-react";
+import { Bot, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, Pause, Plus, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
 import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline } from "../utils/agentActivity";
+import { mergePlans, planProgress } from "../utils/agentPools";
 import AssistantMarkdown from "./AssistantMarkdown";
 import "./AgentChat.css";
+
+function StatusIcon({ status, size = 13 }) {
+  const Icon = status === 'running' ? LoaderCircle : status === 'completed' ? CircleCheck
+    : status === 'failed' || status === 'interrupted' ? CircleAlert
+      : status === 'cancelled' || status === 'stopped' ? Pause : Circle;
+  return <Icon size={size} aria-hidden="true" className={`agent-status-icon is-${status || 'queued'}${status === 'running' ? ' agent-spin' : ''}`} />;
+}
 
 async function readImages(files) {
   if (files.length > 6) throw new Error("Attach at most 6 images per message.");
@@ -36,8 +44,9 @@ function displayToolArguments(value, key = "") {
       displayToolArguments(child, childKey),
     ]));
   }
-  if (["parent_pool_id", "scope_pool_id"].includes(key) && typeof value === "string" && /^[a-f0-9]{32}$/i.test(value)) {
-    return "selected pool";
+  const poolNames = { parent_pool_id: 'branch parent pool', scope_pool_id: 'scope pool', pool_id: 'input pool', selected_pool_id: 'selected pool' };
+  if (poolNames[key] && typeof value === "string" && /^[a-f0-9]{32}$/i.test(value)) {
+    return poolNames[key];
   }
   return value;
 }
@@ -51,8 +60,12 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   const [error, setError] = useState("");
   const session = useRef(null);
   const [plans, setPlans] = useState([]);
+  const [poolsExpanded, setPoolsExpanded] = useState(true);
   const selectedPool = useRef(null);
   const feedbackParentPool = useRef(null);
+  const followLatestPool = useRef(true);
+  const latestPool = useRef(null);
+  const [followingPools, setFollowingPools] = useState(true);
   const [poolSelection, setPoolSelection] = useState(null);
   const [restoringActive, setRestoringActive] = useState(false);
   const filterKey = JSON.stringify(videoIds || []);
@@ -62,6 +75,10 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   const refreshController = useRef(null);
   const mounted = useRef(true);
   const scrollFrame = useRef(null);
+  const progress = planProgress(plans);
+  const poolStatus = progress.running || progress.queued ? 'running' : progress.failed ? 'failed' : 'completed';
+  const phaseStatus = busy ? 'running' : error ? 'failed' : phase === 'Hoàn tất' ? 'completed'
+    : /dừng|Stopping/i.test(phase) ? 'cancelled' : 'queued';
 
   useEffect(() => {
     mounted.current = true;
@@ -116,7 +133,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     if (busy || !session.current || (!restoringActive && !plans.some((p) => ["queued", "running"].includes(p.status)))) return;
     let cancelled = false;
     const timer = setInterval(() => getSearchSession(session.current).then((saved) => {
-      if (!cancelled) { setPlans(saved.plans || []); setRestoringActive(Boolean(saved.running)); }
+      if (!cancelled) { setPlans(old => mergePlans(old, saved.plans || [])); setRestoringActive(Boolean(saved.running)); }
     }).catch(() => {}), 1500);
     return () => { cancelled = true; clearInterval(timer); };
   }, [busy, plans, restoringActive]);
@@ -125,15 +142,20 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     if (session.current) stopSearchSession(session.current).catch(() => {});
     localStorage.removeItem(`ers-search-${dataset}`);
     active.current?.abort(); active.current = null; session.current = null; selectedPool.current = null; feedbackParentPool.current = null; setPoolSelection(null); setPlans([]);
+    followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
     setMessages([]); setError(""); setPhase(""); setBusy(false);
     follow.current = true;
     onBusyChange(false); onNewChat();
   }
 
-  function showPool(plan) {
+  function showPool(plan, { automatic = false } = {}) {
     if (plan.status !== "completed") return;
     selectedPool.current = plan.id;
-    feedbackParentPool.current = plan.id;
+    if (!automatic) {
+      followLatestPool.current = false;
+      setFollowingPools(false);
+      feedbackParentPool.current = plan.id;
+    }
     setPoolSelection(plan.id);
     onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.plan?.mode, plan.id);
   }
@@ -144,10 +166,11 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     const controller = new AbortController();
     active.current = controller;
     const id = crypto.randomUUID();
-    const parentPoolId = feedbackParentPool.current;
+    const selectedPoolId = feedbackParentPool.current;
     feedbackParentPool.current = null;
     selectedPool.current = null;
     setPoolSelection(null);
+    followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
     follow.current = true;
     onOpenChange(true);
     setBusy(true); setError(""); setPhase("Đang chuẩn bị tìm kiếm"); onBusyChange(true);
@@ -159,11 +182,13 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (controller.signal.aborted) return;
       setMessages((items) => [...items.slice(-30), { id: `${id}-user`, role: "user", text: message,
         imageCount: images.length, frameCount: frameIds.length },
-        { id, role: "assistant", text: "", tools: [], workers: [], steps: [] }]);
+        { id, role: "assistant", text: "", status: 'running', tools: [], workers: [], steps: [] }]);
       onAccepted();
       await streamAgentChat({ message, dataset, provider, model: provider === "codex" ? model || null : null,
-        session_id: session.current, parent_pool_id: parentPoolId, top_k: topK, top_k_limit: topK, video_ids: videoIds,
-        max_workers: workers, reasoning_effort: reasoningEffort || null,
+        session_id: session.current, ...(provider === 'demo'
+          ? { parent_pool_id: selectedPoolId, top_k: topK, max_workers: workers }
+          : { selected_pool_id: selectedPoolId }), top_k_limit: topK, video_ids: videoIds,
+        reasoning_effort: reasoningEffort || null,
         images, context_frame_ids: frameIds, search_mode: searchMode, color_cells: colorCells }, {
         signal: controller.signal,
         onEvent(event) {
@@ -173,25 +198,21 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             localStorage.setItem(`ers-search-${dataset}`, event.session_id);
           }
           else if (event.type === "plans") {
-            setPlans((old) => {
-              const byId = new Map(old.map((plan) => [plan.id, plan]));
-              event.plans.forEach((plan) => byId.set(plan.id, { ...byId.get(plan.id), ...plan }));
-              return [...byId.values()];
-            });
+            setPlans(old => mergePlans(old, event.plans));
+            setPhase('Đã lập kế hoạch · bắt đầu tìm kiếm');
+          }
+          else if (event.type === 'plan_status') {
+            setPlans(old => mergePlans(old, [event]));
+            if (event.status === 'running') setPhase(`Đang tìm: ${event.plan?.label || 'nhóm tiếp theo'}`);
           }
           else if (event.type === "pool") {
             if (event.id) {
-              setPlans((old) => {
-                const found = old.some((plan) => plan.id === event.id);
-                return found
-                  ? old.map((plan) => plan.id === event.id ? { ...plan, ...event } : plan)
-                  : [...old, event];
-              });
+              setPlans(old => mergePlans(old, [event]));
             }
-            if (!selectedPool.current && event.status === "completed") {
-              selectedPool.current = event.id;
-              setPoolSelection(event.id);
-              onResults(event.results, event.plan?.query || event.plan?.label || message, event.plan?.mode, event.id);
+            if (event.status === "completed") {
+              latestPool.current = event;
+              if (followLatestPool.current) showPool(event, { automatic: true });
+              setPhase('Có nhóm kết quả mới · tiếp tục các hướng còn lại');
             }
             updateAssistant((item) => {
               const tools = [...item.tools];
@@ -227,7 +248,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             setPhase(toolTitle(event.name));
             updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));
           } else if (event.type === "tool_end") {
-            setPhase("Đang tổng hợp kết quả");
+            setPhase(event.success === false ? 'Đang điều chỉnh yêu cầu tìm kiếm' : 'Tiếp tục tìm kiếm');
             updateAssistant((item) => {
               const index = item.tools.findIndex((tool) => tool.name === event.name && tool.running);
               return { ...item, tools: item.tools.map((tool, i) => i === index ? { ...tool, running: false,
@@ -246,8 +267,11 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             updateAssistant((item) => ({ ...item, results: event.results }));
           } else if (event.type === "done") {
             setPhase("Hoàn tất");
-            if (session.current) getSearchSession(session.current).then((saved) => {
-              if (active.current === controller && mounted.current) setPlans(saved.plans || []);
+            updateAssistant(item => ({ ...item, status: 'completed' }));
+            const identifier = session.current;
+            if (identifier) getSearchSession(identifier).then((saved) => {
+              if ((!active.current || active.current === controller) && session.current === identifier && mounted.current)
+                setPlans(old => mergePlans(old, saved.plans || []));
             }).catch(() => {});
           }
         },
@@ -258,6 +282,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (!stopped) setError(err.message);
       setPhase(stopped ? "Đã dừng" : "Không thể hoàn tất");
       updateAssistant((item) => ({ ...item, text: item.text || (stopped ? "Đã dừng lượt chat." : "Lượt chat chưa hoàn tất."),
+        status: stopped ? 'cancelled' : 'failed',
         tools: item.tools.map((tool) => tool.running ? { ...tool, running: false, stopped } : tool),
         steps: (item.steps || []).map(step => step.status === "running" ? { ...step, status: stopped ? "stopped" : "failed" } : step),
         workers: item.workers.map((worker) => worker.running ? { ...worker, running: false, stopped } : worker) }));
@@ -277,18 +302,31 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         <div><button type="button" title="Cuộc trò chuyện mới" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
           <button type="button" aria-label="Close AI chat" onClick={() => onOpenChange(false)}><X size={17} /></button></div>
       </header>
-      {plans.length > 0 && <details className="agent-history">
-        <summary>Các nhóm kết quả <span>{plans.filter(plan => plan.status === "completed").length}</span></summary>
+      {plans.length > 0 && <section className="agent-history" aria-label="Search plans">
+        <button type="button" className="agent-history-heading" aria-expanded={poolsExpanded}
+          aria-controls="agent-result-pools" onClick={() => setPoolsExpanded(value => !value)}>
+          <ChevronRight size={13} className={poolsExpanded ? 'is-expanded' : ''} />
+          <span>Các nhóm kết quả</span><span className="agent-pool-count"><StatusIcon status={poolStatus} size={12} />{progress.completed}/{progress.total}</span>
+        </button>
+        <div id="agent-result-pools" hidden={!poolsExpanded}>
+        <p className={`agent-pool-progress is-${poolStatus}`} role="status">{progress.running
+          ? `Đang tìm: ${progress.running.plan?.label || 'nhóm tiếp theo'}`
+          : progress.queued ? `${progress.queued} hướng đang chờ` : `${progress.completed} nhóm đã sẵn sàng${progress.failed ? ` · ${progress.failed} gặp lỗi` : ''}`}</p>
         <div className="agent-pool-list">{plans.map(entry => {
           const scope = entry.resolved_scope || entry.plan || {};
           const scopeNames = { dataset: "Bộ dữ liệu", videos: "Video đã chọn", pool_frames: "Ảnh trong nhóm", pool_videos: "Video trong nhóm" };
           return <button key={entry.id} type="button" className={poolSelection === entry.id ? "is-selected" : ""}
-            disabled={entry.status !== "completed" || busy} onClick={() => showPool(entry)}>
-            <span>{entry.plan?.label || "Kết quả tìm kiếm"}<small>{scopeNames[scope.scope || "dataset"]} · {planStatus(entry.status)}</small></span>
+            aria-pressed={poolSelection === entry.id} disabled={entry.status !== "completed"} onClick={() => showPool(entry)}>
+            <span>{entry.plan?.label || "Kết quả tìm kiếm"}<small>{scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`}><StatusIcon status={entry.status} size={11} />{planStatus(entry.status)}</span></small></span>
             <span>{entry.results?.length ?? entry.count ?? ""}<ChevronRight size={13} /></span>
           </button>;
         })}</div>
-      </details>}
+        {!followingPools && busy && <button type="button" className="agent-follow-pools" onClick={() => {
+          followLatestPool.current = true; setFollowingPools(true); feedbackParentPool.current = null;
+          if (latestPool.current) showPool(latestPool.current, { automatic: true });
+        }}>Theo dõi kết quả mới</button>}
+        </div>
+      </section>}
       <div className="agent-messages" ref={viewport} onScroll={() => {
         const node = viewport.current; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
       }}>
@@ -301,14 +339,16 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           <span className="agent-message-label">{item.role === "user" ? "Bạn" : provider === "demo" ? "Demo assistant" : "Codex"}</span>
           {(item.imageCount > 0 || item.frameCount > 0) && <small className="agent-message-label">{item.imageCount || 0} images · {item.frameCount || 0} frame references</small>}
           {(item.tools?.length > 0 || item.steps?.length > 0) && <details className="agent-thinking" open={busy && item.id === messages.at(-1)?.id ? true : undefined}>
-            <summary>{busy && item.id === messages.at(-1)?.id ? <LoaderCircle className="agent-spin" size={13} /> : <Check size={13} />}
+            <summary><StatusIcon status={item.status || (busy && item.id === messages.at(-1)?.id ? 'running' : 'completed')} />
               <span>{busy && item.id === messages.at(-1)?.id ? phase : "Quá trình tìm kiếm"}</span><ChevronRight size={12} /></summary>
             <div className="agent-timeline">
               {activityTimeline(item).map(({ kind, data, key }) => {
                 const running = kind === "tool" ? data.running : data.status === "running";
                 const success = kind === "tool" ? data.success : data.status === "completed";
-                return <div key={key} className={`agent-activity ${running ? "is-running" : ""}`}>
-                  <span className="agent-activity-mark">{running ? <LoaderCircle className="agent-spin" size={12} /> : success ? <Check size={12} /> : <Wrench size={12} />}</span>
+                const status = running ? 'running' : data.stopped || data.status === 'stopped' ? 'cancelled'
+                  : success ? 'completed' : data.error || data.success === false || data.status === 'failed' ? 'failed' : 'queued';
+                return <div key={key} className={`agent-activity is-${status}`}>
+                  <span className="agent-activity-mark"><StatusIcon status={status} size={13} /></span>
                   <div><span>{kind === "tool" ? toolTitle(data.name) : stepTitle(data)}</span>
                     {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "đoạn" : "ảnh"}</small>}
                     {data.poolId && <button type="button" className="agent-pool-link" onClick={() => { const plan = plans.find(candidate => candidate.id === data.poolId); if (plan) showPool(plan); }}>
@@ -321,7 +361,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             </div>
           </details>}
           {item.workers?.length > 0 && <div className="agent-workers">{item.workers.map((worker) => <details key={worker.worker_id}>
-            <summary>{worker.running ? <LoaderCircle size={13} className="agent-spin" /> : <Users size={13} />}
+            <summary><StatusIcon status={worker.running ? 'running' : worker.stopped ? 'cancelled' : worker.success ? 'completed' : 'failed'} />
               <span>{worker.label}</span><small>{worker.running ? "running" : worker.stopped ? "stopped" : worker.success ? "done" : "failed"}</small></summary>
             <AssistantMarkdown>{worker.text || worker.error || "Waiting for report…"}</AssistantMarkdown>
           </details>)}</div>}
@@ -333,7 +373,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             Đưa {item.results.length} ảnh vào thanh chính ↗</button>}
         </article>)}
       </div>
-      <footer className="agent-log-footer"><div className="agent-phase" role="status">{busy && <LoaderCircle size={12} className="agent-spin" />}{phase || "Sẵn sàng"}</div>
+      <footer className="agent-log-footer"><div className={`agent-phase is-${phaseStatus}`} role="status"><StatusIcon status={phaseStatus} size={12} />{phase || "Sẵn sàng"}</div>
         {error && <p className="agent-error" role="alert">{error}</p>}
       </footer>
     </section>}

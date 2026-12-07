@@ -29,13 +29,28 @@ from src.api.legacy.video_keyframes import build_video_keyframes
 ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("MOCK_DATA_ROOT", str(ROOT / "data"))).resolve()
 STATE_ROOT = DATA_ROOT / "mock-state"
+os.environ.setdefault('SEARCH_STATE_ROOT', str(STATE_ROOT))
 Dataset = Literal["v3c", "lhe"]
 
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.catalog = MockCatalog(DATA_ROOT)
+    datasets = [value.strip().lower() for value in os.environ.get("MOCK_DATASETS", "").split(",") if value.strip()]
+    video_ids = [value.strip() for value in os.environ.get("MOCK_VIDEO_IDS", "").split(",") if value.strip()]
+    app.state.catalog = MockCatalog(DATA_ROOT, datasets=datasets or None, video_ids=video_ids)
     await asyncio.to_thread(app.state.catalog.load)
+    from src.mock_plans import MockPlanSystem, execute_mock_plan
+    from types import SimpleNamespace
+    systems = await asyncio.to_thread(lambda: {
+        dataset: MockPlanSystem(app.state.catalog, dataset)
+        for dataset in app.state.catalog.datasets})
+    def resources(dataset):
+        if dataset not in systems:
+            raise HTTPException(404, 'Dataset is not enabled in this mock')
+        return systems[dataset], {'search': {'max_top_k': 500}}, SimpleNamespace(backend_dir=ROOT / 'backend')
+    app.state.plan_resources = resources
+    app.state.plan_executor = execute_mock_plan
+    app.state.mock = True
     app.state.sessions = {}
     app.state.codex_slots = asyncio.Semaphore(2)
     app.state.worker_slots = asyncio.Semaphore(3)
@@ -47,7 +62,7 @@ app.add_middleware(CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["GET", "POST", "DELETE"], allow_headers=["content-type", "ngrok-skip-browser-warning"])
-for directory, mount in (("keyframes", "/keyframes"), ("videos", "/videos"), ("map_keyframes", "/mapkeyframes")):
+for directory, mount in (("keyframes", "/keyframes"), ("videos", "/videos"), ("map_keyframes", "/mapkeyframes"), ("masks", "/masks")):
     folder = DATA_ROOT / directory
     if folder.exists():
         app.mount(mount, StaticFiles(directory=folder), name=directory)
@@ -223,9 +238,11 @@ class RerankPayload(BaseModel):
 
 @app.post("/api/rerank")
 def rerank(payload: RerankPayload, request: Request):
-    # Keep stable input order: mock reranking makes no relevance claims.
-    return public_data({"mock": True, "query": payload.query, "results": payload.results[:payload.top_k],
-                        "count": min(len(payload.results), payload.top_k), "latency_ms": 1}, request)
+    # Simulate the explicit button without ever discarding input candidates.
+    rows = [dict(row, rank=index, rerank_score=1 / index, rerank_status='completed')
+            for index, row in enumerate(payload.results, 1)]
+    return public_data({"mock": True, "query": payload.query, "results": rows,
+                        "count": len(rows), "rerank_status": 'completed', "latency_ms": 1}, request)
 
 
 @app.post("/api/speech/transcribe")
@@ -251,12 +268,12 @@ def dres_submit():
     return {"status": "correct", "message": "MOCK ONLY: no answer sent to DRES.", "mock": True}
 
 
-@app.get("/api/agent/tools")
+@app.get("/api/demo/agent/tools")
 def agent_tools():
     return {"tools": MockTools.specs(), "mock": True}
 
 
-@app.get("/api/agent/status")
+@app.get("/api/demo/agent/status")
 async def agent_status(request: Request):
     status = await codex_status(STATE_ROOT)
     return {"mock": True, "demo_available": True, "codex": status,
@@ -278,6 +295,7 @@ class ChatPayload(BaseModel):
     model: str | None = Field(default=None, max_length=120, pattern=r"^[a-zA-Z0-9._:/-]+$")
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] | None = None
     session_id: str | None = Field(default=None, max_length=100)
+    parent_pool_id: str | None = Field(default=None, max_length=100)
     top_k: int = Field(default=200, ge=1, le=500)
     top_k_limit: int = Field(default=200, ge=1, le=500)
     video_ids: list[str] = Field(default_factory=list, max_length=10000)
@@ -291,7 +309,7 @@ class ChatPayload(BaseModel):
 
 async def demo_stream(tools, payload):
     yield {"type": "status", "message": "Demo scripted · exercising the same tool registry"}
-    for name, args in [("list_capabilities", {}), ("search", {"query": payload.message, "top_k": payload.top_k})]:
+    for name, args in [("list_capabilities", {}), ("search", {"query": payload.message, "top_k": min(payload.top_k, 100)})]:
         yield {"type": "tool_start", "name": name, "arguments": args}
         data, _ = await asyncio.to_thread(tools.execute, name, args)
         yield {"type": "tool_end", "name": name, "count": data.get("count"), "success": True}
@@ -323,8 +341,10 @@ async def demo_stream(tools, payload):
         await asyncio.sleep(.015)
 
 
-@app.post("/api/agent/chat")
+@app.post("/api/demo/agent/chat")
 async def chat(payload: ChatPayload, request: Request):
+    if payload.parent_pool_id is not None:
+        raise HTTPException(422, detail="This mock uses frame references; scoped plan pools require the real backend.")
     try:
         context_rows = catalog(request).selected(payload.dataset, payload.context_frame_ids)
         if payload.video_ids and any(row["video_id"] not in payload.video_ids for row in context_rows):
@@ -403,3 +423,16 @@ async def chat(payload: ChatPayload, request: Request):
 
     return StreamingResponse(encoded(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# The current UI uses the production planner/session contract. Legacy scripted
+# demos above remain explicitly namespaced and are never selected by the UI.
+from src.api.routers.plans import router as plan_router, RealTools
+app.include_router(plan_router)
+# Concrete plan endpoints must win over the legacy /api/search/{mode} adapter.
+app.router.routes.sort(key=lambda route: getattr(route, 'path', '') == '/api/search/{mode}')
+
+
+@app.get('/api/agent/tools')
+def plan_tools():
+    return {'tools': RealTools.specs(), 'mock': True}

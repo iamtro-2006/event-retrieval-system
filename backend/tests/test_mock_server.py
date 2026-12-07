@@ -93,8 +93,8 @@ class MockServerTests(unittest.TestCase):
             tools.execute("search", {"query": "test", "dataset": "v3c"})
 
     def test_demo_stream_and_followup_session(self):
-        body = {"dataset": "lhe", "provider": "demo", "message": "test chat", "top_k": 2}
-        response = self.client.post("/api/agent/chat", json=body)
+        body = {"dataset": "lhe", "provider": "demo", "message": "test chat", "top_k": 2, "parent_pool_id": None}
+        response = self.client.post("/api/demo/agent/chat", json=body)
         events = [json.loads(line) for line in response.text.splitlines()]
         self.assertEqual(events[-1]["type"], "done")
         self.assertTrue(any(event["type"] == "delta" for event in events))
@@ -103,9 +103,9 @@ class MockServerTests(unittest.TestCase):
         rows = next(event["results"] for event in events if event["type"] == "results")
         self.assertEqual({row["dataset"] for row in rows}, {"lhe"})
         identifier = events[0]["session_id"]
-        response = self.client.post("/api/agent/chat", json={**body, "session_id": identifier, "message": "follow up"})
+        response = self.client.post("/api/demo/agent/chat", json={**body, "session_id": identifier, "message": "follow up"})
         self.assertEqual(json.loads(response.text.splitlines()[-1])["type"], "done")
-        response = self.client.post("/api/agent/chat", json={**body, "session_id": identifier, "dataset": "v3c"})
+        response = self.client.post("/api/demo/agent/chat", json={**body, "session_id": identifier, "dataset": "v3c"})
         self.assertEqual(response.status_code, 409)
         self.assertFalse(self.client.app.state.sessions[identifier]["busy"])
 
@@ -114,7 +114,7 @@ class MockServerTests(unittest.TestCase):
             raise RuntimeError("test authentication failure")
             yield  # pragma: no cover
         with patch.object(mock_server, "stream_codex", failing):
-            response = self.client.post("/api/agent/chat", json={"dataset": "v3c", "provider": "codex", "message": "test"})
+            response = self.client.post("/api/demo/agent/chat", json={"dataset": "v3c", "provider": "codex", "message": "test"})
         events = [json.loads(line) for line in response.text.splitlines()]
         self.assertEqual(events[-1], {"type": "error", "message": "test authentication failure"})
         self.assertFalse(any(event["type"] == "tool_start" for event in events))
@@ -122,12 +122,12 @@ class MockServerTests(unittest.TestCase):
     def test_chat_worker_limits_and_context_validation(self):
         base = {"dataset": "lhe", "provider": "demo", "message": "test"}
         for workers in (0, 4):
-            self.assertEqual(self.client.post("/api/agent/chat", json={**base, "max_workers": workers}).status_code, 422)
-        self.assertEqual(self.client.post("/api/agent/chat", json={**base,
+            self.assertEqual(self.client.post("/api/demo/agent/chat", json={**base, "max_workers": workers}).status_code, 422)
+        self.assertEqual(self.client.post("/api/demo/agent/chat", json={**base,
             "context_frame_ids": ["v3c:same_video/000001.jpg"]}).status_code, 422)
-        self.assertEqual(self.client.post("/api/agent/chat", json={**base,
+        self.assertEqual(self.client.post("/api/demo/agent/chat", json={**base,
             "images": ["https://remote.example/image.jpg"]}).status_code, 422)
-        response = self.client.post("/api/agent/chat", json={**base,
+        response = self.client.post("/api/demo/agent/chat", json={**base,
             "context_frame_ids": ["lhe:same_video/000001.jpg"], "max_workers": 2,
             "color_cells": [{"row": 0, "col": 4, "color": "blue"}]})
         self.assertEqual(response.status_code, 200)
@@ -139,14 +139,39 @@ class MockServerTests(unittest.TestCase):
             catalog.load()
             self.assertEqual(catalog.search("lhe")["results"], [])
 
+    def test_catalog_subset_and_unsupported_pool(self):
+        catalog = MockCatalog(self.root, datasets=["v3c"], video_ids=["missing"])
+        catalog.load()
+        self.assertEqual(catalog.capabilities()["datasets"], [
+            {"key": "v3c", "label": "V3C", "frame_count": 0, "video_count": 0}])
+        response = self.client.post("/api/demo/agent/chat", json={
+            "dataset": "v3c", "provider": "demo", "message": "test", "parent_pool_id": "pool-1"})
+        self.assertEqual(response.status_code, 422)
+
     def test_local_cors(self):
-        response = self.client.options("/api/agent/chat", headers={"Origin": "http://127.0.0.1:5174",
+        response = self.client.options("/api/demo/agent/chat", headers={"Origin": "http://127.0.0.1:5174",
                               "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["access-control-allow-origin"], "http://127.0.0.1:5174")
 
 
 class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_catalog_timeout_does_not_erase_verified_login(self):
+        class Client:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+            async def rpc(self, method, arguments):
+                if method == 'account/read':
+                    return {'account': {'type': 'chatgpt'}}
+                raise TimeoutError()
+        with patch.object(mock_codex, 'CodexProcess', return_value=Client()):
+            status = await mock_codex.codex_status(Path('.'))
+        self.assertTrue(status['available'])
+        self.assertEqual(status['models'], [])
+        self.assertIn('catalog unavailable', status['message'])
+
     async def test_shared_worker_slots_limit_multiple_coordinators(self):
         shared = asyncio.Semaphore(2)
         catalog = MockCatalog(Path("."))

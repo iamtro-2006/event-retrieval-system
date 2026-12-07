@@ -8,7 +8,6 @@ video intersections before entering this layer.
 """
 from contextvars import ContextVar
 import numpy as np
-import faiss
 
 video_ids_context: ContextVar[frozenset[str]] = ContextVar("video_ids", default=frozenset())
 frame_keys_context: ContextVar[frozenset | None] = ContextVar('frame_keys', default=None)
@@ -37,6 +36,7 @@ def with_video_filter(video_ids, function, *args, **kwargs):
 
 
 def filtered_faiss_search(index, search_lock, embeddings, k, metadata_records):
+    import faiss
     allowed = video_ids_context.get()
     frames = frame_keys_context.get()
     if allowed or frames is not None:

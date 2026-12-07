@@ -1,0 +1,151 @@
+"""Contract tests: production planner + synthetic sources, no Codex/GPU calls."""
+import json
+import base64
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import mock_server
+from src.api.routers import plans
+
+
+class MockPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        for video in ('00001', '00002'):
+            folder = self.root / 'keyframes/V3C' / video
+            folder.mkdir(parents=True)
+            for frame in range(8):
+                Image.new('RGB', (24, 16), 'blue').save(folder / f'{frame:06d}.jpg')
+        self.patches = [patch.object(mock_server, 'DATA_ROOT', self.root),
+                        patch.object(plans, 'ROOT', self.root / 'state')]
+        for item in self.patches:
+            item.start()
+        self.client = TestClient(mock_server.app).__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        for item in reversed(self.patches):
+            item.stop()
+        self.temporary.cleanup()
+
+    def test_latest_tools_and_shared_step_executor(self):
+        tools = self.client.get('/api/agent/tools').json()['tools']
+        self.assertEqual([tool['name'] for tool in tools], ['list_capabilities', 'register_plans', 'run_next_plan'])
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'mode': 'pipeline', 'direction': 'bottom_up', 'top_k': 4,
+            'scope': 'videos', 'video_ids': ['00001'], 'steps': [
+                {'id': 'frames', 'action': 'retrieve', 'source': 'visual', 'queries': ['car'], 'limit': 8},
+                {'id': 'context', 'action': 'attach_context', 'inputs': ['frames'], 'sources': ['shot', 'asr']},
+                {'id': 'score', 'action': 'score', 'source': 'context', 'inputs': ['context'],
+                 'source_queries': {'shot': ['car'], 'asr': ['car']}, 'score_field': 'context_score'},
+                {'id': 'mix', 'action': 'fuse', 'inputs': ['score'],
+                 'weights': {'visual_score': .7, 'context_score': .3}, 'score_field': 'final_score'},
+                {'id': 'rank', 'action': 'rank', 'inputs': ['mix'], 'score_field': 'final_score'},
+                {'id': 'select', 'action': 'select', 'inputs': ['rank'], 'limit': 4}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(len(data['step_trace']), 6)
+        self.assertEqual(len(data['results']), 4)
+        self.assertEqual({row['video_id'] for row in data['results']}, {'00001'})
+        self.assertTrue(all(0 <= row['retrieval_score'] <= 1 for row in data['results']))
+        self.assertTrue(all(row['mock'] for row in data['results']))
+
+    def test_multi_plan_pools_restore_and_refine_without_expansion(self):
+        async def bridge(cwd, tools, message, history, model):
+            batch = [{'query': 'car', 'label': 'Full scene', 'top_k': 4},
+                     {'query': 'door', 'label': 'Action clue', 'top_k': 3}]
+            if tools.session.get('selected_pool_id'):
+                parent = tools.session['selected_pool_id']
+                batch = [{'query': 'red', 'label': 'Within selected pool', 'top_k': 4,
+                          'parent_pool_id': parent, 'scope': 'pool_frames', 'scope_pool_id': parent}]
+            data, _ = tools.execute('register_plans', {'plans': batch})
+            yield {'type': 'plans', 'plans': data['plans']}
+            # Production host must drain the queue even if the model stops here.
+
+        with patch('src.mock_codex.stream_codex', bridge):
+            response = self.client.post('/api/agent/chat', json={
+                'dataset': 'v3c', 'message': 'find', 'video_ids': ['00001'], 'provider': 'codex'})
+            events = [json.loads(line) for line in response.text.splitlines()]
+            self.assertFalse([event for event in events if event['type'] == 'error'], events)
+            pools = [event for event in events if event['type'] == 'pool']
+            self.assertEqual([pool['count'] for pool in pools], [4, 3])
+            self.assertNotEqual(pools[0]['id'], pools[1]['id'])
+            identifier = events[0]['session_id']
+            parent = pools[0]['id']
+            response = self.client.post('/api/agent/chat', json={
+                'dataset': 'v3c', 'message': 'refine', 'video_ids': ['00001'],
+                'session_id': identifier, 'parent_pool_id': parent})
+            events = [json.loads(line) for line in response.text.splitlines()]
+            child = next(event for event in events if event['type'] == 'pool')
+            self.assertLessEqual({row['id'] for row in child['results']}, {row['id'] for row in pools[0]['results']})
+            saved = self.client.get(f'/api/agent/sessions/{identifier}').json()
+            self.assertEqual(len(saved['plans']), 3)
+            self.assertEqual(saved['plans'][0]['results'], pools[0]['results'])
+            self.assertFalse(saved['running'])
+
+    def test_top_down_empty_scope_and_explicit_rerank(self):
+        for direction in ('top_down', 'bottom_up'):
+            response = self.client.post('/api/search/plan', json={
+                'dataset': 'v3c', 'mode': 'hierarchical', 'query': 'car',
+                'direction': direction, 'source_queries': {'shot': ['car']}, 'top_k': 5})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['count'], 5)
+            self.assertFalse(any('rerank_score' in row for row in response.json()['results']))
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'query': 'car', 'scope': 'videos', 'video_ids': ['missing']})
+        self.assertEqual(response.json()['results'], [])
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'mode': 'pipeline', 'direction': 'bottom_up', 'top_k': 5, 'steps': [
+                {'id': 'frames', 'action': 'retrieve', 'source': 'visual', 'queries': ['car'], 'limit': 5},
+                {'id': 'rerank', 'action': 'rerank', 'inputs': ['frames'], 'queries': ['red car']}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['count'], 5)
+        self.assertTrue(all('rerank_score' in row for row in response.json()['results']))
+        original = response.json()['results']
+        response = self.client.post('/api/rerank', json={'query': 'car', 'results': original, 'top_k': 1})
+        self.assertEqual(response.json()['count'], 5)
+        self.assertEqual({row['id'] for row in response.json()['results']}, {row['id'] for row in original})
+
+    def test_joint_image_plan_and_local_object_masks(self):
+        image = io.BytesIO()
+        Image.new('RGB', (24, 16), 'blue').save(image, format='PNG')
+        async def bridge(cwd, tools, message, history, model):
+            self.assertEqual(len(tools.image_paths), 1)
+            data, _ = tools.execute('register_plans', {'plans': [
+                {'mode': 'semantic', 'query': 'add a red hat', 'top_k': 3}]})
+            yield {'type': 'plans', 'plans': data['plans']}
+        with patch('src.mock_codex.stream_codex', bridge):
+            response = self.client.post('/api/agent/chat', json={
+                'dataset': 'v3c', 'message': 'edit',
+                'images': ['data:image/png;base64,' + base64.b64encode(image.getvalue()).decode()]})
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertFalse([e for e in events if e['type'] == 'error'], events)
+        self.assertEqual(next(e for e in events if e['type'] == 'pool')['count'], 3)
+        system, _, _ = self.client.app.state.plan_resources('v3c')
+        obj = dict(id=0, label='car', primary_color='red', bbox=[0, 0, 24, 16], score=.9)
+        system.objects.documents[('00001', 0)] = dict(
+            processed_labels=['car'], objects=[obj], image_size={'width': 24, 'height': 16})
+        mask = self.root / 'masks/V3C/00001/000000/0.png'
+        mask.parent.mkdir(parents=True)
+        mask.write_bytes(image.getvalue())
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'mode': 'object', 'object_conditions': [
+                {'label': 'car', 'color': 'red', 'minimum': 1}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['count'], 1)
+        annotation = response.json()['results'][0]['mask_annotations']
+        self.assertEqual(annotation['objects'][0]['mask_rel_path'], 'V3C/00001/000000/0.png')
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'mode': 'object', 'object_conditions': [{'label': 'car', 'maximum': 0, 'minimum': 0}]})
+        self.assertEqual(response.json()['count'], 0)  # Missing extraction is not a zero-count match.
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -2,7 +2,7 @@
 
 import math
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ObjectCondition(BaseModel):
@@ -25,14 +25,31 @@ class ObjectCondition(BaseModel):
         ]
         | None
     ) = None
-    minimum: int = Field(default=1, ge=0, strict=True)
-    maximum: int | None = Field(default=None, ge=0, strict=True)
+    minimum: int = Field(default=1, ge=0, strict=True, description='Minimum detected instances of this label/color per frame. Missing extraction does not satisfy zero.')
+    maximum: int | None = Field(default=None, ge=0, strict=True, description='Optional inclusive maximum, at least minimum. Exact count N uses minimum=N, maximum=N.')
+
+    @field_validator('color', mode='before')
+    @classmethod
+    def gray_alias(cls, value):
+        return 'gray' if value == 'grey' else value
 
     @model_validator(mode="after")
     def bounds(self):
         if self.maximum is not None and self.maximum < self.minimum:
             raise ValueError("maximum must be at least minimum")
         return self
+
+
+class SpatialColorCell(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    row: int = Field(ge=0, le=4, strict=True, description='Zero-based row in the 5x5 image grid.')
+    col: int = Field(ge=0, le=4, strict=True, description='Zero-based column in the 5x5 image grid.')
+    color: Literal['black', 'blue', 'brown', 'grey', 'green', 'orange', 'pink', 'purple', 'red', 'white', 'yellow']
+
+    @field_validator('color', mode='before')
+    @classmethod
+    def gray_alias(cls, value):
+        return 'grey' if value == 'gray' else value
 
 
 class RetrievalStep(BaseModel):
@@ -51,12 +68,13 @@ class RetrievalStep(BaseModel):
         "select",
         "rerank",
     ]
-    inputs: list[str] = Field(default_factory=list, max_length=8)
-    pool_id: str | None = None
+    inputs: list[str] = Field(default_factory=list, max_length=8, description='Earlier step IDs within this plan. Saved session pools use load.pool_id instead.')
+    pool_id: str | None = Field(default=None, description='load only: completed same-session pool to read; plan scope still restricts its frames. Not a step ID.')
     source: (
         Literal["visual", "shot", "asr", "caption", "ocr", "object", "context"] | None
     ) = None
-    queries: list[str] = Field(default_factory=list, max_length=8)
+    queries: list[str] = Field(default_factory=list, max_length=8,
+        description='Text for this step. OCR retrieve/filter requires exactly one text. Visual/context can use several descriptions. Object predicates use object_conditions, not text queries.')
     query_weights: list[float] | None = None
     source_queries: dict[str, list[str]] | None = None
     source_weights: dict[str, float] | None = None
@@ -64,14 +82,28 @@ class RetrievalStep(BaseModel):
     sources: list[Literal["shot", "asr", "caption"]] = Field(
         default_factory=list, max_length=3
     )
-    conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12)
+    object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12,
+        description='Structured class/color/count predicates for object retrieve/filter steps. Same predicate structure as plan.object_conditions; missing extraction is unknown.')
     ocr_match: Literal["terms", "phrase"] = "phrase"
-    limit: int | None = Field(default=None, ge=1, le=2000)
+    limit: int | None = Field(default=None, ge=1, le=2000,
+        description='retrieve: candidate recall cap; select: retained input count. filter/score/rank/rerank do not accept a limit and inspect every input candidate.')
     temperature: float = Field(default=0.1, gt=0, le=10, allow_inf_nan=False)
     weights: dict[str, float] | None = None
     score_field: str = Field(default="visual_score", pattern=r"^[a-z][a-z0-9_]{0,39}$")
     threshold: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     method: Literal["union", "intersection", "difference"] = "union"
+
+    @model_validator(mode='before')
+    @classmethod
+    def normalize_object_conditions(cls, value):
+        if not isinstance(value, dict) or 'conditions' not in value:
+            return value
+        value = dict(value)
+        old = value.pop('conditions')
+        if 'object_conditions' in value and value['object_conditions'] != old:
+            raise ValueError('Conflicting object_conditions and legacy conditions')
+        value.setdefault('object_conditions', old)
+        return value
 
     @model_validator(mode="after")
     def validate_step(self):
@@ -81,13 +113,13 @@ class RetrievalStep(BaseModel):
                 "source",
                 "queries",
                 "query_weights",
-                "conditions",
+                "object_conditions",
                 "ocr_match",
                 "limit",
             },
             "map": set(),
             "attach_context": {"sources"},
-            "filter": {"source", "queries", "conditions", "ocr_match"},
+            "filter": {"source", "queries", "object_conditions", "ocr_match"},
             "score": {
                 "source",
                 "queries",
@@ -126,7 +158,7 @@ class RetrievalStep(BaseModel):
             and self.source == "object"
             and (self.queries or self.query_weights is not None)
         ):
-            raise ValueError("Object conditions do not use text queries/weights")
+            raise ValueError("Object object_conditions do not use text queries/weights")
         if self.source == "ocr" and self.query_weights is not None:
             raise ValueError("OCR does not use embedding query weights")
         if self.action == "retrieve" and (
@@ -136,10 +168,10 @@ class RetrievalStep(BaseModel):
         if self.action == "filter" and self.source not in ("ocr", "object"):
             raise ValueError("filter supports OCR/object; similarity uses score/select")
         if self.action in ("retrieve", "filter"):
-            if self.source == "object" and not self.conditions:
-                raise ValueError("Object operation requires conditions")
-            if self.source != "object" and self.conditions:
-                raise ValueError("conditions require object source")
+            if self.source == "object" and not self.object_conditions:
+                raise ValueError("Object operation requires object_conditions")
+            if self.source != "object" and self.object_conditions:
+                raise ValueError("object_conditions require object source")
             if self.source not in ("visual", "object") and not self.queries:
                 raise ValueError("Text source requires queries")
             if self.source == "ocr" and len(self.queries) != 1:
@@ -166,6 +198,8 @@ class RetrievalStep(BaseModel):
                 )
             ):
                 raise ValueError("Visual scoring does not use context query fields")
+            if self.source == 'visual' and self.temperature != 0.1:
+                raise ValueError('temperature applies only to context scoring')
             if self.source == "context" and (
                 self.queries or self.query_weights is not None
             ):
@@ -234,6 +268,8 @@ class RetrievalStep(BaseModel):
             )
         if self.action == "fuse" and not self.weights:
             raise ValueError("fuse requires score-field weights")
+        if self.action == 'fuse' and 'score_field' not in self.model_fields_set:
+            self.score_field = 'final_score'
         if self.action == "select" and self.limit is None and self.threshold is None:
             raise ValueError("select requires limit and/or threshold")
         if self.action == "rerank" and not self.queries:

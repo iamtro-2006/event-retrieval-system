@@ -42,7 +42,7 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
         if plan.mode == 'hierarchical':
             kwargs = {k: getattr(plan, k) for k in ('query', 'direction', 'source_queries', 'source_weights',
                 'visual_queries', 'query_weights', 'operation', 'visual_weight', 'sequence_top_k',
-                'pool_k', 'top_k', 'model_key', 'speed', 'ocr_query', 'ocr_match', 'source_query_weights', 'context_temperature')}
+                'pool_k', 'top_k', 'model_key', 'speed', 'ocr_filter', 'ocr_match', 'source_query_weights', 'context_temperature')}
             return system.search_hierarchical(**kwargs, image_paths=image_paths)
         if plan.mode in ('asr', 'caption'):
             return engine.segment_search(plan.mode, plan.query, plan.top_k)
@@ -112,7 +112,8 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
             color = Path(color)
             if not color.is_absolute():
                 color = paths.backend_dir / color
-            return get_color_index(color, index.metadata_records).search(index.metadata_records, plan.color_cells, plan.top_k, video_ids)
+            return get_color_index(color, index.metadata_records).search(index.metadata_records,
+                [cell.model_dump() for cell in plan.color_cells], plan.top_k, video_ids)
         return system.orchestrator.run_search(plan.query, mode=plan.mode, top_k=plan.top_k,
             model_key=plan.model_key, duration_limit=plan.duration_limit)[0]
     return with_video_filter(video_ids, lambda: with_frame_filter(scope.frames, run))

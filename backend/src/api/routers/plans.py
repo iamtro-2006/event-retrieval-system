@@ -17,16 +17,20 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 from src.api.schemas.retrieval_steps import (
     ObjectCondition,
     RetrievalStep,
+    SpatialColorCell,
     validate_steps,
 )
 from src.retrieval.search_scope import SCOPE_MODES, completed_pool, resolve_scope
 
 
 def get_dataset_resources(request, dataset):
+    resolver = getattr(request.app.state, 'plan_resources', None)
+    if resolver is not None:
+        return resolver(dataset)
     from src.api.legacy.deps import get_dataset_resources as resolve
     return resolve(request, dataset)
 
@@ -102,41 +106,60 @@ class SearchPlan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     label: str = Field(default='Search', max_length=200)
     query: str | None = Field(default=None, min_length=1, max_length=4000,
-        description='General text query. Semantic visual plans can omit it when visual_queries is provided; hierarchical plans can omit it when source_queries and visual_queries are provided. Similarity uses reference_video/reference_frame; color uses color_cells.')
+        description='Text to retrieve/rank. Required for standalone OCR/ASR/temporal. OCR example: mode=ocr, query=COFFEE. Semantic can use visual_queries instead. This is not a pool filter.')
     mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object', 'pipeline'] = 'semantic'
     steps: list[RetrievalStep] = Field(default_factory=list, max_length=24)
     context_temperature: float = Field(default=0.1, gt=0, le=10, allow_inf_nan=False)
     _execution_trace: list[dict] = PrivateAttr(default_factory=list)
     show_masks: bool = Field(default=False, deprecated=True,
         description='Legacy hint. Matching mask annotations accompany object filters; the client controls visibility.')
-    object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12)
-    direction: Literal['top_down', 'bottom_up'] = 'top_down'
-    visual_queries: list[str] | None = Field(default=None, max_length=8)
+    object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12,
+        description='Structured class/color/count predicates. Required for object retrieval; prefilter for semantic/hierarchical. To filter any existing frame pool without ranking, use pipeline load -> filter source=object with conditions.')
+    direction: Literal['top_down', 'bottom_up'] = Field(default='top_down', description='Pipeline/hierarchical traversal only: context to frames, or frames to attached context. Not required for direct search modes.')
+    visual_queries: list[str] | None = Field(default=None, max_length=8, description='Alternative visual descriptions aggregated by the registered multi-query scoring policy; not sequential actions or exact filters.')
     image_event_indices: list[int] | None = Field(default=None, max_length=6,
         description='For temporal search, zero-based event assigned to each attached image; defaults to first event.')
-    query_weights: list[float] | None = Field(default=None, max_length=14)
+    query_weights: list[float] | None = Field(default=None, max_length=14,
+        description='One nonnegative weight per visual query, aggregated by registered policy. Not source/score-field weights. Not allowed with joint image+text inputs.')
     operation: Literal['weighted', 'and'] = 'weighted'
-    source_queries: dict[str, list[str]] | None = None
-    source_weights: dict[str, float] | None = None
-    source_query_weights: dict[str, list[float]] | None = None
+    source_queries: dict[str, list[str]] | None = Field(default=None, description='Hierarchical context queries keyed by shot/asr (caption only if ready). Visual queries belong in visual_queries.')
+    source_weights: dict[str, float] | None = Field(default=None, description='Fixed weights keyed exactly like source_queries. Not visual query weights or pipeline score-field fusion weights.')
+    source_query_weights: dict[str, list[float]] | None = Field(default=None, description='Per-source query weights: each source list aligns with its own source_queries list.')
     visual_weight: float = Field(default=.7, ge=0, le=1)
-    sequence_top_k: int = Field(default=30, ge=1, le=1000)
-    pool_k: int = Field(default=300, ge=1, le=2000)
+    sequence_top_k: int = Field(default=30, ge=1, le=1000, description='Hierarchical segment recall limit, not the final frame count.')
+    pool_k: int = Field(default=300, ge=1, le=2000, description='Internal candidate recall budget for visual/hierarchical/temporal-image search. Not a saved pool ID and not final top_k.')
     top_k: int = Field(default=200, ge=1, le=500,
         description='Requested result count. Semantic/visual plans usually target 200; segment-first plans target 50–100 based on query ambiguity.')
     model_key: str | None = None
     speed: Literal['normal', 'timelapse', 'slow_motion', 'unknown'] | None = None
-    ocr_query: str | None = Field(default=None, max_length=1000)
-    ocr_match: Literal['terms', 'phrase'] = 'phrase'
-    duration_limit: float = Field(default=-1, ge=-1)
-    parent_pool_id: str | None = None
+    ocr_filter: str | None = Field(default=None, max_length=1000,
+        description='Hierarchical adapter only: restrict recalled frame candidates by OCR before final visual top-k. Standalone OCR uses query. To filter any completed frame pool, use pipeline load -> filter source=ocr with queries=[text].')
+    ocr_match: Literal['terms', 'phrase'] = Field(default='phrase', description='OCR token match policy for standalone OCR query or hierarchical ocr_filter; not exact raw-string equality.')
+    duration_limit: float = Field(default=-1, ge=-1, description='Temporal search maximum duration in seconds; -1 means no limit. Not a shot embedding window size.')
+    parent_pool_id: str | None = Field(default=None, description='Completed pool used ONLY as branch lineage / inherited image context. Does not constrain candidates. Use scope_pool_id for restriction.')
     scope: Literal['dataset', 'videos', 'pool_frames', 'pool_videos'] = 'dataset'
-    scope_pool_id: str | None = None
+    scope_pool_id: str | None = Field(default=None, description='Completed same-session pool defining scope=pool_frames or pool_videos. Independent of parent_pool_id.')
     video_ids: list[str] | None = None
     restrict_to_parent: bool = False
     reference_video: str | None = None
     reference_frame: int | None = Field(default=None, ge=0)
-    color_cells: list[dict] = Field(default_factory=list, max_length=25)
+    color_cells: list[SpatialColorCell] = Field(default_factory=list, max_length=25,
+        description='Spatial 5x5 image-grid cells, not colors measured inside object masks.')
+
+    @model_validator(mode='before')
+    @classmethod
+    def normalize_ocr_name(cls, value):
+        if not isinstance(value, dict) or 'ocr_query' not in value:
+            return value
+        value = dict(value)
+        old = value.pop('ocr_query')
+        if old is None:
+            return value
+        target = 'query' if value.get('mode') == 'ocr' else 'ocr_filter'
+        if value.get(target) is not None and value[target] != old:
+            raise ValueError(f'Conflicting {target} and legacy ocr_query; send only {target}')
+        value[target] = old
+        return value
 
     @model_validator(mode='after')
     def constraints(self):
@@ -196,8 +219,10 @@ class SearchPlan(BaseModel):
         if self.mode not in ('semantic', 'hierarchical') and any(value is not None for value in (
                 self.visual_queries, self.query_weights)):
             raise ValueError('visual_queries and query_weights require semantic or hierarchical mode')
-        if self.mode not in ('hierarchical', 'pipeline') and (self.direction != 'top_down' or self.speed is not None or self.ocr_query):
-            raise ValueError('direction, speed, and ocr_query filters require hierarchical mode')
+        if self.mode not in ('hierarchical', 'pipeline') and self.direction != 'top_down':
+            raise ValueError('direction applies only to hierarchical/pipeline plans')
+        if self.ocr_filter is not None and self.mode != 'hierarchical':
+            raise ValueError('ocr_filter is for hierarchical candidate filtering; standalone OCR uses query; arbitrary pool filtering uses pipeline load -> filter(source=ocr, queries=[text])')
         if self.mode != 'temporal' and (self.duration_limit != -1 or self.image_event_indices is not None):
             raise ValueError('duration_limit and image_event_indices require temporal mode')
         if self.mode != 'hierarchical' and self.visual_weight != .7:
@@ -234,8 +259,8 @@ class SearchPlan(BaseModel):
             raise ValueError('scope_pool_id is required only for pool scopes')
         if self.mode not in SCOPE_MODES[self.scope]:
             raise ValueError(f'{self.mode} does not support scope={self.scope}')
-        if self.ocr_query is not None and not self.ocr_query.strip():
-            raise ValueError('ocr_query must not be blank')
+        if self.ocr_filter is not None and not self.ocr_filter.strip():
+            raise ValueError('ocr_filter must not be blank')
         if self.mode not in ('ocr', 'hierarchical') and self.ocr_match != 'phrase':
             raise ValueError('ocr_match requires OCR or hierarchical mode')
         if self.mode == 'similarity' and (not self.reference_video or not self.reference_video.strip() or self.reference_frame is None):
@@ -243,15 +268,9 @@ class SearchPlan(BaseModel):
         if self.mode == 'color':
             if not self.color_cells:
                 raise ValueError('Color plans require at least one selected color cell')
-            allowed_colors = {'black', 'blue', 'brown', 'grey', 'green', 'orange', 'pink', 'purple', 'red', 'white', 'yellow'}
             positions = set()
             for cell in self.color_cells:
-                if (not isinstance(cell, dict) or isinstance(cell.get('row'), bool) or isinstance(cell.get('col'), bool)
-                        or not isinstance(cell.get('row'), int) or not 0 <= cell['row'] < 5
-                        or not isinstance(cell.get('col'), int) or not 0 <= cell['col'] < 5
-                        or not isinstance(cell.get('color'), str) or cell.get('color') not in allowed_colors):
-                    raise ValueError('Each color cell needs row/col in 0..4 and a supported color name')
-                position = (cell['row'], cell['col'])
+                position = (cell.row, cell.col)
                 if position in positions:
                     raise ValueError('Color plans may select each grid cell only once')
                 positions.add(position)
@@ -356,29 +375,42 @@ def execute_manual(payload: ExecuteRequest, request: Request):
         if len(payload.query_weights) != len(visuals):
             raise HTTPException(422, 'query_weights must contain one value per visual query')
     system, config, paths = get_dataset_resources(request, payload.dataset)
-    records, results = _run_or_503(lambda: execute(payload, system, paths, payload.video_ids,
-        {'config': config}), feature_name=payload.mode)
+    executor = getattr(request.app.state, 'plan_executor', None)
+    if executor is not None:
+        records, results = executor(payload, system, paths, payload.video_ids, {'config': config})
+    else:
+        records, results = _run_or_503(lambda: execute(payload, system, paths, payload.video_ids,
+            {'config': config}), feature_name=payload.mode)
     return {'results': results, 'count': len(results), 'plan': payload.model_dump(),
             'step_trace': payload._execution_trace,
             'resolved_scope': resolve_scope(payload, outer_video_ids=payload.video_ids).describe(payload)}
 
 
+class CaptionRequest(ExecuteRequest):
+    mode: Literal['caption'] = 'caption'
+
+
+class HierarchicalRequest(ExecuteRequest):
+    mode: Literal['hierarchical'] = 'hierarchical'
+
+
 @router.post('/api/search/caption')
-def caption(payload: ExecuteRequest, request: Request):
-    return execute_manual(payload.model_copy(update={'mode': 'caption'}), request)
+def caption(payload: CaptionRequest, request: Request):
+    return execute_manual(payload, request)
 
 
 @router.post('/api/search/hierarchical')
-def hierarchical(payload: ExecuteRequest, request: Request):
-    return execute_manual(payload.model_copy(update={'mode': 'hierarchical'}), request)
+def hierarchical(payload: HierarchicalRequest, request: Request):
+    return execute_manual(payload, request)
 
 
 class ChatRequest(BaseModel):
-    model_config = ConfigDict(extra='ignore')  # Existing UI sends display preferences as well.
+    model_config = ConfigDict(extra='forbid')
     dataset: Literal['v3c', 'lhe']
     message: str = Field(min_length=1, max_length=10000)
     session_id: str | None = None
-    parent_pool_id: str | None = None
+    selected_pool_id: str | None = Field(default=None,
+        description='Pool currently selected in the UI. A reference for intent, not an automatic scope or branch parent.')
     video_ids: list[str] | None = None
     top_k_limit: int = Field(default=500, ge=1, le=500)
     model: str | None = None
@@ -387,15 +419,39 @@ class ChatRequest(BaseModel):
     images: list[str] = Field(default_factory=list, max_length=6)
     context_frame_ids: list[str] = Field(default_factory=list, max_length=100)
     search_mode: str = 'semantic'
-    color_cells: list[dict] = Field(default_factory=list, max_length=25)
+    color_cells: list[SpatialColorCell] = Field(default_factory=list, max_length=25)
+
+    @model_validator(mode='before')
+    @classmethod
+    def legacy_display_options(cls, value):
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        if 'top_k' in value:
+            value.setdefault('top_k_limit', value.pop('top_k'))
+        value.pop('max_workers', None)  # Old UI preference; planner is sequential.
+        return value
+
+    @model_validator(mode='before')
+    @classmethod
+    def normalize_selected_pool(cls, value):
+        if not isinstance(value, dict) or 'parent_pool_id' not in value:
+            return value
+        value = dict(value)
+        old = value.pop('parent_pool_id')
+        if value.get('selected_pool_id') is not None and old is not None and value['selected_pool_id'] != old:
+            raise ValueError('Conflicting selected_pool_id and legacy chat parent_pool_id')
+        value.setdefault('selected_pool_id', old)
+        return value
 
 
 class PlanBatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     plans: list[SearchPlan] = Field(min_length=1, max_length=6)
 
 
 class RunNext(BaseModel):
-    pass
+    model_config = ConfigDict(extra='forbid')
 
 
 class RealTools:
@@ -407,18 +463,21 @@ class RealTools:
     displayed = []
     input_images = []
 
-    def __init__(self, session, system, paths, image_paths):
+    def __init__(self, session, system, paths, image_paths, executor=None):
         self.session, self.system, self.paths = session, system, paths
         self.dataset, self.video_ids = session['dataset'], session['video_ids']
         self.image_paths, self.calls = image_paths, 0
         self.top_k_limit = 500
+        self.plan_executor = executor
 
     @staticmethod
     def specs():
-        return [{'type': 'function', 'name': name, 'description': description, 'inputSchema': model.model_json_schema()}
+        from src.api.schemas.plan_tools import agent_batch_schema
+        return [{'type': 'function', 'name': name, 'description': description,
+                 'inputSchema': agent_batch_schema(model) if name == 'register_plans' else model.model_json_schema()}
             for name, description, model in [
                 ('list_capabilities', 'Available real retrieval sources and existing plans/pools.', RunNext),
-                ('register_plans', 'Register up to six distinct strategies BEFORE running them. Keep exact constraints; attach parent_pool_id for feedback branches.', PlanBatch),
+                ('register_plans', 'Register 1–6 distinct strategies, then run them sequentially. Each mode accepts only its shown fields. OCR retrieval uses mode=ocr, query=text; arbitrary pool filtering uses pipeline load -> filter. parent_pool_id is lineage, scope_pool_id is restriction.', PlanBatch),
                 ('run_next_plan', 'Execute next queued plan sequentially and publish its pool immediately. Failed plans do not block later ones.', RunNext)]]
 
     def execute(self, name, arguments):
@@ -426,6 +485,7 @@ class RealTools:
         if self.calls > self.max_calls:
             raise ValueError('Tool budget exceeded')
         if name == 'list_capabilities':
+            RunNext.model_validate(arguments)
             sources = self.system.text_search_health()
             models = self.system.available_models()
             objects = self.system.object_capabilities() if hasattr(self.system, 'object_capabilities') else {'available': False, 'labels': []}
@@ -469,7 +529,12 @@ class RealTools:
                     'top_k_limit': self.top_k_limit,
                     'plans': [{k: p.get(k) for k in ('id','plan','status','error')} for p in self.session['plans']]}, []
         if name == 'register_plans':
-            batch = PlanBatch.model_validate(arguments)
+            try:
+                batch = PlanBatch.model_validate(arguments)
+            except ValidationError as exc:
+                details = '; '.join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+                                    for error in exc.errors(include_url=False, include_input=False))
+                raise ValueError(details) from exc
             if len(self.session['plans']) + len(batch.plans) > 60:
                 raise ValueError('Session plan limit reached; start a new session')
             prepared = []
@@ -544,6 +609,9 @@ class RealTools:
             return {'message': 'No queued plans', 'results': [], 'count': 0}, []
         entry['status'] = 'running'
         save(self.session)
+        sink = getattr(self, 'progress_sink', None)
+        if sink:
+            sink({'type': 'plan_status', 'id': entry['id'], 'plan': entry['plan'], 'status': 'running'})
         log.info('Plan %s starting mode=%s direction=%s', entry['id'], entry['plan']['mode'], entry['plan']['direction'])
         started = time.monotonic()
         try:
@@ -558,7 +626,7 @@ class RealTools:
                     sink({'type': 'search_step', 'plan_id': entry['id'], 'id': 'search',
                           'action': 'retrieve', 'source': 'visual' if plan.mode in ('semantic', 'similarity') else plan.mode,
                           'status': 'running'})
-                entry['records'], entry['results'] = execute(plan,
+                entry['records'], entry['results'] = (self.plan_executor or execute)(plan,
                     self.system, self.paths, self.video_ids, self.session, entry.get('image_paths', self.image_paths))
                 if direct and sink:
                     sink({'type': 'search_step', 'plan_id': entry['id'], 'id': 'search',
@@ -580,10 +648,10 @@ class RealTools:
 
 
 @router.get('/api/agent/status')
-async def agent_status():
+async def agent_status(request: Request):
     from src.mock_codex import codex_status
     ROOT.mkdir(parents=True, exist_ok=True)
-    return {'codex': await codex_status(ROOT), 'mock': False}
+    return {'codex': await codex_status(ROOT), 'mock': bool(getattr(request.app.state, 'mock', False))}
 
 
 @router.get('/api/agent/sessions/{identifier}')
@@ -629,10 +697,10 @@ async def chat(payload: ChatRequest, request: Request):
         if entry['status'] in ('running', 'queued'):
             entry.update(status='interrupted', error='Previous search turn ended before this plan completed')
     session['stop_requested'] = False
-    session['parent_pool_id'] = payload.parent_pool_id
-    if payload.parent_pool_id:
+    session['selected_pool_id'] = payload.selected_pool_id
+    if payload.selected_pool_id:
         try:
-            pool_by_id(session, payload.parent_pool_id)
+            pool_by_id(session, payload.selected_pool_id)
         except ValueError as exc:
             raise HTTPException(422, str(exc))
     queue = asyncio.Queue()
@@ -656,12 +724,13 @@ async def chat(payload: ChatRequest, request: Request):
                     stored = image_root / f'{uuid.uuid4().hex}.img'
                     stored.write_bytes(image.read_bytes())
                     images.append(str(stored))
-                tools = RealTools(session, system, paths, images)
+                tools = RealTools(session, system, paths, images,
+                    executor=getattr(request.app.state, 'plan_executor', None))
                 loop = asyncio.get_running_loop()
                 tools.progress_sink = lambda event: loop.call_soon_threadsafe(queue.put_nowait, event)
                 server_top_k_limit = int(config.get('search', {}).get('max_top_k', 500))
                 tools.top_k_limit = min(payload.top_k_limit, server_top_k_limit, 500)
-                tools.color_cells = payload.color_cells
+                tools.color_cells = [cell.model_dump() for cell in payload.color_cells]
                 tools.preferred_search_mode = payload.search_mode
                 tools.frame_references = []
                 for identifier in payload.context_frame_ids:
@@ -683,9 +752,11 @@ async def chat(payload: ChatRequest, request: Request):
                         continue
                 tools.reasoning_effort = payload.reasoning_effort
                 tools.instructions = (Path(__file__).resolve().parents[4] / '.agents/skills/hierarchical-video-search/SKILL.md').read_text(encoding='utf-8')
+                if getattr(system, 'mock', False):
+                    tools.instructions += '\nThis is the UI mock runtime. Retrieval relevance, OCR and temporal context are simulated. Use the same plan tools and pools, and describe results as mock candidates. Never inspect media. Object annotations, when available, come from local extraction files.'
                 # Do not ask Codex to inspect input pixels: the image is passed to the visual encoder.
                 text = (payload.message + f'\nOuter scope: dataset={payload.dataset}, video_ids={payload.video_ids or "all"}. '
-                    f'Selected pool for possible feedback or scope: {payload.parent_pool_id or "none"}. '
+                    f'Selected pool for possible feedback or scope: {payload.selected_pool_id or "none"}. '
                     'Use it as parent only if the user asks to refine, continue, or give feedback on that pool; '
                     'otherwise create independent search plans. '
                     f'Attached search images: {len(images)}.')
@@ -729,4 +800,5 @@ async def chat(payload: ChatRequest, request: Request):
             yield json.dumps(event, ensure_ascii=False) + '\n'
             if event['type'] == 'done':
                 break
-    return StreamingResponse(events(), media_type='application/x-ndjson', headers={'X-Accel-Buffering': 'no'})
+    return StreamingResponse(events(), media_type='application/x-ndjson',
+        headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-cache, no-transform'})

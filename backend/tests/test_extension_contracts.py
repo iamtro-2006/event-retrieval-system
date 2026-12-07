@@ -129,12 +129,14 @@ class ExtensionTests(unittest.TestCase):
                 calls.append(documents)
                 return httpx.Response(200,json={'data':[{'index':i,'score':start+i} for i in reversed(range(len(documents)))]})
             model.client = httpx.Client(transport=httpx.MockTransport(respond))
-            result = model.rerank('car',frame)
+            with patch.object(model.images, '_resize', side_effect=lambda buffers: buffers):
+                result = model.rerank('car',frame)
             self.assertEqual(result.keyframe_id.tolist(),[4,3,2,1,0])
             self.assertEqual(len(result),len(frame))
             model.client.close()
             model.client = httpx.Client(transport=httpx.MockTransport(lambda _:httpx.Response(500)))
-            result = model.rerank('car',frame)
+            with patch.object(model.images, '_resize', side_effect=lambda buffers: buffers):
+                result = model.rerank('car',frame)
             self.assertEqual(result.keyframe_id.tolist(),frame.keyframe_id.tolist())
             self.assertEqual(result.rerank_status.tolist(),['fallback']*5)
             model.client.close()

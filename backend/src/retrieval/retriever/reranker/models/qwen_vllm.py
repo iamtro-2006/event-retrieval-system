@@ -1,21 +1,20 @@
 """HTTP scorer; returns a permutation of the entire input or the original order."""
-import base64
 import logging
-import mimetypes
-from pathlib import Path
 import httpx
 import numpy as np
+from .image_preparation import get_rerank_images
 
 log = logging.getLogger(__name__)
 
 
 class QwenReranker:
-    def __init__(self, url, batch_size=8, timeout=120):
+    def __init__(self, url, batch_size=8, timeout=120, image_preparation=None):
         if batch_size < 1 or timeout <= 0:
             raise ValueError('Reranker batch size and timeout must be positive')
         self.url = url.rstrip('/')
         self.batch_size = batch_size
         self.client = httpx.Client(timeout=timeout)
+        self.images = get_rerank_images(batch_size=max(batch_size, 6), **(image_preparation or {}))
 
     def rerank(self, query, frame, references=None):
         if frame.empty or (not query and not references):
@@ -24,24 +23,19 @@ class QwenReranker:
         try:
             if references:
                 content = []
-                for reference in references:
-                    path = Path(reference)
-                    mime = mimetypes.guess_type(path.name)[0] or 'image/jpeg'
-                    encoded = base64.b64encode(path.read_bytes()).decode('ascii')
-                    content.append({'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{encoded}'}})
+                for encoded in self.images.prepare(references):
+                    content.append({'type': 'image_url', 'image_url': {'url': encoded}})
                 content.append({'type': 'text', 'text': query or ''})
                 query = {'content': content}
             scores = []
             rows = original.to_dict('records')
             for offset in range(0, len(rows), self.batch_size):
                 documents = []
-                for row in rows[offset:offset + self.batch_size]:
-                    if row.get('matched_sequence'):
-                        raise ValueError('Sequence reranking is not enabled')
-                    path = Path(row['keyframe_path'])
-                    mime = mimetypes.guess_type(path.name)[0] or 'image/jpeg'
-                    encoded = base64.b64encode(path.read_bytes()).decode('ascii')
-                    documents.append({'content': [{'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{encoded}'}}]})
+                batch_rows = rows[offset:offset + self.batch_size]
+                if any(row.get('matched_sequence') for row in batch_rows):
+                    raise ValueError('Sequence reranking is not enabled')
+                for encoded in self.images.prepare([row['keyframe_path'] for row in batch_rows]):
+                    documents.append({'content': [{'type': 'image_url', 'image_url': {'url': encoded}}]})
                 response = self.client.post(self.url + '/score', json={
                     'model': 'Qwen/Qwen3-VL-Reranker-2B', 'queries': query, 'documents': documents})
                 response.raise_for_status()

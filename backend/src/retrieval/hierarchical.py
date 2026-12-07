@@ -256,7 +256,7 @@ class HierarchicalSearch:
     def search(self, *, query, direction='top_down', source_queries=None, source_weights=None,
                visual_queries=None, query_weights=None, operation='weighted', visual_weight=0.7,
                sequence_top_k=30, pool_k=300, top_k=20, model_key=None, speed=None,
-               ocr_query=None, ocr_match='phrase', initial_frames=None, image_paths=None,
+               ocr_filter=None, ocr_match='phrase', initial_frames=None, image_paths=None,
                source_query_weights=None, context_temperature=DEFAULT_CONTEXT_TEMPERATURE):
         if direction not in ('top_down', 'bottom_up'):
             raise ValueError('Invalid hierarchical direction')
@@ -318,13 +318,13 @@ class HierarchicalSearch:
                 rows = list(unique.values())
         rows = [r for r in rows if frame_allowed(r['video_id'], r['keyframe_id'])]
         log.info('Hierarchical direction=%s mapped_frame_pool=%s', direction, len(rows))
-        if ocr_query:
+        if ocr_filter:
             pipeline = self.orchestrator.ocr_search_pipeline
             if pipeline is None:
                 raise RuntimeError('OCR is unavailable')
             es = pipeline.repository.es
             # Exact filtering is limited to candidate identities, never a global top-k cutoff.
-            permitted = es.match_frame_keys(ocr_query, [(str(r['video_id']), str(r['keyframe_id'])) for r in rows], ocr_match)
+            permitted = es.match_frame_keys(ocr_filter, [(str(r['video_id']), str(r['keyframe_id'])) for r in rows], ocr_match)
             rows = [r for r in rows if (str(r['video_id']), int(r['keyframe_id'])) in permitted]
         rows, visual = self.visual_scores(rows, visual_queries, query_weights, operation, model_key, image_paths)
         log.info('Hierarchical direction=%s frames_after_filters=%s', direction, len(rows))

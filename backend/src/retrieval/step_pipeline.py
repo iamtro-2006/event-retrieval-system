@@ -52,8 +52,8 @@ def filter_rows(rows, step, system):
         allowed = repository.match_frame_keys(step.queries[0], keys, step.ocr_match)
         known = repository.existing_frame_keys(keys)
     else:
-        allowed = system.objects.eligible(step.conditions, keys)
-        labels = sorted({condition.label for condition in step.conditions})
+        allowed = system.objects.eligible(step.object_conditions, keys)
+        labels = sorted({condition.label for condition in step.object_conditions})
         known = system.objects.eligible(
             [dict(label=label, minimum=0) for label in labels], keys
         )
@@ -64,7 +64,7 @@ def filter_rows(rows, step, system):
             if step.source == "object":
                 item["matched_object_conditions"] = (
                     item.get("matched_object_conditions") or []
-                ) + [c.model_dump() for c in step.conditions]
+                ) + [c.model_dump() for c in step.object_conditions]
             selected.append(item)
     return selected, {
         "unknown": len(set(keys) - known),
@@ -187,7 +187,7 @@ def run_steps(plan, system, scope, session=None, image_paths=None):
             elif step.source == "object":
                 keys = sorted(
                     k
-                    for k in system.objects.eligible(step.conditions)
+                    for k in system.objects.eligible(step.object_conditions)
                     if frame_allowed(*k)
                 )
                 pool.rows = [
@@ -196,7 +196,7 @@ def run_steps(plan, system, scope, session=None, image_paths=None):
                 ]
                 for row in pool.rows:
                     row["matched_object_conditions"] = [
-                        c.model_dump() for c in step.conditions
+                        c.model_dump() for c in step.object_conditions
                     ]
                 report["eligible_count"] = len(keys)
             elif step.source == "ocr":

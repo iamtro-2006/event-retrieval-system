@@ -26,6 +26,10 @@ python -m uvicorn src.api.main:app --reload --port 8000
 
 vLLM không nằm trong `requirements.txt`: chạy server bằng môi trường Linux/Python 3.12 riêng với `requirements-vllm.txt`. Backend chỉ cần `httpx` đã có trong requirements để gọi server. Nhờ đó vLLM tự chọn bộ PyTorch/CUDA phù hợp mà không ép thay các pin của backend. Cách chạy và chọn engine ở [PIPELINE_GUIDE.md](docs/PIPELINE_GUIDE.md).
 
+Khi bật reranker thật, cài thêm `requirements-rerank-dali.txt` trên Linux/CUDA 12.
+Mọi ảnh rerank dùng DALI GPU 1; notebook 11 đã cài và preflight nhánh này.
+Embedding/retrieval thường và mock không cần DALI.
+
 `GET /api/health` kiểm tra trạng thái; `/docs` hiển thị OpenAPI. `docker-compose.yaml` khai báo Elasticsearch và Kibana cho chức năng cần Elasticsearch; không khởi chạy API.
 
 ## Search scope và agent thật

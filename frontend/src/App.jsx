@@ -1,5 +1,4 @@
 import {
-  startTransition,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -289,14 +288,12 @@ function RetrievalApp() {
         }
       }
     }
-    startTransition(() => {
-      setSelected(null);
-      setRerankResultsData(null);
-      setGroupSearchOverrides({});
-      setGodModeResults([]);
-      setGrouped(["caption", "temporal", "asr"].includes(resultMode));
-      applyExternalResults(normalizedRows, chatQuery);
-    });
+    setSelected(null);
+    setRerankResultsData(null);
+    setGroupSearchOverrides({});
+    setGodModeResults([]);
+    setGrouped(["caption", "temporal", "asr"].includes(resultMode));
+    applyExternalResults(normalizedRows, chatQuery);
   }, [applyExternalResults, settings.dataset]);
 
   const handleAgentBusy = useCallback((value) => {
