@@ -77,6 +77,11 @@ ordinary retrieval do not import or invoke DALI. Notebook 11 installs
 preflight, and reuses that pipeline across dataset facades. Failure of the
 preflight stops hosting; there is no original-image/CPU preparation bypass.
 Reranker vLLM reserves 85% of GPU 1, leaving room for DALI decoder/resize.
+The rerank caller submits all candidates in one `/score` request. References and
+candidates share one preparation call with path deduplication; DALI internally
+processes at most `batch_size` images at a time. Notebook `RERANK_BATCH_SIZE=4`
+also sets vLLM `--max-num-seqs`, bounding model execution on GPU rather than
+serializing HTTP requests into groups of four. All K candidates are retained.
 
 DALI decodes with EXIF orientation and resizes without cropping/upscaling,
 bounding the longer side by `RERANK_IMAGE_MAX_SIDE` (default 1024). RGB JPEG
@@ -290,6 +295,16 @@ plans and shot-context plans. Only the sequence strategy applies the dedicated
 ordering/duration contract; semantic or multi-query relevance alone is not proof
 of that order or duration. Keep the full temporal goal for final assessment and
 label clue/event candidates separately from ordered-sequence results.
+
+Temporal `query` uses case-sensitive `THEN` between events and `AND` between
+descriptions within an event: `A AND B THEN C AND D` parses as `[[A, B], [C, D]]`.
+Each event uses multi-query scoring; sequence matching returns a representative
+frame per event in `matched_sequence`. Lowercase `then`, `followed by`, commas
+and `->` do not split events. The planner must provide at least two events for
+an ordered-sequence strategy; runtime currently also accepts a single event.
+Standalone semantic/hierarchical plans use `visual_queries` arrays; pipeline
+retrieve/score uses `queries` arrays. Their individual strings are not parsed
+as AND/THEN expressions. Joint image/text input retains its existing contract.
 
 
 Retrieval never automatically invokes the reranker, including semantic,

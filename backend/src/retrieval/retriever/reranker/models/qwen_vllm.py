@@ -21,32 +21,29 @@ class QwenReranker:
             return frame
         original = frame.copy()
         try:
+            rows = original.to_dict('records')
+            if any(row.get('matched_sequence') for row in rows):
+                raise ValueError('Sequence reranking is not enabled')
+            references = list(references or [])
+            encoded_images = self.images.prepare(references + [row['keyframe_path'] for row in rows])
             if references:
-                content = []
-                for offset in range(0, len(references), self.batch_size):
-                    for encoded in self.images.prepare(references[offset:offset + self.batch_size]):
-                        content.append({'type': 'image_url', 'image_url': {'url': encoded}})
+                content = [{'type': 'image_url', 'image_url': {'url': encoded}}
+                           for encoded in encoded_images[:len(references)]]
                 content.append({'type': 'text', 'text': query or ''})
                 query = {'content': content}
-            scores = []
-            rows = original.to_dict('records')
-            for offset in range(0, len(rows), self.batch_size):
-                documents = []
-                batch_rows = rows[offset:offset + self.batch_size]
-                if any(row.get('matched_sequence') for row in batch_rows):
-                    raise ValueError('Sequence reranking is not enabled')
-                for encoded in self.images.prepare([row['keyframe_path'] for row in batch_rows]):
-                    documents.append({'content': [{'type': 'image_url', 'image_url': {'url': encoded}}]})
-                response = self.client.post(self.url + '/score', json={
-                    'model': 'Qwen/Qwen3-VL-Reranker-2B', 'queries': query, 'documents': documents})
-                response.raise_for_status()
-                values = response.json()['data']
-                if sorted(v['index'] for v in values) != list(range(len(documents))):
-                    raise ValueError('Reranker returned missing or duplicate candidates')
-                batch = [float(v['score']) for v in sorted(values, key=lambda v: v['index'])]
-                if not np.isfinite(batch).all():
-                    raise ValueError('Non-finite reranker score')
-                scores.extend(batch)
+            documents = [{'content': [{'type': 'image_url', 'image_url': {'url': encoded}}]}
+                         for encoded in encoded_images[len(references):]]
+            # Submit all pairs together. vLLM schedules GPU microbatches server-side;
+            # DALI's batch_size must not become a sequential HTTP request limit.
+            response = self.client.post(self.url + '/score', json={
+                'model': 'Qwen/Qwen3-VL-Reranker-2B', 'queries': query, 'documents': documents})
+            response.raise_for_status()
+            values = response.json()['data']
+            if sorted(v['index'] for v in values) != list(range(len(documents))):
+                raise ValueError('Reranker returned missing or duplicate candidates')
+            scores = [float(v['score']) for v in sorted(values, key=lambda v: v['index'])]
+            if not np.isfinite(scores).all():
+                raise ValueError('Non-finite reranker score')
             original['original_rank'] = range(1, len(original) + 1)
             original['rerank_score'] = scores
             original['rerank_status'] = 'completed'

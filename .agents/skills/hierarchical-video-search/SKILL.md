@@ -51,6 +51,16 @@ Use the mode/action-specific registered schema; do not fill unrelated fields wit
 | Pool references | selected_pool_id is the UI's context; parent_pool_id is plan lineage; scope_pool_id restricts scope; load.pool_id loads saved input; step.inputs contains earlier step IDs |
 
 OCR and object filters can refine any frame pool regardless of its retrieval source. Map segment pools to frames first. filter/score/rank/rerank do not accept a candidate limit; use select explicitly. Missing fields or incompatible weights are errors, not permission to relax the user's constraints. Each completed plan publishes its pool immediately; continue remaining queued strategies without withholding completed results.
+## Multi-query and temporal syntax
+
+For mode=temporal, write query with uppercase THEN between ordered events and uppercase AND between multiple descriptions of the same event. A AND B THEN C AND D means two events: [A, B] followed by [C, D]. Score each event's descriptions with the registered multi-query policy, then match the event sequence; AND is not a mandatory object/OCR conjunction. Any event may contain multiple AND clauses.
+
+Example: "A man smoking a cigarette AND A man exhaling cigarette smoke THEN A man entering a repair shop AND A man walking through a garage entrance".
+
+For an ordered sequence, use at least two events separated by THEN. Lowercase then, followed by, commas and -> do not split events. Do not keep retrying alternative separators. Each temporal result contains one representative frame per event in matched_sequence, ordered by event; AND descriptions do not create extra event frames.
+
+For standalone semantic/hierarchical plans, send multiple descriptions as visual_queries; pipeline retrieve/score steps use queries. These array inputs are already separated: do not put AND/THEN inside one element expecting it to split. A single full-scene semantic query may describe a sequence naturally, but it does not enforce temporal order. Keep the joint-image contract below for reference-image searches.
+
 ## Joint reference queries
 
 For semantic reference search, the service encodes all attached images and the user's instruction in one joint multimodal input. No caption generation, mean pooling or vector arithmetic is needed. Preserve relative edits such as 'same layout, but a blue car'. Use query for the instruction; omit visual_queries unless supplying explicit text instead. visual_queries=[] means image-only input. Do not invent a description of the attached images.

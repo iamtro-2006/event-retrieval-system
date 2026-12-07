@@ -39,7 +39,7 @@ class RerankDaliTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'different image count'):
                     images.prepare([path])
 
-    def test_reference_and_every_candidate_batch_use_preparation_and_keep_k(self):
+    def test_all_candidates_and_references_use_one_request_and_keep_k(self):
         model = QwenReranker('http://test', batch_size=2)
         self.addCleanup(model.client.close)
         model.client.close()
@@ -58,7 +58,7 @@ class RerankDaliTests(unittest.TestCase):
         with patch.object(model.images, 'prepare', side_effect=prepare) as prepared:
             output = model.rerank('car', frame, ['reference.jpg'])
         self.assertEqual([call.args[0] for call in prepared.call_args_list],
-                         [['reference.jpg'], ['0.jpg', '1.jpg'], ['2.jpg', '3.jpg'], ['4.jpg']])
+                         [['reference.jpg', '0.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg']])
         self.assertEqual(len(output), 5)
         self.assertEqual(set(output.keyframe_id), set(frame.keyframe_id))
         self.assertEqual(output.retrieval_score.tolist(), [.8] * 5)
@@ -67,7 +67,8 @@ class RerankDaliTests(unittest.TestCase):
             failed = model.rerank('car', frame)
         self.assertEqual(failed.keyframe_id.tolist(), frame.keyframe_id.tolist())
         self.assertEqual(failed.rerank_status.tolist(), ['fallback'] * 5)
-        self.assertEqual(len(requests), 3)
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(len(requests[0]['documents']), 5)
 
     def test_pipeline_is_reused_and_notebook_requires_gpu1_preflight(self):
         self.assertIs(get_rerank_images(), get_rerank_images())
@@ -83,22 +84,50 @@ class RerankDaliTests(unittest.TestCase):
         self.assertIn('RERANK_BATCH_SIZE = 4', source)
         self.assertNotIn('max(host_config["reranking"]["batch_size"], 6)', source)
 
-    def test_default_four_also_chunks_six_references_without_losing_candidates(self):
+    def test_six_references_and_nine_candidates_are_submitted_together(self):
         model = QwenReranker('http://test')
         model.client.close()
         self.assertEqual(model.batch_size, 4)
         self.assertEqual(model.images.batch_size, 4)
         def score(request):
             count = len(json.loads(request.content)['documents'])
-            self.assertLessEqual(count, 4)
+            self.assertEqual(count, 9)
             return httpx.Response(200, json={'data': [dict(index=i, score=.5) for i in range(count)]})
         model.client = httpx.Client(transport=httpx.MockTransport(score))
         self.addCleanup(model.client.close)
         frame = pd.DataFrame([dict(keyframe_id=i, keyframe_path=f'{i}.jpg') for i in range(9)])
         with patch.object(model.images, 'prepare', side_effect=lambda paths: ['data:image/jpeg;base64,eA=='] * len(paths)) as prepare:
             output = model.rerank('car', frame, [f'ref{i}.jpg' for i in range(6)])
-        self.assertEqual([len(call.args[0]) for call in prepare.call_args_list], [4, 2, 4, 4, 1])
+        self.assertEqual([len(call.args[0]) for call in prepare.call_args_list], [15])
         self.assertEqual(output.keyframe_id.tolist(), list(range(9)))
+
+    def test_whole_pool_is_microbatched_inside_dali_with_global_deduplication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = [Path(temporary) / f'{i}.jpg' for i in range(9)]
+            for index, path in enumerate(paths):
+                path.write_bytes(str(index).encode())
+            images = RerankImages(batch_size=4)
+            with patch.object(images, '_resize', side_effect=lambda buffers: buffers) as resize:
+                output = images.prepare([*paths, paths[0]])
+            self.assertEqual([len(call.args[0]) for call in resize.call_args_list], [4, 4, 1])
+            self.assertEqual([base64.b64decode(value.split(',')[1]) for value in output],
+                             [str(i).encode() for i in range(9)] + [b'0'])
+
+    def test_missing_or_duplicate_response_indices_preserve_original_pool(self):
+        model = QwenReranker('http://test')
+        model.client.close()
+        frame = pd.DataFrame([dict(keyframe_id=i, keyframe_path=f'{i}.jpg') for i in range(5)])
+        for indices in ([0, 1, 2, 3], [0, 1, 2, 3, 3]):
+            with self.subTest(indices=indices):
+                model.client = httpx.Client(transport=httpx.MockTransport(lambda request:
+                    httpx.Response(200, json={'data': [dict(index=i, score=.5) for i in indices]})))
+                try:
+                    with patch.object(model.images, 'prepare', return_value=['data:image/jpeg;base64,eA=='] * 5):
+                        output = model.rerank('car', frame)
+                    self.assertEqual(output.keyframe_id.tolist(), list(range(5)))
+                    self.assertEqual(output.rerank_status.tolist(), ['fallback'] * 5)
+                finally:
+                    model.client.close()
 
 
 if __name__ == '__main__':

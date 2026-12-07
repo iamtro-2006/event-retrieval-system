@@ -53,20 +53,23 @@ class RerankImages:
         return encoded
 
     def prepare(self, paths):
+        """Accept the whole pool; bound only DALI's GPU work to batch_size."""
         paths = [Path(path) for path in paths]
         unique = list(dict.fromkeys(paths))
-        if len(unique) > self.batch_size:
-            raise ValueError('Rerank image batch exceeds configured capacity')
         if not unique:
             return []
+        prepared = {}
         with ThreadPoolExecutor(max_workers=min(4, len(unique))) as workers:
-            buffers = dict(zip(unique, workers.map(Path.read_bytes, unique)))
-        with self.lock:
-            resized = self._resize([buffers[path] for path in unique])
-            if len(resized) != len(unique):
-                raise ValueError('DALI returned a different image count')
-        buffers = dict(zip(unique, resized))
-        return [f'data:image/jpeg;base64,{base64.b64encode(buffers[path]).decode("ascii")}' for path in paths]
+            for offset in range(0, len(unique), self.batch_size):
+                batch_paths = unique[offset:offset + self.batch_size]
+                buffers = list(workers.map(Path.read_bytes, batch_paths))
+                with self.lock:
+                    resized = self._resize(buffers)
+                if len(resized) != len(batch_paths):
+                    raise ValueError('DALI returned a different image count')
+                prepared.update((path, 'data:image/jpeg;base64,' + base64.b64encode(data).decode('ascii'))
+                                for path, data in zip(batch_paths, resized))
+        return [prepared[path] for path in paths]
 
 
 @lru_cache(maxsize=4)
