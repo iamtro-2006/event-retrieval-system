@@ -1,11 +1,11 @@
 # One schema; colors are measured from masks, never expanded into color prompts.
 vocabulary: configs/vocabularies/objects.txt
-model: yoloe-26x-seg.pt
+model: weights/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth
 device: cuda:0
-half: true
+half: false
 image_size: 640
 max_detections: 300
-confidence_threshold: 0.35
+confidence_threshold: 0.355
 minimum_mask_pixels: 16
 duplicate_mask_iou: 0.9
 color_clusters: 3

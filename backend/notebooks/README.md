@@ -1,5 +1,25 @@
 # Notebooks
 
+## So sánh object trên bộ ảnh nhỏ
+
+[`12_compare_object.ipynb`](12_compare_object.ipynb) chạy YOLOE-26x-seg và Detic
+SwinB (LVIS + COCO + ImageNet-21K) lần lượt trên cùng GPU. Upload toàn bộ folder
+`data/object-image` thành Kaggle Dataset rồi Add Input; bộ này gồm 5 keyframe gốc,
+manifest nguồn, vocabulary 618 nhãn và worker portable. Notebook không clone repo
+ứng dụng, cài trực tiếp vào Python Kaggle và pin commit Detic/Detectron2. Bước build
+Detectron2 và GPU inference cần kiểm tra trong Kaggle; test CPU chỉ xác nhận
+schema, mask/report, threshold và notebook compile.
+
+Kết quả gồm bbox/mask cạnh nhau, thời gian sau warm-up, `summary.csv`, `targets.csv`
+và report HTML. Hai ngưỡng hiển thị chỉnh riêng, tái sử dụng prediction đã lưu từ
+ngưỡng 0.05. Đây là kiểm tra định tính, chưa có ground truth để tính AP. Cùng cạnh
+dài và FP32 nhưng preprocessing của hai kiến trúc vẫn khác nhau. `paraglider` là
+prompt bổ sung ngoài LVIS, giữ riêng `parachute` để kiểm tra nhầm nhãn. Không đổi
+extractor production hay ghi object vào corpus/index.
+
+Sau khi sửa worker hoặc cell nguồn, chạy `python scripts/build_object_compare.py`
+từ backend để sinh lại notebook và đồng bộ worker vào dataset local nếu có.
+
 ## Quy ước dùng chung
 
 Các notebook 00–11 dùng `scripts/notebook_runtime.py`: bootstrap → cấu hình Drive →
@@ -27,7 +47,7 @@ folder canonical cùng phase barrier; không ghép map vào ZIP vector.
 
 `ensure_env` ghi stamp sau khi cài và kiểm dependency thành công, tái sử dụng môi
 trường hoàn chỉnh và nhận biết thay đổi requirements. Không tạo workspace ngẫu
-nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; Paddle/YOLOE/Whisper chạy
+nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; Paddle/Detic/Whisper chạy
 bằng interpreter đã khai báo. Notebook 03 cài trực tiếp vào Python Kaggle, không tạo
 venv; vLLM và worker dùng process mới của cùng Python. Ngoại lệ 00 chỉ dùng FFmpeg hệ thống; 01 giữ stack
 CUDA/NVDEC của Kaggle để chạy PE/Omni, ghi rõ ở cell cài đặt. Notebook 08/09 và API
@@ -62,7 +82,7 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 | 01 | [Trích keyframe và scene](01_extract_keyframe.ipynb) | Video → JPG, scenes và map keyframe |
 | 02 | [Embedding keyframe Qwen](02_embed_keyframe.ipynb) | JPG → vector keyframe 1024 chiều |
 | 03 | [Embedding shot Qwen](03_embed_shot.ipynb) | Video + scenes + map → vector shot và map_shot |
-| 04 | [Object và mask YOLOE-26x](04_extract_object.ipynb) | JPG + map → object JSON, mask, màu và counts |
+| 04 | [Object và mask Detic SwinB](04_extract_object.ipynb) | JPG + map → object JSON, mask, màu và counts |
 | 05 | [OCR PaddleOCR](05_extract_ocr.ipynb) | JPG → OCR JSON |
 | 06 | [ASR Faster-Whisper](06_extract_asr.ipynb) | Video → transcript JSON |
 | 07 | [Embedding ASR Qwen](07_embed_asr.ipynb) | Transcript → vector ASR 1024 chiều |
@@ -106,7 +126,7 @@ Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại
 
 Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → tải/build/đóng gói; `11_host_hierarchical.ipynb` → tải bộ đã index và host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
 
-`90_legacy_caption.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Ultralytics YOLOE-26x; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
+`90_legacy_caption.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Detic SwinB LVIS+COCO+ImageNet-21K, confidence 0.355; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
 
 
 - `09_build_visual_index.ipynb`: Colab CPU, ID 00001–07475, chỉ map + Qwen/vLLM embedding. Chuẩn bị repo cập nhật tại `/content/event-retrieval-system`, config rclone tại `/content/rclone.conf`. Năm bước: tải → kiểm kê/validate/giải nén đúng cây data → build FAISS/metadata relative/cache FP32 → reload và test 10 query có warm-up, thời gian từng query/mean/min/max → đóng `event-retrieval-system.zip` chứa trực tiếp `data/`. Mặc định dừng nếu thiếu/hỏng, chỉ cho thiếu khi bật rõ `SKIP_MISSING_VIDEOS`. ZIP chứa toàn bộ data hiện có, gồm các range cũ; giải nén vào gốc repo đích. Không cần token Kaggle, không publish public. Cache tải ở ngoài repo/data; cần đủ chỗ cho data, index/cache và ZIP cuối. Các file `package_v3c1_*_cell.py` là cell rời của luồng cũ, không dùng để thay cell của notebook năm bước này.
@@ -291,7 +311,7 @@ API và tiến trình vLLM do cell khởi động. Kiểm thử local helpers b�
 chạy Drive/GPU thật trên Kaggle.
 
 
-Notebook 04 dùng `requirements-objects.txt`, workspace `/kaggle/tmp/retrieval-objects-yoloe26x` và venv Python 3.12 riêng. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
+Notebook 04 dùng `requirements-objects.txt`, workspace `/kaggle/working/ers/04-objects-detic` và venv Python 3.12 riêng. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
 
 ### Gói hierarchical có sẵn index
 
@@ -314,3 +334,16 @@ Folder mới không đồng nghĩa artifact đã sinh xong: cần chạy 07 đ�
 ## Agent pipeline và context scoring
 
 08 kiểm tra coverage shot cho từng frame và ghi runtime policy; 11 load code/skill pipeline mới, không dựng index. Top-down context -> frame; bottom-up frame + context cố định. Các điểm embedding clip [0,1]; nguồn đã chọn nhưng thiếu = .1, nhiều segment dùng softmax-weighted mean riêng nguồn (T mặc định .1). Không cần re-embed chỉ vì đổi scoring. Các pool/steps là runtime state, không nằm trong artifact ZIP nguồn. 06 ASR giữ nguyên source/output root từ cell cấu hình, không ghi đè bằng catalog.
+
+
+### Runtime object Detic
+
+Notebook 04 giữ nguyên tải → chuẩn bị → extraction → đóng gói/upload/verify và
+Drive root object. Runtime riêng Python 3.12 + Torch 2.7.1/cu126 được giữ như trước;
+`requirements-objects.txt` không còn Ultralytics. `scripts.setup_detic` clone nguồn
+Detic/Detectron2 theo commit pin, build Detectron2 bằng Torch hiện tại và preflight
+GPU. Build chỉ được tái sử dụng sau khi stamp/preflight thành công. Cell config
+đặt `CONFIDENCE=0.355`; checkpoint là bản LVIS+COCO+ImageNet-21K, không phải bản LI cũ.
+Cache CLIP được sinh một lần và dùng lại ở cell extraction. Đổi detector cần
+workspace mới, không tự xóa kết quả local cũ hoặc sửa nhãn provenance. Muốn deploy
+artifact mới phải chạy lại 04 và chuẩn bị bundle/index object ở 08; host vẫn chỉ load.

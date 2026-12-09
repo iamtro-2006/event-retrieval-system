@@ -4,6 +4,11 @@ from collections import Counter
 import math
 import re
 
+# Old bundles remain readable; new extraction uses only Detic.
+SUPPORTED_OBJECT_ENGINES = frozenset(
+    {"detic-swinb-lvis-coco-in21k", "ultralytics-yoloe26x"}
+)
+
 COLORS = frozenset(
     "black white red green yellow blue brown orange pink purple gray unknown".split()
 )

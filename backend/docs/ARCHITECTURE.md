@@ -22,7 +22,7 @@ Luồng chính dùng Qwen3-VL-Embedding-2B/vLLM 1024 chiều cho keyframe, shot 
 
 Composed search đưa ảnh tham chiếu và text vào cùng một input Qwen, tạo một vector. Object extraction nằm trong `src/object_extraction/`; schema JSON duy nhất chứa instance/mask/màu và counts. ObjectStore ở `src/retrieval/objects.py` giải điều kiện loại/màu/số lượng trước recall và top-k. API object/mask nằm trong `api/routers/objects.py`; `system.py` là facade. Không dùng điểm object đồng nhất làm độ tin cậy.
 
-Reranker HTTP Qwen3-VL-Reranker-2B chỉ chạy khi người dùng yêu cầu hoặc bấm Rerank; retrieval không tự gọi sau semantic/hierarchical. GPU 0 giữ embedding, GPU 1 giữ reranker; giữ nguyên candidate và retrieval_score, thêm rerank_score. Lỗi dịch vụ trả toàn bộ thứ tự cũ với trạng thái fallback. YOLOE-26x chạy offline riêng. API CPU có requirements-retrieval.txt, object có requirements-objects.txt, vLLM có requirements-vllm.txt; không cài chồng ba môi trường.
+Reranker HTTP Qwen3-VL-Reranker-2B chỉ chạy khi người dùng yêu cầu hoặc bấm Rerank; retrieval không tự gọi sau semantic/hierarchical. GPU 0 giữ embedding, GPU 1 giữ reranker; giữ nguyên candidate và retrieval_score, thêm rerank_score. Lỗi dịch vụ trả toàn bộ thứ tự cũ với trạng thái fallback. Detic SwinB LVIS+COCO+ImageNet-21K chạy offline riêng (confidence 0.355). API CPU có requirements-retrieval.txt, object có requirements-objects.txt, vLLM có requirements-vllm.txt; không cài chồng ba môi trường.
 
 Drive sources ở `configs/drive_sources.json`. JPG keyframe, Qwen vector, scenes và map là các nguồn riêng. Map canonical: `map_data/map_keyframe`, `map_data/map_shot`, `map_data/map_asr`. Reranker và composed search cần tải ảnh thật; overlay cần tải mask. Không chỉ tải index.
 

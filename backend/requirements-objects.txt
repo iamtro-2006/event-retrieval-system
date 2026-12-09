@@ -1,6 +1,6 @@
-# Offline YOLOE-26x environment; API/vLLM keep their own environments.
-ultralytics==8.4.228
-clip @ git+https://github.com/ultralytics/CLIP.git@7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40
+# Offline Detic runtime; install pinned Detectron2 with scripts.setup_detic.
+# API/vLLM keep their own environments. PyTorch/CUDA are installed by notebook 04.
+clip @ git+https://github.com/openai/CLIP.git@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6
 numpy>=1.26,<2
 opencv-python>=4.9,<4.12
 pillow>=10,<13
@@ -8,3 +8,23 @@ scikit-learn>=1.5,<2
 pandas>=2.2,<3
 PyYAML>=6,<7
 tqdm>=4.66,<5
+timm==0.6.13
+fvcore>=0.1.5,<0.2
+iopath>=0.1.9,<0.2
+yacs>=0.1.8,<0.2
+omegaconf>=2.1,<3
+hydra-core>=1.1,<2
+cloudpickle>=2,<4
+termcolor>=2,<4
+pycocotools>=2.0.7,<3
+lvis>=0.5.3,<0.6
+nltk>=3.8,<4
+mss>=9,<11
+ftfy>=6,<7
+regex
+matplotlib>=3.7,<4
+tensorboard>=2.14,<3
+ninja>=1.11,<2
+wheel
+packaging
+setuptools<81

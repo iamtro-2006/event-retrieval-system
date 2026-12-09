@@ -2,7 +2,7 @@
 
 Ứng dụng tìm kiếm sự kiện trong video gồm API Python/FastAPI và giao diện React/Vite. Cấu hình hiện tại có hai dataset V3C và LHE, mỗi dataset dùng một index Qwen3-VL-Embedding-2B qua vLLM. Dữ liệu và index cần được chuẩn bị riêng.
 
-Pipeline mới giữ FAISS + Elasticsearch, bổ sung YOLOE-26x object/mask/màu/số lượng, composed ảnh + text và reranker Qwen trên GPU thứ hai. Chi tiết chuẩn bị và giới hạn kiểm chứng ở [contract hiện hành](backend/docs/HIERARCHICAL_SEARCH.md).
+Pipeline mới giữ FAISS + Elasticsearch, bổ sung Detic SwinB object/mask/màu/số lượng, composed ảnh + text và reranker Qwen trên GPU thứ hai. Chi tiết chuẩn bị và giới hạn kiểm chứng ở [contract hiện hành](backend/docs/HIERARCHICAL_SEARCH.md).
 
 ## Bản đồ repo
 

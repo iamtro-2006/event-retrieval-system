@@ -54,7 +54,7 @@ def unpack_objects(archive, data, dataset, video):
 
 def package_objects(data, dataset, video, output):
     data = Path(data)
-    from src.object_extraction.schema import validate
+    from src.object_extraction.schema import validate, SUPPORTED_OBJECT_ENGINES
     from scripts.keyframe_artifacts import validate_frame_reference
     from src.retrieval.segment_data import keyframe_map_folder
     from PIL import Image
@@ -62,9 +62,9 @@ def package_objects(data, dataset, video, output):
     manifest = data / "objects" / dataset / "manifest.json"
     if (
         not manifest.is_file()
-        or json.loads(manifest.read_text()).get("engine") != "ultralytics-yoloe26x"
+        or json.loads(manifest.read_text()).get("engine") not in SUPPORTED_OBJECT_ENGINES
     ):
-        raise ValueError("Complete YOLOE extraction before packaging object ZIPs")
+        raise ValueError("Complete supported object extraction before packaging object ZIPs")
     with (keyframe_map_folder(data, dataset) / f"{video}.csv").open(
         encoding="utf-8-sig"
     ) as stream:

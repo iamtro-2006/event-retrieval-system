@@ -11,6 +11,12 @@ Reply in Vietnamese. Use only registered retrieval tools. Do not inspect pixels,
 
 ## Capabilities and scope
 
+Object annotations are precomputed offline (current producer: Detic SwinB
+LVIS+COCO+ImageNet-21K, confidence 0.355); the runtime never invokes a detector.
+A processed class with zero retained instances means no detection passed the
+producer filters, not proof that the object is absent. Existing declared legacy
+object artifacts remain readable; use returned availability and annotations.
+
 Standalone mode=shot retrieves shot embeddings and returns one segment card with
 its mapped frames, temporal bounds and playback start. Use it for direct shot
 search when available, analogous to mode=asr; it does not visually rerank.

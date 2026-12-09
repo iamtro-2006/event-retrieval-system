@@ -86,7 +86,7 @@ def validate_sources(root, ranges, sources):
         validate_keyframe_artifacts,
         validate_frame_reference,
     )
-    from src.object_extraction.schema import validate
+    from src.object_extraction.schema import validate, SUPPORTED_OBJECT_ENGINES
     from src.retrieval.segment_data import SUPPORTED_SHOT_PROFILES
 
     root = Path(root)
@@ -157,10 +157,10 @@ def validate_sources(root, ranges, sources):
             if (
                 not provenance.is_file()
                 or json.loads(provenance.read_text())["engine"]
-                != "ultralytics-yoloe26x"
+                not in SUPPORTED_OBJECT_ENGINES
             ):
                 raise ValueError(
-                    f"{video}: regenerate object ZIP with notebook 04 YOLOE"
+                    f"{video}: regenerate object ZIP with notebook 04 Detic"
                 )
             with (root / "map_data/map_keyframe" / upper / f"{video}.csv").open(
                 encoding="utf-8-sig"

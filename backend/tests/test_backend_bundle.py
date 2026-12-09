@@ -96,7 +96,7 @@ class BackendBundleTests(unittest.TestCase):
                     np.save(p, np.eye(1, 1024, ordinal, dtype=np.float32)[0])
             write(
                 "objects/V3C/00001/extraction.meta",
-                json.dumps({"engine": "ultralytics-yoloe26x"}),
+                json.dumps({"engine": "detic-swinb-lvis-coco-in21k"}),
             )
             for key in [0, 1]:
                 path = data / "keyframes/V3C/00001" / f"{key:06d}.jpg"

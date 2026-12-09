@@ -38,7 +38,7 @@ Embedding/retrieval thường và mock không cần DALI.
 
 `pool_frames` hỗ trợ semantic/hierarchical/object/OCR/pipeline. Mapping gần biên khi thiếu keyframe đại diện là chủ đích, không phải lỗi cần loại bỏ.
 
-API host tối giản dùng `requirements-retrieval.txt`; YOLOE offline và vLLM có requirements riêng. Shot trực tiếp thay caption trong host mới. Object conditions lọc trước recall/top-k; mask API phục vụ overlay; reranker tùy chọn giữ nguyên K. Nguồn Drive nằm trong `configs/drive_sources.json`, không nhập nhầm JPG root thành embedding root.
+API host tối giản dùng `requirements-retrieval.txt`; Detic offline và vLLM có requirements riêng. Shot trực tiếp thay caption trong host mới. Object conditions lọc trước recall/top-k; mask API phục vụ overlay; reranker tùy chọn giữ nguyên K. Nguồn Drive nằm trong `configs/drive_sources.json`, không nhập nhầm JPG root thành embedding root.
 
 ## Bản đồ mã nguồn
 

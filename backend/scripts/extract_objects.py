@@ -6,13 +6,20 @@ import csv
 import hashlib
 import json
 import logging
+import os
 import time
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from scripts import progress as progress_output
 from scripts.progress import progress
-from src.object_extraction.yoloe import YoloeExtractor, ULTRALYTICS_VERSION, file_sha256
+from src.object_extraction.detic import (
+    DeticExtractor,
+    ENGINE,
+    file_sha256,
+    ensure_checkpoint,
+    backend_identity,
+)
 from src.object_extraction.colors import extract_colors
 from src.object_extraction.schema import summarize, validate, compact
 
@@ -37,6 +44,7 @@ def main():
         default=Path(__file__).resolve().parents[1] / "configs/object_extraction.yaml",
     )
     p.add_argument("--checkpoint")
+    p.add_argument("--detic-root", type=Path)
     p.add_argument(
         "--device", help="Override configured device; cpu is useful for setup checks"
     )
@@ -87,11 +95,20 @@ def main():
             "image_size must be a positive multiple of 32; max_detections must be positive"
         )
     checkpoint = Path(args.checkpoint or cfg["model"]).resolve()
+    detic_root = args.detic_root or os.environ.get("DETIC_ROOT")
+    if not detic_root:
+        raise ValueError(
+            "Set --detic-root or DETIC_ROOT after running scripts.setup_detic"
+        )
+    detic_root = Path(detic_root).resolve()
+    provenance = backend_identity(detic_root)
+    checkpoint = ensure_checkpoint(checkpoint)
 
     def create_extractor():
-        return YoloeExtractor(
+        return DeticExtractor(
             labels,
             checkpoint,
+            detic_root=detic_root,
             device=args.device or cfg["device"],
             threshold=cfg["confidence_threshold"],
             minimum_mask_pixels=cfg["minimum_mask_pixels"],
@@ -123,8 +140,8 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     manifest = {
         "vocabulary_sha256": hashlib.sha256(args.vocabulary.read_bytes()).hexdigest(),
-        "engine": "ultralytics-yoloe26x",
-        "ultralytics": ULTRALYTICS_VERSION,
+        "engine": ENGINE,
+        "backend": provenance,
         "checkpoint": str(checkpoint),
         "checkpoint_sha256": file_sha256(checkpoint),
         "config": cfg,
@@ -189,7 +206,7 @@ def main():
             if extractor is None:
                 extractor = create_extractor()
             log.info(
-                "%s/%06d START | one YOLOE prediction for %d classes",
+                "%s/%06d START | one Detic prediction for %d classes",
                 video,
                 key,
                 len(set(labels)),
