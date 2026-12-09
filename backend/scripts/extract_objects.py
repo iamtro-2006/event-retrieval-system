@@ -32,6 +32,7 @@ class ProgressLogHandler(logging.Handler):
 
 
 def main():
+    os.environ["MPLBACKEND"] = "Agg"
     p = argparse.ArgumentParser()
     p.add_argument("--data-root", type=Path, required=True)
     p.add_argument("--dataset", choices=["V3C", "LHE"], required=True)

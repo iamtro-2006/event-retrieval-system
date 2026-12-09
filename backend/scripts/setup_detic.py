@@ -12,7 +12,9 @@ from src.object_extraction.detic import DETIC_COMMIT, DETECTRON_COMMIT
 
 
 def run(command, **kwargs):
-    subprocess.run([str(value) for value in command], check=True, **kwargs)
+    # Notebook inline backends are unavailable in the isolated object runtime.
+    env = {**os.environ, **kwargs.pop("env", {}), "MPLBACKEND": "Agg"}
+    subprocess.run([str(value) for value in command], check=True, env=env, **kwargs)
 
 
 def checkout(url, folder, revision):

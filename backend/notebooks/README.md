@@ -53,6 +53,11 @@ venv; vLLM và worker dùng process mới của cùng Python. Ngoại lệ 00 ch
 CUDA/NVDEC của Kaggle để chạy PE/Omni, ghi rõ ở cell cài đặt. Notebook 08/09 và API
 host dùng kernel CPU cho build/load, vLLM ở venv riêng.
 
+Notebook 04 đặt `MPLBACKEND=Agg` cho process Detic để không kế thừa backend
+`matplotlib_inline` của kernel Kaggle. Nếu môi trường đã cài xong nhưng preflight
+lỗi backend, đặt `ENV["MPLBACKEND"] = "Agg"` rồi chạy lại `scripts.setup_detic`;
+không cần cài lại toàn bộ thư viện.
+
 Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
 thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,

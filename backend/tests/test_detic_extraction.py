@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from contextlib import redirect_stdout
 from contextlib import nullcontext
 from pathlib import Path
@@ -60,6 +61,22 @@ class FakeBackend:
 
 
 class DeticTests(unittest.TestCase):
+    def test_setup_uses_headless_backend_without_changing_parent(self):
+        from scripts.setup_detic import run
+
+        inline = "module://matplotlib_inline.backend_inline"
+        with patch.dict(os.environ, {"MPLBACKEND": inline}):
+            with patch("scripts.setup_detic.subprocess.run") as child:
+                run(
+                    ["python", "-c", "pass"],
+                    env={"PYTHONPATH": "custom", "MAX_JOBS": "2"},
+                )
+            env = child.call_args.kwargs["env"]
+            self.assertEqual(env["MPLBACKEND"], "Agg")
+            self.assertEqual(env["PYTHONPATH"], "custom")
+            self.assertEqual(env["MAX_JOBS"], "2")
+            self.assertEqual(os.environ["MPLBACKEND"], inline)
+
     def test_real_model_loader_selects_combined_config_threshold_and_masks(self):
         cfg = SimpleNamespace(
             MODEL=SimpleNamespace(
