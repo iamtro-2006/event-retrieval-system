@@ -1,7 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeResults } from '../src/api/retrievalAPI.js';
+import { normalizeResults, searchWithinVideo } from '../src/api/retrievalAPI.js';
 import { countMaskFrames } from '../src/utils/objectMasks.js';
+
+test('in-video semantic search uses the existing endpoint with exactly one video scope', async () => {
+  const originalFetch = globalThis.fetch;
+  let payload;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\/api\/search$/);
+    payload = JSON.parse(options.body);
+    return new Response(JSON.stringify({model_key:'model',results:[{video_id:'00017',frame_id:3,timestamp:7,model_key:'model'}],count:1,search_mode:'semantic'}),
+      {headers:{'content-type':'application/json'}});
+  };
+  try {
+    const data = await searchWithinVideo({dataset:'v3c',videoId:'00017',query:'car',modelKey:'model',topK:10,useTranslate:false});
+    assert.deepEqual(payload.video_ids,['00017']);
+    assert.equal(payload.search_mode,'semantic');
+    assert.equal(payload.use_split,true);
+    assert.equal(payload.top_k,10);
+    assert.equal(data.results[0].timestamp,7);
+    assert.throws(() => searchWithinVideo({query:'car'}),/video is required/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test('closing an in-video search aborts its own request', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(new DOMException('Aborted','AbortError')), {once:true});
+  });
+  try {
+    const controller = new AbortController();
+    const pending = searchWithinVideo({dataset:'v3c',videoId:'00017',query:'car',signal:controller.signal});
+    controller.abort();
+    await assert.rejects(pending,{name:'AbortError'});
+  } finally { globalThis.fetch=originalFetch; }
+});
+
+test('temporal preview bounds cover all sequence frames when bounds are omitted', () => {
+  const [result] = normalizeResults([{video_id:'00001',timestamp:15,search_mode:'temporal',
+    matched_sequence:[{video_id:'00001',keyframe_id:2,timestamp_sec:10},
+      {video_id:'00001',keyframe_id:3,timestamp_sec:20}]}], 'v3c');
+  assert.equal(result.temporal.start_time,10);
+  assert.equal(result.temporal.end_time,20);
+});
+
+test('segment identities and bounds survive mock and production API shapes', () => {
+  for (const nested of [false, true]) {
+    const evidence = { segment_id: 'v3c:00017:shot:35', temporal_start_time: 138.71,
+      temporal_end_time: 140.84, temporal_duration_sec: 2.13 };
+    const [result] = normalizeResults([{ video_id: '00017', frame_id: 35, search_mode: 'shot',
+      ...(nested ? { raw: evidence } : evidence) }], 'v3c');
+    assert.equal(result.segment_id, evidence.segment_id);
+    assert.equal(result.temporal.start_time, 138.71);
+    assert.equal(result.temporal.end_time, 140.84);
+    assert.equal(result.temporal.duration_sec, 2.13);
+  }
+});
 
 test('mask requests and rerank evidence survive both API serialization shapes', () => {
   for (const nested of [false, true]) {

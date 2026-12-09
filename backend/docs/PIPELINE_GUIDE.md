@@ -6,12 +6,12 @@ Hai dataset vật lý của API là `v3c` và `lhe`. CAM là tên nhánh cũ, kh
 
 Video đầu vào cho shot embedding và ASR dùng cùng nguồn Google Drive với notebook keyframe: `1eNWS3BY-C2vrAk6ADDC1Illc-ots88Il` (key `videos` trong catalog). Folder `videos_output` dưới root đóng gói là vị trí media đầu ra riêng, không dùng làm nguồn video trích xuất. Notebook 03 và 06 chỉ lấy Drive, không có nhánh SFTP.
 
-1. Dùng ảnh keyframe và map đã có; `02_embed_keyframes_qwen_vllm_kaggle.ipynb` tạo Qwen keyframe embeddings khi cần. Nguồn JPG không phải nguồn NPY.
-2. `03_embed_shots_qwen_vllm_kaggle.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy 8 frame theo thứ tự trong toàn bộ shot gốc, không chia cửa sổ, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed. Các cell chạy tách giai đoạn: tải xong toàn bộ range → embed xong toàn bộ range → upload/verify hết ZIP → upload/verify CSV vào folder Drive riêng `map_shot`. Không chạy chồng các giai đoạn, không tự xóa video.
-3. `04_extract_objects_yoloe26x_kaggle.ipynb`: tải JPG + map, Ultralytics YOLOE-26x-seg với vocab trong `configs/vocabularies/objects.txt`; encode/cache toàn bộ class một lần, mỗi ảnh một prediction cho mọi class, mask ở kích thước ảnh gốc. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
-4. `06_extract_asr_whisper_kaggle.ipynb` tạo transcript nếu chưa có; `07_embed_asr_qwen_vllm_kaggle.ipynb` mặc định chỉ embed ASR. Nhánh caption bên trong chỉ phục vụ dữ liệu legacy. JSON OCR đã có có thể dùng lại; không chạy OCR lúc search.
-5. `08_download_build_backend_bundle_kaggle.ipynb`: tải đúng range gồm ảnh/video/scenes, vector, map, transcript, OCR và object/mask. Build visual/shot/ASR FAISS + FP32 cache, màu 5×5, map_shot/map_asr, OCR/object Elasticsearch; xuất ES snapshot 8.18.0 và đóng/upload `backend/hierarchical-backend.zip`. Chỉ CPU, không host API.
-6. `11_host_hierarchical_backend_kaggle.ipynb`: chỉ tải bộ đã index, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
+1. Dùng ảnh keyframe và map đã có; `02_embed_keyframe.ipynb` tạo Qwen keyframe embeddings khi cần. Nguồn JPG không phải nguồn NPY.
+2. `03_embed_shot.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy 8 frame theo thứ tự trong toàn bộ shot gốc, không chia cửa sổ, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed. Cài trực tiếp vào Python Kaggle, không tạo venv. Xử lý theo `BATCH_SIZE=10`: tải batch → embed → upload/verify ZIP → upload/verify CSV vào folder Drive riêng `map_shot` → dọn cache rồi mới tải batch tiếp theo. `CLEANUP_AFTER_UPLOAD=True` chỉ dọn bản local sau khi xác minh cả ZIP và CSV; nếu lỗi thì giữ batch. Nguồn Drive được giữ nguyên. Có progress dung lượng/tốc độ từng file tải và tổng số file trong batch.
+3. `04_extract_object.ipynb`: tải JPG + map, Ultralytics YOLOE-26x-seg với vocab trong `configs/vocabularies/objects.txt`; encode/cache toàn bộ class một lần, mỗi ảnh một prediction cho mọi class, mask ở kích thước ảnh gốc. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
+4. `06_extract_asr.ipynb` tạo transcript nếu chưa có; `07_embed_asr.ipynb` mặc định chỉ embed ASR. Nhánh caption bên trong chỉ phục vụ dữ liệu legacy. JSON OCR đã có có thể dùng lại; không chạy OCR lúc search.
+5. `08_build_backend.ipynb`: tải đúng range gồm ảnh/video/scenes, vector, map, transcript, OCR và object/mask. Build visual/shot/ASR FAISS + FP32 cache, màu 5×5, map_shot/map_asr, OCR/object Elasticsearch; xuất ES snapshot 8.18.0 và đóng/upload `backend/hierarchical-backend.zip`. Chỉ CPU, không host API.
+6. `11_host_hierarchical.ipynb`: chỉ tải bộ đã index, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
 
 Nguồn chung nằm ở [drive_sources.json](../configs/drive_sources.json); helper rclone chọn remote theo backend Drive, không buộc tên iamtro. Root ASR/OCR kế thừa notebook cũ, chưa xác minh quyền truy cập bằng token hiện tại. Folder ASR embeddings được producer tìm/tạo theo tên dưới V3C root; host chỉ đọc và báo thiếu nếu producer chưa chạy. Không cần nhập thêm root ID. Notebook không thay đổi dữ liệu Drive ngoài upload artifact đầu ra đã chọn.
 
@@ -44,7 +44,7 @@ data/
     └── asr/{V3C,LHE}/asr.faiss
 ```
 
-`01_extract_keyframes_scenes_kaggle.ipynb` là notebook duy nhất cho luồng VLM/V3C hợp nhất, tạo keyframe, map và scene của V3C hoặc LHE. PKL PE-Core mà notebook tạo ra không thay cho file Qwen `.npy`. Dùng `02_embed_keyframes_qwen_vllm_kaggle.ipynb` để tạo vector Qwen vLLM cho từng ảnh keyframe, và `07_embed_asr_qwen_vllm_kaggle.ipynb` để tạo một vector riêng cho mỗi segment theo ordinal JSON: `asr/V3C/00001/000042.npy` hoặc `caption/V3C/00001/000042.npy`. Caption shot rỗng được map tới keyframe trước/sau gần nhất; chỉ segment text rỗng không tạo vector. Không trộn vector của V3C và LHE.
+`01_extract_keyframe.ipynb` là notebook duy nhất cho luồng VLM/V3C hợp nhất, tạo keyframe, map và scene của V3C hoặc LHE. PKL PE-Core mà notebook tạo ra không thay cho file Qwen `.npy`. Dùng `02_embed_keyframe.ipynb` để tạo vector Qwen vLLM cho từng ảnh keyframe, và `07_embed_asr.ipynb` để tạo một vector riêng cho mỗi segment theo ordinal JSON: `asr/V3C/00001/000042.npy` hoặc `caption/V3C/00001/000042.npy`. Caption shot rỗng được map tới keyframe trước/sau gần nhất; chỉ segment text rỗng không tạo vector. Không trộn vector của V3C và LHE.
 
 ## Object JSON duy nhất
 
@@ -87,7 +87,7 @@ nguyên tử thành 1024 đã normalize; file 1024 hợp lệ không bị ghi l�
 shape, NaN/Inf, prefix zero hoặc 1024 chưa normalize bị báo lỗi và giữ nguyên.
 Không cần chạy model hay tải ZIP gốc lại. ZIP cache gốc không bị sửa.
 
-Notebook `09_package_v3c1_visual_index_colab.ipynb` có thêm cell sau kiểm kê, trước build để
+Notebook `09_build_visual_index.ipynb` có thêm cell sau kiểm kê, trước build để
 chuyển file và khôi phục biến từ `inventory.csv` sau restart. Chạy cell này
 rồi bước 3/4/5; không giải nén lại ZIP gốc sau khi chuyển nếu không định chạy
 lại conversion. Cell kiểm kê nguồn nhận 1024 hoặc legacy 2048; builder Qwen
@@ -100,7 +100,7 @@ disk trước build. Không tự đổi loại index, metric hoặc HNSW setting
 ước lượng phòng ngừa, không bảo đảm tránh mọi OOM. Không sửa thứ tự ID/metadata.
 
 Kiểm thử: `python -m unittest tests.test_qwen_dimensions tests.test_portable_index -v`.
-Notebook `10_host_visual_backend_kaggle.ipynb` tải ZIP đã build từ Drive rồi giải nén
+Notebook `10_host_visual.ipynb` tải ZIP đã build từ Drive rồi giải nén
 vào repo/data, kiểm tra và dùng lại bộ FAISS/metadata/cache 1024, không build lại.
 Xem [hướng dẫn notebook](../notebooks/README.md#visual-backend-dùng-zip-đã-build).
 Các notebook embedding/host chính đều kiểm tra 1024 chiều; không trộn bộ vector legacy chưa chuyển đổi.
@@ -138,7 +138,7 @@ tự dòng phải khớp nhau. Cache FP32 dùng lại giữa các máy; không t
 CPU/GPU. Đổi dữ liệu/thứ tự index mới cần xuất lại bộ tương ứng. Môi trường
 đích cần FAISS tương thích.
 
-Notebook `09_package_v3c1_visual_index_colab.ipynb`: tải embedding/map từ Drive → kiểm tra và
+Notebook `09_build_visual_index.ipynb`: tải embedding/map từ Drive → kiểm tra và
 giải nén → build visual FAISS/cache → reload, self-query 10 vector và đo thời
 gian → đóng `event-retrieval-system.zip`. ZIP có trực tiếp `data/`; giải nén
 vào gốc repo đích. Không tải ảnh/video hoặc publish public tự động. Đóng toàn
@@ -196,7 +196,7 @@ python -m scripts.asr.index.run --dataset v3c
 python -m scripts.asr.index.run --dataset lhe
 ```
 
-Trên Kaggle, `notebooks/06_extract_asr_whisper_kaggle.ipynb` tải video V3C từ Drive theo dải ID và ghi JSON lên Drive theo lô 10 video. Notebook gọi cùng script với `--input-dir` và `--output-dir` để dùng thư mục tạm cho từng lô; model cache được giữ lại giữa các lô. Môi trường Kaggle chỉ cài `faster-whisper` khi cần, không tạo venv hay cài toàn bộ requirements của backend.
+Trên Kaggle, `notebooks/06_extract_asr.ipynb` tải video V3C từ Drive theo dải ID và ghi JSON lên Drive theo lô 10 video. Notebook gọi cùng script với `--input-dir` và `--output-dir` để dùng thư mục tạm cho từng lô; model cache được giữ lại giữa các lô. Môi trường Kaggle chỉ cài `faster-whisper` khi cần, không tạo venv hay cài toàn bộ requirements của backend.
 
 ## Elasticsearch cho OCR và ASR
 
@@ -270,7 +270,7 @@ Script in ra URL, index name và số document trước khi vào vòng nhập qu
 
 ## Chạy dịch vụ
 
-Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_download_build_backend_bundle_kaggle.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
+Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_build_backend.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
 
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
 

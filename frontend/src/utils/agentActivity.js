@@ -1,40 +1,40 @@
-const SOURCES = { visual: 'hình ảnh', shot: 'bối cảnh đoạn phim', asr: 'lời nói', ocr: 'chữ trên ảnh', object: 'vật thể', context: 'bối cảnh' };
+const SOURCES = { visual: 'visuals', shot: 'shot context', asr: 'speech', ocr: 'on-screen text', object: 'objects', context: 'context' };
 
 export function toolTitle(name) {
   return {
-    list_capabilities: 'Kiểm tra nguồn tìm kiếm',
-    register_plans: 'Lập hướng tìm kiếm',
-    run_next_plan: 'Tìm và chọn kết quả',
-    search: 'Tìm cảnh phù hợp',
-    similarity_search: 'Tìm cảnh tương tự',
-    present_results: 'Chuẩn bị kết quả',
-  }[name] || 'Xử lý yêu cầu';
+    list_capabilities: 'Checking search sources',
+    register_plans: 'Planning search strategies',
+    run_next_plan: 'Finding and selecting results',
+    search: 'Finding matching scenes',
+    similarity_search: 'Finding similar scenes',
+    present_results: 'Preparing results',
+  }[name] || 'Processing request';
 }
 
 export function stepTitle(step) {
-  const source = SOURCES[step.source] || 'dữ liệu';
+  const source = SOURCES[step.source] || 'data';
   return {
-    load: 'Dùng nhóm kết quả đã chọn', retrieve: `Tìm theo ${source}`,
-    map: 'Chọn ảnh trong các đoạn liên quan', attach_context: 'Lấy bối cảnh liên quan',
-    filter: `Lọc theo ${source}`, score: `Đánh giá ${source}`,
-    fuse: 'Kết hợp các tín hiệu', combine: 'Kết hợp các hướng tìm',
-    rank: 'Sắp xếp kết quả', select: 'Chọn kết quả phù hợp', rerank: 'Đánh giá lại thứ tự ảnh',
-  }[step.action] || 'Đang tìm kiếm';
+    load: 'Loading selected result pool', retrieve: `Searching ${source}`,
+    map: 'Mapping matching segments to frames', attach_context: 'Attaching relevant context',
+    filter: `Filtering by ${source}`, score: `Scoring ${source}`,
+    fuse: 'Fusing scores', combine: 'Combining search branches',
+    rank: 'Ranking results', select: 'Selecting matching results', rerank: 'Reranking frames',
+  }[step.action] || 'Searching';
 }
 
 export function planStatus(status) {
-  return { queued: 'Đang chờ', running: 'Đang tìm', completed: 'Hoàn tất', failed: 'Có lỗi',
-    cancelled: 'Đã dừng', interrupted: 'Bị gián đoạn' }[status] || 'Sẵn sàng';
+  return { queued: 'Queued', running: 'Searching', completed: 'Completed', failed: 'Failed',
+    cancelled: 'Stopped', interrupted: 'Interrupted' }[status] || 'Ready';
 }
 
 export function phaseTitle(message) {
   const text = String(message || '');
-  if (/connect|prepar|start/i.test(text)) return 'Đang chuẩn bị tìm kiếm';
-  if (/complet|done/i.test(text)) return 'Hoàn tất';
-  if (/stop|cancel/i.test(text)) return 'Đã dừng';
-  if (/fail|error/i.test(text)) return 'Không thể hoàn tất';
-  if (/calling|tool|reading|search|running/i.test(text)) return 'Đang tìm cảnh phù hợp';
-  return 'Đang xử lý yêu cầu';
+  if (/connect|prepar|start/i.test(text)) return 'Processing request';
+  if (/complet|done/i.test(text)) return 'Completed';
+  if (/stop|cancel/i.test(text)) return 'Stopped';
+  if (/fail|error/i.test(text)) return 'Could not complete the search';
+  if (/calling|tool|reading|search|running/i.test(text)) return 'Finding matching scenes';
+  return 'Processing request';
 }
 
 export function activityTimeline(item) {

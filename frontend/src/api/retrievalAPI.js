@@ -20,6 +20,12 @@ const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
 let activeSearchController = null;
 let activeSearchRequestId = 0;
 
+export function searchWithinVideo({ videoId, ...options }) {
+  if (!videoId) throw new Error('A video is required for in-video search');
+  return searchRetrieval({ ...options, videoIds: [videoId], searchMode: 'semantic',
+    useSplit: true, independentRequest: true });
+}
+
 export function cancelRetrievalRequest() {
   activeSearchRequestId += 1;
   activeSearchController?.abort();
@@ -48,7 +54,7 @@ function explicitQueryPlan(query) {
 }
 
 function logQueryInput(label, requestId, { query, mode, translate, multimodalClauses }) {
-  if (import.meta.env.VITE_DEBUG_API_RESPONSES === "false") return;
+  if (import.meta.env?.VITE_DEBUG_API_RESPONSES === "false") return;
   const plan = explicitQueryPlan(query);
   console.groupCollapsed(`[QUERY ${label} ${requestId}] explicit plan`);
   console.log("original_query", query);
@@ -71,7 +77,7 @@ function logQueryInput(label, requestId, { query, mode, translate, multimodalCla
 // compared with the shape consumed by the UI (frame vs sequence, including
 // ASR).  Disable with VITE_DEBUG_API_RESPONSES=false.
 function logApiResponse(label, requestId, data) {
-  if (import.meta.env.VITE_DEBUG_API_RESPONSES === "false") return;
+  if (import.meta.env?.VITE_DEBUG_API_RESPONSES === "false") return;
   const results = Array.isArray(data?.results) ? data.results : [];
   console.groupCollapsed(`[API ${label} ${requestId}] response`);
   console.log("meta", {
@@ -235,12 +241,16 @@ export async function searchRetrieval({
   durationLimit = -1,
   reasoning = false,
   independentRequest = false,
+  signal,
 }) {
   if (!independentRequest && activeSearchController) {
     activeSearchController.abort();
   }
 
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', abortFromCaller, { once: true });
   if (!independentRequest) activeSearchController = controller;
 
   const requestId = independentRequest ? `local-${performance.now().toFixed(2)}` : ++activeSearchRequestId;
@@ -254,7 +264,7 @@ export async function searchRetrieval({
     use_split: useSplit,
     reasoning,
     use_translate: useTranslate,
-    translate_api_key: import.meta.env.VITE_GOOGLE_TRANSLATE,
+    translate_api_key: import.meta.env?.VITE_GOOGLE_TRANSLATE,
     search_mode: searchMode,
     direction,
     model_key: modelKey,
@@ -352,6 +362,7 @@ export async function searchRetrieval({
 
     throw error;
   } finally {
+    signal?.removeEventListener('abort', abortFromCaller);
     if (!independentRequest && activeSearchController === controller) {
       activeSearchController = null;
     }
@@ -640,6 +651,9 @@ export function normalizeResults(results, fallbackDataset = "") {
       item.matched_sequence ?? raw.matched_sequence ?? [],
       collection
     );
+    const sequenceTimes = matchedSequence.map(frame => frame.timestamp_sec).filter(Number.isFinite);
+    const fallbackStart = sequenceTimes.length ? Math.min(...sequenceTimes) : item.timestamp;
+    const fallbackEnd = sequenceTimes.length ? Math.max(...sequenceTimes) : item.timestamp;
 
     const baseId =
       item.id ||
@@ -655,6 +669,7 @@ export function normalizeResults(results, fallbackDataset = "") {
       // latter.
       dataset: String(collection || fallbackDataset || item.dataset || raw.dataset || "").toLowerCase(),
       video_id: item.video_id || "unknown_video",
+      segment_id: item.segment_id ?? raw.segment_id ?? null,
       frame_id: Number.isFinite(frameId) ? frameId : 0,
       frame_idx: safeNumber(item.frame_idx ?? raw.frame_idx, Number.isFinite(frameId) ? frameId : 0),
       frame_name:
@@ -697,15 +712,15 @@ export function normalizeResults(results, fallbackDataset = "") {
       temporal: {
         video_score: safeNumber(item.temporal?.video_score ?? raw.video_score, 0),
         start_time: safeNumber(
-          item.temporal?.start_time ?? raw.temporal_start_time ?? item.timestamp,
+          item.temporal?.start_time ?? item.temporal_start_time ?? raw.temporal_start_time ?? fallbackStart,
           0
         ),
         end_time: safeNumber(
-          item.temporal?.end_time ?? raw.temporal_end_time ?? item.timestamp,
+          item.temporal?.end_time ?? item.temporal_end_time ?? raw.temporal_end_time ?? fallbackEnd,
           0
         ),
         duration_sec: safeNumber(
-          item.temporal?.duration_sec ?? raw.temporal_duration_sec,
+          item.temporal?.duration_sec ?? item.temporal_duration_sec ?? raw.temporal_duration_sec,
           0
         ),
         avg_score: safeNumber(item.temporal?.avg_score ?? raw.avg_score, similarity),

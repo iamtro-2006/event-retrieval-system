@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -14,9 +13,12 @@ import { getAgentStatus } from "./api/agentAPI";
 import { VideoFilterProvider, VideoFilterBar, useVideoFilter } from "./components/VideoFilter";
 import SearchBar from "./components/SearchBar";
 import ResultToolbar from "./components/ResultToolbar";
+import { DEFAULT_RESULT_VIEWS, resultViewFamily, updateResultView } from './utils/resultView';
 import { ResultActionsContext } from "./components/resultActions";
 import { countMaskFrames } from "./utils/objectMasks";
 import ResultGrid from "./components/ResultGrid";
+import DraggableQueueButton from './components/DraggableQueueButton';
+import SearchDock from './components/SearchDock';
 import GroupedResults from "./components/GroupedResults";
 import DetailPanel from "./components/DetailPanel";
 import SettingsPanel from "./components/SettingsPanel";
@@ -35,8 +37,6 @@ import {
   getAvailableModels,
   getSurroundingFrames,
   similaritySearch,
-  searchFusion,
-  searchRetrieval,
   rerankResults,
   normalizeResults,
 } from "./api/retrievalAPI";
@@ -167,8 +167,8 @@ function RetrievalApp() {
     semanticLambda: 0.5,
     hasConfig: false,
   });
-  const [columns, setColumns] = useState(4);
-  const [grouped, setGrouped] = useState(false);
+  const columns = 8;
+  const [resultViews, setResultViews] = useState(DEFAULT_RESULT_VIEWS);
   const [masksVisible, setMasksVisible] = useState(false);
   const [selected, setSelected] = useState(null);
   const [mockServer, setMockServer] = useState(false);
@@ -227,22 +227,13 @@ function RetrievalApp() {
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [reranking, setReranking] = useState(false);
   const [rerankResultsData, setRerankResultsData] = useState(null);
-  const [groupSearchOverrides, setGroupSearchOverrides] = useState({});
-  const [groupSearchLoading, setGroupSearchLoading] = useState({});
-  const [groupSearchQueries, setGroupSearchQueries] = useState({});
-  const groupSearchRunRef = useRef(new Map());
 
-  const handleResultsCommit = useCallback((data) => {
+  const handleResultsCommit = useCallback(() => {
     rerankRunRef.current += 1;
     setReranking(false);
     setSelected(null);
     setRerankResultsData(null);
     setGodModeResults([]);
-    setGroupSearchOverrides({});
-    setGroupSearchLoading({});
-    setGroupSearchQueries({});
-    groupSearchRunRef.current.clear();
-    if (data.searchMode !== "agent") setGrouped(["caption", "temporal", "asr"].includes(data.searchMode));
     requestAnimationFrame(() => {
       resultListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -290,9 +281,7 @@ function RetrievalApp() {
     }
     setSelected(null);
     setRerankResultsData(null);
-    setGroupSearchOverrides({});
     setGodModeResults([]);
-    setGrouped(["caption", "temporal", "asr"].includes(resultMode));
     applyExternalResults(normalizedRows, chatQuery);
   }, [applyExternalResults, settings.dataset]);
 
@@ -337,22 +326,16 @@ function RetrievalApp() {
     const verifiedKeys = new Set(datasetVerifiedResults.map(getKey));
     return [...datasetVerifiedResults, ...baseResults.filter((item) => !verifiedKeys.has(getKey(item)))];
   }, [baseResults, godModeResults, settings.dataset, settings.godMode]);
-  const resultsWithGroupOverrides = useMemo(() => {
-    const changedVideoIds = new Set(Object.keys(groupSearchOverrides));
-    return [
-      ...results.filter((item) => item.godmode_verified || !changedVideoIds.has(String(item.video_id))),
-      ...Object.values(groupSearchOverrides).flat(),
-    ];
-  }, [groupSearchOverrides, results]);
   const filteredResults = useMemo(() => {
-    if (!activeIds.length) return resultsWithGroupOverrides;
+    if (!activeIds.length) return results;
     const allowedVideoIds = new Set(activeIds);
-    return resultsWithGroupOverrides.filter((item) => allowedVideoIds.has(item.video_id));
-  }, [activeIds, resultsWithGroupOverrides]);
+    return results.filter((item) => allowedVideoIds.has(item.video_id));
+  }, [activeIds, results]);
   const groupOrder = useMemo(() => [...new Set(results.map((item) => item.video_id).filter(Boolean))], [results]);
-  const deferredResults = useDeferredValue(filteredResults);
-  const visibleResults = resultSearchMode === "agent" ? filteredResults : deferredResults;
-  const hasResults = resultsWithGroupOverrides.length > 0;
+  const visibleResults = filteredResults;
+  const viewFamily = resultViewFamily(resultSearchMode, visibleResults);
+  const grouped = resultViews[viewFamily];
+  const hasResults = results.length > 0;
   const visibleResultCount = activeIds.length ? visibleResults.length : count;
   const selectedId = selected?.id ?? null;
 
@@ -421,14 +404,14 @@ function RetrievalApp() {
     return mode === "temporal" ||
       mode === "auto" ||
       mode === "ocr" ||
-      mode === "asr" ||
+      mode === "asr" || mode === "shot" || mode === "hierarchical" ||
       mode === "fusion"
       || mode === "color"
       ? mode
       : "semantic";
   }, [mode]);
 
-  const isHeavyDataset = deferredResults.length >= 120;
+  const isHeavyDataset = visibleResults.length >= 120;
 
   const rootClassName = useMemo(() => {
     const themeClass = theme === "dark" ? "theme-dark" : "theme-light";
@@ -716,13 +699,8 @@ function RetrievalApp() {
     scrollResultsToTop();
     setGodModeResults([]);
     setMode("color");
-    setGrouped(false);
     setSelected(null);
     setRerankResultsData(null);
-    setGroupSearchOverrides({});
-    setGroupSearchLoading({});
-    setGroupSearchQueries({});
-    groupSearchRunRef.current.clear();
     try {
       await searchByColor({ dataset: settings.dataset, cells, topK: settings.topK });
       setColorModalOpen(false);
@@ -737,22 +715,16 @@ function RetrievalApp() {
   }, []);
 
   const handleOpenSettings = useCallback(() => {
-    setSettingsOpen(true);
+    setSettingsOpen((previous) => !previous);
   }, []);
 
   const handleCloseSettings = useCallback(() => {
     setSettingsOpen(false);
   }, []);
 
-  const handleColumnsChange = useCallback((value) => {
-    startNonUrgentUpdate(() => {
-      setColumns(value);
-    });
-  }, []);
-
   const handleGroupedChange = useCallback((value) => {
-    setGrouped(value);
-  }, []);
+    setResultViews(previous => updateResultView(previous, viewFamily, value));
+  }, [viewFamily]);
 
   const handleSelectResult = useCallback((result) => {
     startNonUrgentUpdate(() => {
@@ -779,12 +751,7 @@ function RetrievalApp() {
 
     reset();
     setGodModeResults([]);
-    setGroupSearchOverrides({});
-    setGroupSearchLoading({});
-    setGroupSearchQueries({});
-    groupSearchRunRef.current.clear();
     setSelected(null);
-    setGrouped(false);
     setSurroundModal(DEFAULT_SURROUND_MODAL);
     setSimilarModal(DEFAULT_SIMILAR_MODAL);
     setModalOrder([]);
@@ -863,7 +830,7 @@ function RetrievalApp() {
             pushToast("warning", "Images are not supported in this mode", "Use Semantic, Temporal, or Auto for image queries. OCR, ASR, and Fusion support text queries only.");
             return;
           }
-          const data = await searchMultimodal({
+          await searchMultimodal({
             dataset: settings.dataset,
             query: cleanQuery,
             clauses: queryClauses,
@@ -877,9 +844,6 @@ function RetrievalApp() {
             modelKey: model,
             durationLimit: nextDurationLimit,
           });
-          if (searchId === searchIdRef.current) {
-            setGrouped(["caption", "temporal", "asr"].includes(data?.searchMode || searchMode));
-          }
         } else if (searchMode === "fusion") {
           const cfg = (typeof payload === "object" && payload?.fusionConfig) || fusionConfig;
           if (!cfg?.hasConfig) {
@@ -897,7 +861,7 @@ function RetrievalApp() {
              reasoning: false,
           });
         } else {
-          const data = await search({
+          await search({
             dataset: settings.dataset,
             query: cleanQuery,
             topK: settings.topK,
@@ -910,9 +874,6 @@ function RetrievalApp() {
             durationLimit: nextDurationLimit,
              reasoning: false,
           });
-          if (searchId === searchIdRef.current) {
-            setGrouped(["caption", "temporal", "asr"].includes(data?.searchMode || searchMode));
-          }
         }
       } catch (err) {
         if (err?.name === "AbortError" || err?.name === "StaleSearchError") {
@@ -926,54 +887,6 @@ function RetrievalApp() {
     [agentAvailable, agentContextIds, reasoningEnabled, colorGrid, handleColorSearch, backendReady, clauseImages, durationLimit, fusionConfig, loading, model, pushToast, queryClauses, queryConnectors, resolvedMode, search, searchMultimodal, searchWithFusion, settings]
   );
 
-  const handleSearchInVideo = useCallback(
-    async (videoId, videoQuery) => {
-      const cleanQuery = String(videoQuery || "").trim();
-      if (!cleanQuery || !backendReady) return;
-      if (resolvedMode === "fusion" && !fusionConfig?.hasConfig) {
-        pushToast("warning", "Fusion is not configured", "Open Fusion settings and select at least one model or method before searching.");
-        return;
-      }
-      const runId = (groupSearchRunRef.current.get(videoId) || 0) + 1;
-      groupSearchRunRef.current.set(videoId, runId);
-      setGroupSearchLoading((previous) => ({ ...previous, [videoId]: true }));
-      try {
-        const searchOptions = {
-          dataset: settings.dataset,
-          videoIds: [videoId],
-          query: cleanQuery,
-          topK: Math.max(1, Math.floor(Number(settings.topK) / 2)),
-          candidateMultiplier: settings.candidateMultiplier,
-          useSplit: true,
-          useTranslate: settings.useTranslate,
-        };
-        const data = resolvedMode === "fusion"
-          ? await searchFusion({ ...searchOptions, fusionConfig, reasoning: false, independentRequest: true })
-          : await searchRetrieval({
-              ...searchOptions,
-              searchMode: "semantic",
-              modelKey: model,
-              durationLimit: -1,
-              independentRequest: true,
-            });
-        if (groupSearchRunRef.current.get(videoId) !== runId) return;
-        setGroupSearchOverrides((previous) => ({ ...previous, [videoId]: data.results ?? [] }));
-        setGroupSearchQueries((previous) => ({ ...previous, [videoId]: cleanQuery }));
-        setSelected((previous) => previous?.video_id === videoId ? null : previous);
-      } catch (err) {
-        if (err?.name === "AbortError" || err?.name === "StaleSearchError") return;
-        if (groupSearchRunRef.current.get(videoId) !== runId) return;
-        console.error(err);
-        pushToast("warning", "In-video search failed", getErrorMessage(err));
-      } finally {
-        if (groupSearchRunRef.current.get(videoId) === runId) {
-          setGroupSearchLoading((previous) => ({ ...previous, [videoId]: false }));
-        }
-      }
-    },
-    [backendReady, fusionConfig, model, pushToast, resolvedMode, settings]
-  );
-
   const handleRerank = useCallback(async () => {
     if (loading || reranking || !lastQuery || !visibleResults.length) return;
     const runId = ++rerankRunRef.current;
@@ -984,7 +897,6 @@ function RetrievalApp() {
         searchMode: resultSearchMode, topK: visibleResults.length,
       });
       if (runId !== rerankRunRef.current) return;
-      setGroupSearchOverrides({});
       setRerankResultsData(data.results);
       if (data.rerankStatus === "fallback") {
         pushToast("warning", "Rerank unavailable", "The original order has been preserved.");
@@ -1299,13 +1211,31 @@ function RetrievalApp() {
       focusMainComposer();
     } catch (error) { pushToast('warning', 'Cannot attach keyframe', error.message); }
   }, [closeAllModals, handleInsertClauseImages, pushToast, reasoningEnabled]);
-  const resultActions = useMemo(() => ({ onRefine: handleRefine, masksVisible }), [handleRefine, masksVisible]);
+  const resultActions = useMemo(() => ({ onRefine: handleRefine, masksVisible,
+    onSimilaritySearch: handleSimilaritySearch, onSurroundingImages: handleOpenSurroundingImages }),
+    [handleRefine, masksVisible, handleSimilaritySearch, handleOpenSurroundingImages]);
   const maskFrameCount = countMaskFrames(visibleResults);
+  const videoSearchOptions = { modelKey: model, searchTopK: Math.max(1, Math.floor(Number(settings.topK) / 2)),
+    candidateMultiplier: settings.candidateMultiplier, useTranslate: settings.useTranslate };
 
   function modalLayer(name) {
     const index = modalOrder.indexOf(name);
     return index < 0 ? 0 : index + 1;
   }
+
+  useEffect(() => {
+    // Covered players must not keep decoding and updating their React tree.
+    const pauseCovered = () => {
+      const overlays = [...document.querySelectorAll('.surround-modal-backdrop, .video-modal-backdrop, .submission-queue-backdrop')];
+      const top = overlays.sort((a, b) => Number(getComputedStyle(b).zIndex) - Number(getComputedStyle(a).zIndex))[0];
+      if (top) document.querySelectorAll('video').forEach(video => {
+        if (!top.contains(video) && !video.paused) video.pause();
+      });
+    };
+    pauseCovered();
+    document.addEventListener('play', pauseCovered, true);
+    return () => document.removeEventListener('play', pauseCovered, true);
+  }, [modalOrder, submissionQueueOpen]);
 
   return (
     <ResultActionsContext.Provider value={resultActions}>
@@ -1315,7 +1245,6 @@ function RetrievalApp() {
       <div className={`app-root ${sidebarExpanded || agentPanelOpen ? "sidebar-is-expanded" : ""}`}>
         {mockServer && <div className="mock-server-banner"><strong>MOCK SERVER</strong><span>Random {settings.dataset.toUpperCase()} images · simulated ranking</span></div>}
         <Sidebar
-          onFocusComposer={focusMainComposer}
           onOpenChat={() => { setSidebarExpanded(true); setAgentPanelOpen(true); agentControllerRef.current?.refresh(); }}
           theme={theme}
           expanded={sidebarExpanded || agentPanelOpen}
@@ -1359,9 +1288,8 @@ function RetrievalApp() {
                     <ResultToolbar
                       model={model}
                       latency={latency}
-                      columns={columns}
                       grouped={grouped}
-                      onColumnsChange={handleColumnsChange}
+                      sequenceView={viewFamily === 'sequences'}
                       onGroupedChange={handleGroupedChange}
                       onRerank={handleRerank}
                       reranking={reranking}
@@ -1404,16 +1332,13 @@ function RetrievalApp() {
                         onPlay={handlePlayResult}
                         onSimilaritySearch={handleSimilaritySearch}
                         onSurroundingImages={handleOpenSurroundingImages}
-                        onSearchVideo={handleSearchInVideo}
-                        topK={settings.topK}
-                        searchingVideoIds={groupSearchLoading}
-                        localQueries={groupSearchQueries}
                         groupOrder={groupOrder}
                         query={lastQuery}
                       />
                     ) : (
                       <ResultGrid
                         results={visibleResults}
+                        dataset={settings.dataset}
                         columns={columns}
                         selectedId={selectedId}
                         onSelect={handleSelectResult}
@@ -1426,25 +1351,23 @@ function RetrievalApp() {
                     )}
                   </div>
 
-                  {selected && (
+                  {selected && (grouped || !visibleResults.some(item => item.matched_sequence?.length)) && (
                     <DetailPanel
                       key={selected.id}
                       result={selected}
                       dataset={selected.dataset || selected.collection || settings.dataset}
                       onClose={handleCloseDetail}
                       onSubmit={handleResultAction}
+                      videoSearchOptions={videoSearchOptions}
                     />
                   )}
                 </div>
               </section>
 
-              <div className={`bottom-search-zone ${loading ? "is-searching" : ""}`}>
+              <SearchDock loading={loading}>
                 <SearchBar {...searchBarProps} onSearch={handleSearch} />
 
-                <p className="footer-note">
-                  Retrieval results may be inaccurate. Verify them against the source video.
-                </p>
-              </div>
+              </SearchDock>
             </>
           )}
 
@@ -1459,9 +1382,12 @@ function RetrievalApp() {
           layer={modalLayer("video")}
           onClose={closeAllModals}
           onSubmit={handleResultAction}
+          {...videoSearchOptions}
+          onSimilaritySearch={handleSimilaritySearch}
+          onSurroundingImages={handleOpenSurroundingImages}
         />
 
-        <PreviewVideoModal key={settings.dataset} open={previewOpen} dataset={settings.dataset} onClose={() => setPreviewOpen(false)} onSubmit={handleResultAction} />
+        <PreviewVideoModal key={settings.dataset} open={previewOpen} dataset={settings.dataset} onClose={() => setPreviewOpen(false)} onSubmit={handleResultAction} videoSearchOptions={videoSearchOptions} />
 
         <ColorSearchModal open={colorModalOpen} value={colorGrid} onChange={setColorGrid}
           loading={loading} onClose={() => setColorModalOpen(false)} onSearch={() => {
@@ -1512,10 +1438,9 @@ function RetrievalApp() {
           onSurroundingImages={handleOpenSurroundingImages}
         />
 
-        <button type="button" className="submission-queue-launcher" onClick={() => setSubmissionQueueOpen(true)}>
-          Queue <span>{submissionQueue.length}</span>
-        </button>
+        <DraggableQueueButton count={submissionQueue.length} onOpen={() => setSubmissionQueueOpen(true)} />
         <SubmissionQueueModal
+          videoSearchOptions={videoSearchOptions}
           open={submissionQueueOpen}
           items={submissionQueue}
           submitting={submissionPending}

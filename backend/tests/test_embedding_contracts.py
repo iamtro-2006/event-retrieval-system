@@ -54,7 +54,7 @@ class EmbeddingContracts(unittest.TestCase):
                         runtime = app['datasets']['available'][dataset.lower()]['semantic_models']['qwen3-vl-embedding-2b']
                         self.assertEqual(spec['index']['output_dir'], runtime['index_dir'])
                         self.assertEqual(spec['source_groups'], [dataset])
-        nb = notebook_source('02_embed_keyframes_qwen_vllm_kaggle.ipynb')
+        nb = notebook_source('02_embed_keyframe.ipynb')
         self.assertIn('f"embeddings_{MODEL_KEY}_vllm" / "keyframe"', nb)
         self.assertEqual(model['key'], 'qwen3_vl_embedding_2b')
 
@@ -64,14 +64,14 @@ class EmbeddingContracts(unittest.TestCase):
             ns = dict(Path=Path, subprocess=SimpleNamespace(run=lambda *a, **k: calls.append(a)),
                       list_drive_files=lambda _: ['00001.json'], START_VIDEO_ID=1, END_VIDEO_ID=2,
                       rclone='rclone', rclone_config='config', REMOTE='iamtro:')
-            download = definition(notebook_source('07_embed_asr_qwen_vllm_kaggle.ipynb'), 'download_folder', ns)
+            download = definition(notebook_source('07_embed_asr.ipynb'), 'download_folder', ns)
             self.assertEqual(download('drive', Path(directory), '.json', ['00001', '00002'], True), ['00001.json'])
             self.assertEqual(len(calls), 1)
             with self.assertRaises(RuntimeError):
                 download('drive', Path(directory), '.json', ['00002'], False)
 
     def test_preparation_rebuild_is_not_guarded_by_existing_index_or_cache(self):
-        tree = ast.parse(notebook_source('08_download_build_backend_bundle_kaggle.ipynb'))
+        tree = ast.parse(notebook_source('08_build_backend.ipynb'))
         # Existing files must never suppress rebuilding from newly downloaded ranges.
         for node in ast.walk(tree):
             if isinstance(node, ast.If):
@@ -102,8 +102,8 @@ class EmbeddingContracts(unittest.TestCase):
                 run({})
 
     def test_related_notebooks_compile(self):
-        for name in ('02_embed_keyframes_qwen_vllm_kaggle.ipynb', '07_embed_asr_qwen_vllm_kaggle.ipynb',
-                     '08_download_build_backend_bundle_kaggle.ipynb'):
+        for name in ('02_embed_keyframe.ipynb', '07_embed_asr.ipynb',
+                     '08_build_backend.ipynb'):
             compile(notebook_source(name), name, 'exec', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
 

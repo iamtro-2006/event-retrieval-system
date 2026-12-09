@@ -22,7 +22,7 @@ class PlanContractTests(unittest.TestCase):
             dict(mode='semantic', query='person'),
             dict(mode='semantic', visual_queries=['person', 'red shirt'], query_weights=[1, 2]),
             dict(mode='ocr', query='COFFEE', ocr_match='terms'),
-            dict(mode='asr', query='hello'), dict(mode='caption', query='car'),
+            dict(mode='asr', query='hello'), dict(mode='shot', query='car'), dict(mode='caption', query='car'),
             dict(mode='hierarchical', query='car', source_queries={'shot': ['car']}, ocr_filter='COFFEE'),
             dict(mode='temporal', query='person >> car', duration_limit=20),
             dict(mode='object', object_conditions=[dict(label='car', minimum=2, maximum=2)]),
@@ -49,7 +49,7 @@ class PlanContractTests(unittest.TestCase):
 
     def test_misplaced_or_missing_fields_fail_before_execution(self):
         invalid = [
-            *[dict(mode=mode) for mode in ('ocr', 'asr', 'caption', 'temporal', 'object', 'similarity', 'color', 'pipeline')],
+            *[dict(mode=mode) for mode in ('ocr', 'asr', 'shot', 'caption', 'temporal', 'object', 'similarity', 'color', 'pipeline')],
             dict(mode='ocr', query='text', object_conditions=[dict(label='car')]),
             dict(mode='object', object_query='two cars'),
             dict(mode='object', object_conditions=[dict(label='car', minimum=2, maximum=1)]),
@@ -94,6 +94,7 @@ class PlanContractTests(unittest.TestCase):
         self.assertEqual(plans.SearchPlan(query='car', video_ids=['00001']).scope, 'videos')
         self.assertEqual(plans.HierarchicalRequest(dataset='v3c', query='car', ocr_filter='HOTEL').mode, 'hierarchical')
         self.assertEqual(plans.CaptionRequest(dataset='v3c', query='car').mode, 'caption')
+        self.assertEqual(plans.ShotRequest(dataset='v3c', query='car').mode, 'shot')
         with self.assertRaises(ValidationError):
             plans.HierarchicalRequest(dataset='v3c', query='car', mode='ocr')
 

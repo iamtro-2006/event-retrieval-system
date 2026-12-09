@@ -35,6 +35,20 @@ class MockPlanTests(unittest.TestCase):
             item.stop()
         self.temporary.cleanup()
 
+    def test_standalone_shot_preserves_segment_frames_and_scope(self):
+        response = self.client.post('/api/search/plan', json={
+            'dataset': 'v3c', 'mode': 'shot', 'query': 'car', 'top_k': 2,
+            'scope': 'videos', 'video_ids': ['00002']})
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = response.json()['results']
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(row['search_mode'], 'shot')
+            self.assertEqual(row['video_id'], '00002')
+            self.assertEqual(len(row['matched_sequence']), 4)
+            self.assertEqual(row['playback_start'], row['temporal_start_time'])
+            self.assertTrue(all(frame['video_id'] == '00002' for frame in row['matched_sequence']))
+
     def test_latest_tools_and_shared_step_executor(self):
         tools = self.client.get('/api/agent/tools').json()['tools']
         self.assertEqual([tool['name'] for tool in tools], ['list_capabilities', 'register_plans', 'run_next_plan'])

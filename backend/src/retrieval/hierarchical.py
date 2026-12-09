@@ -136,11 +136,15 @@ class HierarchicalSearch:
         return index.metadata_row_for_ocr_hit(key[0], str(key[1]))
 
     def segment_search(self, source, query, top_k=10):
+        if source not in self.sources:
+            raise RuntimeError(f'Context index unavailable: {source}')
         rows = []
         for segment, score in self.hits(source, [query], top_k):
             maps = self.sources[source].maps
             frames = []
             for key in maps.forward[segment['segment_id']]:
+                if not frame_allowed(*key):
+                    continue
                 record = self.frame(key)
                 if record is not None:
                     frames.append({**record, 'mapping': maps.relations[segment['segment_id']].get(key, {})})
@@ -149,14 +153,14 @@ class HierarchicalSearch:
             row = frames[len(frames) // 2].copy()
             for frame in frames:
                 frame.update(score=score, retrieval_score=score, sub_query=segment['text'])
-                if source == 'asr':
+                if source in ('asr', 'shot'):
                     frame['playback_start'] = segment['start_time']
             row.update(segment_id=segment['segment_id'], matched_sequence=frames,
                        matched_texts=[segment['text']], caption=segment['text'],
                        temporal_start_time=segment['start_time'], temporal_end_time=segment['end_time'],
                        search_mode=source, retrieval_score=score, score=score,
                        display_rank=len(rows) + 1, rank=len(rows) + 1)
-            if source == 'asr':
+            if source in ('asr', 'shot'):
                 row['playback_start'] = segment['start_time']
             rows.append(row)
         return pd.DataFrame(rows)

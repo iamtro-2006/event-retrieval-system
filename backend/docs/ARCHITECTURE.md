@@ -176,7 +176,7 @@ trong `scripts/`.
 **Output:** danh sách file ảnh keyframe (`data/processed/keyframes/<video_id>/*.jpg`)
 + 1 file `map_keyframes/<video_id>.csv` map `keyframe_id -> frame_idx, timestamp_sec, fps`.
 
-VLM hiện chỉ có một luồng đã hợp nhất V3C, notebook `01_extract_keyframes_scenes_kaggle.ipynb`.
+VLM hiện chỉ có một luồng đã hợp nhất V3C, notebook `01_extract_keyframe.ipynb`.
 Code nằm trong `models/omni_detector.py`, `models/quality.py`, `models/p3.py`
 và `models/export.py`; điều phối bởi `pipeline/extract_keyframes.py`.
 

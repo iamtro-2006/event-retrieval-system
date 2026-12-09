@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useMemo } from "react";
 import { X } from "lucide-react";
-import ResultCard from "./ResultCard";
+import VirtualResultGrid from './VirtualResultGrid';
 
 export default function SimilarityFramesModal({
   open,
@@ -17,25 +17,14 @@ export default function SimilarityFramesModal({
   onSurroundingImages,
   layer = 1,
 }) {
-  const sourceRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    requestAnimationFrame(() => {
-      sourceRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-        inline: "center",
-      });
-    });
-  }, [open, sourceResult?.video_id, sourceResult?.frame_id, frames.length]);
+  const sourceIndex = useMemo(() => frames.findIndex(frame => frame.video_id === sourceResult?.video_id &&
+    Number(frame.frame_id) === Number(sourceResult?.frame_id)), [frames, sourceResult?.video_id, sourceResult?.frame_id]);
 
   if (!open || !sourceResult) return null;
 
   return (
     <div className="surround-modal-backdrop" style={{ zIndex: 3000 + layer }} onClick={onClose}>
-      <div className="surround-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="surround-modal video-frames-browser" onClick={(e) => e.stopPropagation()}>
         <div className="surround-modal-header">
           <div>
             <h2>Similar Frames</h2>
@@ -58,7 +47,7 @@ export default function SimilarityFramesModal({
               <span>{columns}</span>
             </label>
 
-            <button className="modal-close-btn" type="button" onClick={onClose}>
+            <button className="modal-close-btn" type="button" aria-label="Close similar frames" onClick={onClose}>
               <X size={18} />
             </button>
           </div>
@@ -70,36 +59,9 @@ export default function SimilarityFramesModal({
           </div>
         )}
 
-        <div
-          className="surround-grid"
-          style={{
-            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-          }}
-        >
-          {frames.map((frame, index) => {
-            const isSource =
-              frame.video_id === sourceResult.video_id &&
-              Number(frame.frame_id) === Number(sourceResult.frame_id);
-
-            return (
-              <div
-                key={`${frame.video_id}-${frame.frame_id}-${index}`}
-                ref={isSource ? sourceRef : null}
-                className={isSource ? "surround-item is-center" : "surround-item"}
-              >
-                <ResultCard
-                  result={frame}
-                  selected={isSource}
-                  onSelect={onSelect}
-                  onSubmit={onSubmit}
-                  onPlay={onPlay}
-                  onSimilaritySearch={onSimilaritySearch}
-                  onSurroundingImages={onSurroundingImages}
-                />
-              </div>
-            );
-          })}
-        </div>
+        <VirtualResultGrid results={frames} columns={columns} selectedId={frames[sourceIndex]?.id}
+          focusIndex={sourceIndex} revision={frames} onSelect={onSelect} onSubmit={onSubmit}
+          onPlay={onPlay} onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} />
       </div>
     </div>
   );

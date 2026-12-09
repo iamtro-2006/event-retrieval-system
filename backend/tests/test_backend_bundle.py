@@ -30,7 +30,7 @@ class BackendBundleTests(unittest.TestCase):
         from scripts.backend_bundle import BACKEND
 
         nb = json.loads(
-            (BACKEND / "notebooks/11_host_hierarchical_backend_kaggle.ipynb").read_text(
+            (BACKEND / "notebooks/11_host_hierarchical.ipynb").read_text(
                 encoding="utf-8"
             )
         )

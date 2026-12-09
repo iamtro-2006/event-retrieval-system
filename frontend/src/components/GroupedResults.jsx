@@ -1,55 +1,9 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LoaderCircle, Search, X } from "lucide-react";
+import { useMemo } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import ResultCard from "./ResultCard";
 import TemporalSequence from "./TemporalSequence";
+import DeferredResultGroup from './DeferredResultGroup';
 import { groupByVideoSorted } from "../utils/groupByVideo";
-
-function VideoSearchControl({ videoId, topK, onSearch, loading }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const resultLimit = Math.max(1, Math.floor(Number(topK || 20) / 2));
-
-  function submit(event) {
-    event.preventDefault();
-    const cleanQuery = query.trim();
-    if (!cleanQuery || loading) return;
-    onSearch(videoId, cleanQuery);
-    setOpen(false);
-  }
-
-  return (
-    <div className="video-group-search">
-      {open && (
-        <form className="video-group-search-form" onSubmit={submit}>
-          <input
-            autoFocus
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Semantic Search"
-            aria-label={`Semantic search within video ${videoId}`}
-          />
-          <button type="submit" disabled={!query.trim() || loading} aria-label="Search this video" title="Search this video">
-            {loading ? <LoaderCircle size={14} className="spin" /> : <Search size={14} />}
-          </button>
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close video search" title="Close">
-            <X size={14} />
-          </button>
-        </form>
-      )}
-      {!open && (
-        <button
-          type="button"
-          className="video-group-search-toggle"
-          onClick={() => setOpen(true)}
-          disabled={loading}
-          title={`Search every keyframe in ${videoId} and replace its group with the top ${resultLimit} results`}
-        >
-          <Search size={13} /> <span>Search video · top {resultLimit}</span>
-        </button>
-      )}
-    </div>
-  );
-}
 
 export default function GroupedResults({
   results,
@@ -60,9 +14,6 @@ export default function GroupedResults({
   onPlay,
   onSimilaritySearch,
   onSurroundingImages,
-  onSearchVideo,
-  topK = 20,
-  searchingVideoIds,
   groupOrder = [],
   query,
 }) {
@@ -73,16 +24,14 @@ export default function GroupedResults({
       (order.get(a.videoId) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.videoId) ?? Number.MAX_SAFE_INTEGER)
     );
   }, [groupOrder, results]);
-  const [expandedByVideo, setExpandedByVideo] = useState({});
-
-  function toggleExpanded(videoId) {
-    setExpandedByVideo((previous) => ({ ...previous, [videoId]: !previous[videoId] }));
-  }
-
   function moveSequence(event, direction) {
     const viewport = event.currentTarget.closest(".video-strip-main")?.querySelector(".video-group-viewport");
     const list = viewport?.querySelector(".grouped-temporal-sequences-grid");
-    if (!viewport || !list) return;
+    if (!viewport) return;
+    if (!list) {
+      viewport.scrollBy({ left: direction * (viewport.clientWidth + 8), behavior: "smooth" });
+      return;
+    }
 
     const viewportLeft = viewport.getBoundingClientRect().left;
     const sequences = Array.from(list.querySelectorAll(":scope > .temporal-sequence-block"));
@@ -118,30 +67,22 @@ export default function GroupedResults({
         const hasTemporal = items.some(
           (item) => Array.isArray(item.matched_sequence) && item.matched_sequence.length > 0
         );
-        const isExpanded = Boolean(expandedByVideo[videoId]);
-        const visibleItems = hasTemporal || isExpanded ? items : items.slice(0, Math.max(1, columns));
         const cardGridStyle = hasTemporal
           ? { "--sequence-cols": columns }
-          : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
+          : { "--frame-cols": columns };
 
         return (
-          <section key={videoId} className="video-strip-group">
+          <DeferredResultGroup key={videoId}>{() => <>
             <div className="video-strip-label">
               <span>{videoId}</span>
             </div>
 
             <div className="video-strip-main">
-              <div className="video-strip-topbar">
-                <div className="video-strip-actions">
-                  <VideoSearchControl videoId={videoId} topK={topK} onSearch={onSearchVideo} loading={Boolean(searchingVideoIds?.[videoId])} />
-                </div>
-              </div>
-
-              <div className={`video-group-stage ${hasTemporal ? "has-sequence-carousel" : ""}`}>
-                <div className={`video-group-viewport ${isExpanded ? "is-expanded" : ""}`}>
-                  <div className={`video-group-items ${hasTemporal ? "temporal-sequences-grid grouped-temporal-sequences-grid" : ""}`}
+              <div className="video-group-stage has-sequence-carousel">
+                <div className={`video-group-viewport ${hasTemporal ? "" : "is-frame-carousel"}`} tabIndex={0} aria-label={`Results in video ${videoId}`}>
+                  <div className={`video-group-items ${hasTemporal ? "temporal-sequences-grid grouped-temporal-sequences-grid" : "grouped-frame-carousel"}`}
                     style={cardGridStyle}>
-                    {visibleItems.map((result, index) => result.matched_sequence?.length ? (
+                    {items.map((result, index) => result.matched_sequence?.length ? (
                       <TemporalSequence key={result.id} result={result} index={index}
                         selectedId={selectedId} onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay}
                         onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} query={query} />
@@ -152,29 +93,19 @@ export default function GroupedResults({
                     ))}
                   </div>
                 </div>
-                {hasTemporal && items.length > 1 && (
+                {items.length > (hasTemporal ? 1 : columns) && (
                   <>
-                    <button type="button" className="sequence-carousel-nav is-left" onClick={(event) => moveSequence(event, -1)} aria-label={`Previous sequence in ${videoId}`} title="Previous sequence">
+                    <button type="button" className="sequence-carousel-nav is-left" onClick={(event) => moveSequence(event, -1)} aria-label={`Previous ${hasTemporal ? "sequence" : "frames"} in ${videoId}`} title={hasTemporal ? "Previous sequence" : "Previous frames"}>
                       <ChevronLeft size={20} />
                     </button>
-                    <button type="button" className="sequence-carousel-nav is-right" onClick={(event) => moveSequence(event, 1)} aria-label={`Next sequence in ${videoId}`} title="Next sequence">
+                    <button type="button" className="sequence-carousel-nav is-right" onClick={(event) => moveSequence(event, 1)} aria-label={`Next ${hasTemporal ? "sequence" : "frames"} in ${videoId}`} title={hasTemporal ? "Next sequence" : "Next frames"}>
                       <ChevronRight size={20} />
                     </button>
                   </>
                 )}
               </div>
-              {!hasTemporal && items.length > Math.max(1, columns) && (
-                <div className="video-group-expand-footer">
-                  <button type="button" className="video-group-expand-toggle"
-                    onClick={() => toggleExpanded(videoId)} aria-expanded={isExpanded}
-                    aria-label={`${isExpanded ? "Collapse" : "Expand"} results for ${videoId}`}
-                    title={isExpanded ? "Collapse results" : "Expand results"}>
-                    {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                  </button>
-                </div>
-              )}
             </div>
-          </section>
+          </>}</DeferredResultGroup>
         );
       })}
     </div>

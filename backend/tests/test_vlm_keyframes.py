@@ -185,7 +185,7 @@ class VlmP3Tests(unittest.TestCase):
                         self.assertEqual(scene.read_text().splitlines(), ['4 5'])
 
     def test_notebook_bundle_matches_repository(self):
-        nb = json.loads((ROOT/'notebooks/01_extract_keyframes_scenes_kaggle.ipynb').read_text(encoding='utf-8'))
+        nb = json.loads((ROOT/'notebooks/01_extract_keyframe.ipynb').read_text(encoding='utf-8'))
         for cell in nb['cells']:
             if cell['cell_type'] == 'code': ast.parse(''.join(cell['source']))
         self.assertEqual(''.join(nb['cells'][9]['source']),

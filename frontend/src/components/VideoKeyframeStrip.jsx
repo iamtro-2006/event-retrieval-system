@@ -4,7 +4,7 @@ import { Star } from "lucide-react";
 import { centeredKeyframeOffset, KEYFRAME_CARD_WIDTH, KEYFRAME_SLOT_WIDTH } from "../utils/videoKeyframes";
 import "./VideoKeyframeStrip.css";
 
-export default function VideoKeyframeStrip({ keyframes, activeIndex, onSeek }) {
+export default function VideoKeyframeStrip({ keyframes, activeIndex, onSeek, matches = [] }) {
   const viewport = useRef(null);
   // Keep this component outside React Compiler memoization, as with the surrounding-frame browser.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -46,8 +46,9 @@ export default function VideoKeyframeStrip({ keyframes, activeIndex, onSeek }) {
       {virtualizer.getVirtualItems().map(({ index, start }) => {
         const frame = keyframes[index];
         const active = index === activeIndex;
+        const matched = matches.some(match => frame.timestamp >= match.start && frame.timestamp <= match.end);
         const label = frame.keyframe_id.padStart(6, "0");
-        return <button key={frame.keyframe_id} type="button" className={`video-keyframe-card${active ? " is-active" : ""}`}
+        return <button key={frame.keyframe_id} type="button" className={`video-keyframe-card${active ? " is-active" : ""}${matched ? " is-sequence-match" : ""}`}
           style={{ width: KEYFRAME_CARD_WIDTH, transform: `translateX(${start}px)` }}
           aria-label={`Keyframe ${label} at ${frame.timestamp.toFixed(3)} seconds`}
           aria-current={active ? "true" : undefined} tabIndex={active ? 0 : -1}

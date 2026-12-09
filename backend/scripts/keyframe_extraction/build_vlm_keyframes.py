@@ -46,7 +46,7 @@ SOURCES = (
 
 
 def rebuild():
-    path = ROOT / 'notebooks/01_extract_keyframes_scenes_kaggle.ipynb'
+    path = ROOT / 'notebooks/01_extract_keyframe.ipynb'
     notebook = json.loads(path.read_text(encoding='utf-8'))
     cells = [cell for cell in notebook['cells'] if cell['cell_type'] == 'code']
 

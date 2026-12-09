@@ -29,7 +29,7 @@ data/
     └── faiss_qwen3_vl_embedding_2b_lhe_vllm/   # LHE
 ```
 
-V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. Luồng hierarchical dùng [08 · chuẩn bị data/index](backend/notebooks/08_download_build_backend_bundle_kaggle.ipynb), sau đó [11 · host từ bộ đã index](backend/notebooks/11_host_hierarchical_backend_kaggle.ipynb). Host chỉ restore/load, không build lại.
+V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. Luồng hierarchical dùng [08 · chuẩn bị data/index](backend/notebooks/08_build_backend.ipynb), sau đó [11 · host từ bộ đã index](backend/notebooks/11_host_hierarchical.ipynb). Host chỉ restore/load, không build lại.
 
 Git chỉ lưu `.gitkeep` để giữ cấu trúc dữ liệu cho V3C/LHE. Video, ảnh,
 JSON/CSV, embedding, index và trạng thái runtime dưới `data/` được chuẩn bị

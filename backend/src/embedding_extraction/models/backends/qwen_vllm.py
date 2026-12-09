@@ -15,11 +15,11 @@ import torch
 
 from src.embedding_extraction.models.backends.sentence_transformer_image import validate_image_batch
 from src.embedding_extraction.utils.similarity import (truncate_normalize,
+    QWEN_MODEL_ID as MODEL_ID,
     QWEN_NATIVE_DIMENSION as NATIVE_EMBEDDING_DIM,
     QWEN_EMBEDDING_DIMENSION as EMBEDDING_DIM)
 
 
-MODEL_ID = "Qwen/Qwen3-VL-Embedding-2B"
 DEFAULT_URL = "http://127.0.0.1:8001/v1"
 INSTRUCTION = "Represent the user's input."
 

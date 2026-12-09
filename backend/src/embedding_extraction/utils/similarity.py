@@ -22,6 +22,7 @@ import numpy as np
 
 QWEN_NATIVE_DIMENSION = 2048
 QWEN_EMBEDDING_DIMENSION = 1024
+QWEN_MODEL_ID = "Qwen/Qwen3-VL-Embedding-2B"
 
 
 def truncate_normalize(embeddings: np.ndarray, dimension: int) -> np.ndarray:

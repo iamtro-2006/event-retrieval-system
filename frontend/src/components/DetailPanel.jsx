@@ -19,7 +19,7 @@ import RefineButton from './RefineButton';
 import ObjectOverlay from './ObjectOverlay';
 import { getFrameInfo, getFrameIdxAtTimestamp } from "../api/retrievalAPI";
 
-export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
+export default function DetailPanel({ result, dataset, onClose, onSubmit, videoSearchOptions }) {
   const [videoOpen, setVideoOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(result);
   const [timelineLoadingId, setTimelineLoadingId] = useState(null);
@@ -55,7 +55,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
   const { prev, current, next } = getNeighborFrames(keyframeId);
 
   const timestamp = Number(activeResult.timestamp ?? 0);
-  const isSegmentMode = ["asr", "caption"].includes(activeResult.search_mode);
+  const isSegmentMode = ["asr", "shot", "caption"].includes(activeResult.search_mode);
   const segmentText = Array.isArray(activeResult.matched_texts)
     ? activeResult.matched_texts.join(" ")
     : "";
@@ -282,10 +282,10 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
         </div>
 
         <div className="detail-section">
-          <h4>{activeResult.search_mode === "asr" ? "Transcript" : "Caption"}</h4>
+          <h4>{activeResult.search_mode === "asr" ? "Transcript" : activeResult.search_mode === "shot" ? "Shot" : "Caption"}</h4>
 
           <p className="detail-caption">
-            {detailText || (activeResult.search_mode === "asr" ? "No transcript available for this segment." : "No caption available for this frame.")}
+            {detailText || (activeResult.search_mode === "asr" ? "No transcript available for this segment." : activeResult.search_mode === "shot" ? "Shot segment" : "No caption available for this frame.")}
           </p>
         </div>
       </aside>
@@ -297,6 +297,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
         dataset={dataset}
         onClose={() => setVideoOpen(false)}
         onSubmit={onSubmit}
+        {...videoSearchOptions}
       />
     </>
   );

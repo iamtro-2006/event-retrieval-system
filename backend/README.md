@@ -62,7 +62,7 @@ Luồng offline chính: video → keyframe → embedding → FAISS; OCR, ASR và
 
 - UI hiện dùng `POST /api/search`, cùng `/api/search/fusion`, `/api/search/multimodal`, `/api/search/color`, `/api/similarity-search`, `/api/frame-info`, `/api/surrounding-frames`, `/api/video-preview`, `/api/video-keyframes` và `/api/video-ids` trong `routers/legacy_search.py`.
 - `routers/search.py` cung cấp `/api/search/semantic`, `/temporal`, `/ocr`, `/asr`, `/auto`, `/advanced` và `GET /api/search/models` với schema riêng.
-- `routers/plans.py` cung cấp `/api/search/plan`, `/api/search/caption`, `/api/search/hierarchical`, và các endpoint agent/session; contract scope áp dụng cho plan pipeline.
+- `routers/plans.py` cung cấp `/api/search/plan`, `/api/search/shot`, `/api/search/caption`, `/api/search/hierarchical`, và các endpoint agent/session. Shot tìm trực tiếp embedding shot, trả segment ID/khoảng thời gian/keyframe đã map; scope được áp dụng trước top-k.
 - Router khác cung cấp `/api/health`, `/api/config`, `/api/dres/login`, `/api/dres/submit`, `/api/speech/transcribe`, `/api/translate`.
 
 Router lấy hệ thống đã build từ `app.state`. Khi thay đổi response cho UI, đối chiếu `frontend/src/api/retrievalAPI.js` và `frontend/src/App.jsx`. Cấu hình hiện tại dùng `v3c` và `lhe`, mặc định `v3c`.
@@ -77,7 +77,7 @@ Router lấy hệ thống đã build từ `app.state`. Khi thay đổi response 
 ## VLM keyframes
 
 Luồng VLM hiện hành là bản hợp nhất V3C, dùng duy nhất
-[`notebooks/01_extract_keyframes_scenes_kaggle.ipynb`](notebooks/01_extract_keyframes_scenes_kaggle.ipynb):
+[`notebooks/01_extract_keyframe.ipynb`](notebooks/01_extract_keyframe.ipynb):
 OmniShotCut clean_shot → lấy mẫu 3 FPS → GPU quality + PE-Core → P3 → dedup
 shot kề nhau → JPEG/map. Code thuật toán ở `src/keyframe_extraction/`;
 không còn notebook V3C thử nghiệm hoặc selector VLM cũ.
@@ -96,6 +96,6 @@ contract ở `src/api/legacy/video_keyframes.py`; serializer media hiện có v�
 đường dẫn tương đối theo root dataset. Không đọc CSV ở FE và không sửa thuật toán
 retrieval. Mock có cùng contract, dùng CSV dưới `MOCK_DATA_ROOT` khi có mapping.
 
-Hierarchical deployment: dùng [notebook 08](notebooks/08_download_build_backend_bundle_kaggle.ipynb) để tải/build/đóng gói trước; [notebook 11](notebooks/11_host_hierarchical_backend_kaggle.ipynb) chỉ tải bộ đã index, restore/load và chạy API, không rebuild tại host.
+Hierarchical deployment: dùng [notebook 08](notebooks/08_build_backend.ipynb) để tải/build/đóng gói trước; [notebook 11](notebooks/11_host_hierarchical.ipynb) chỉ tải bộ đã index, restore/load và chạy API, không rebuild tại host.
 
 Agent plan mới dùng `mode=pipeline` với các bước độc lập và hướng top_down/bottom_up. Scoring [0,1], context thiếu .1, exponential pooling riêng nguồn; xem contract HIERARCHICAL_SEARCH.md. Không đổi format vector hay yêu cầu encode lại corpus.

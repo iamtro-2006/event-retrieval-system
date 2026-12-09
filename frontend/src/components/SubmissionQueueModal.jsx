@@ -10,7 +10,7 @@ function mediaAnswer(item) {
   return { mediaItemName: item.video_id, start: timeMs, end: timeMs };
 }
 
-export default function SubmissionQueueModal({ open, items, onClose, onChange, onSubmit, onVideoAction, submitting }) {
+export default function SubmissionQueueModal({ open, items, onClose, onChange, onSubmit, onVideoAction, submitting, videoSearchOptions }) {
   const [task, setTask] = useState("kis");
   const [answer, setAnswer] = useState("");
   const [dragIndex, setDragIndex] = useState(null);
@@ -105,7 +105,7 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
       {previewError && <p className="submission-validation-error" role="alert">{previewError}</p>}
 
       {task === "qa" && <label className="submission-answer">Answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="Enter the QA answer" /></label>}
-      {invalidTrake && <p className="submission-validation-error">TRAKE chỉ chấp nhận các frame thuộc cùng một video.</p>}
+      {invalidTrake && <p className="submission-validation-error">TRAKE only accepts frames from the same video.</p>}
       <div className="submission-preview"><strong>JSON preview</strong><pre>{preview ? JSON.stringify(preview, null, 2) : "Queue is empty"}</pre></div>
       <footer>
         <button type="button" onClick={() => onChange([])} disabled={!items.length}>Clear</button>
@@ -117,6 +117,6 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
     <VideoModal key={videoPreview?.queue_id || videoPreview?.id || "queue-video-closed"}
       open={Boolean(videoPreview)} result={videoPreview}
       dataset={videoPreview?.dataset} layer={2200}
-      onClose={() => setVideoPreview(null)} onSubmit={onVideoAction} />
+      onClose={() => setVideoPreview(null)} onSubmit={onVideoAction} {...videoSearchOptions} />
   </>;
 }

@@ -41,14 +41,28 @@ class MockServerTests(unittest.TestCase):
 
     def test_all_search_modes_and_dataset_isolation(self):
         for dataset in ("v3c", "lhe"):
-            for mode in ("semantic", "temporal", "ocr", "asr", "auto", "fusion", "color", "advanced"):
+            for mode in ("semantic", "temporal", "ocr", "asr", "shot", "auto", "fusion", "color", "advanced"):
                 response = self.client.post(f"/api/search/{mode}", json={"dataset": dataset, "query": "test", "top_k": 4})
                 self.assertEqual(response.status_code, 200, response.text)
                 rows = response.json()["results"]
-                self.assertEqual(len(rows), 4)
+                self.assertEqual(len(rows), 2 if mode in ('shot', 'asr') else 4)
                 self.assertEqual({row["dataset"] for row in rows}, {dataset})
                 self.assertTrue(all(f"/keyframes/{dataset.upper()}/" in row["image_url"] for row in rows))
                 self.assertTrue(all("keyframe_path" not in row for row in rows))
+
+    def test_mock_shot_ids_are_stable_ordinals_not_frame_ranges(self):
+        catalog = self.client.app.state.catalog
+        snapshots = []
+        for mode in ('shot', 'asr'):
+            snapshots = []
+            for _ in range(2):
+                rows = catalog.search('v3c', 'test', mode, top_k=100)['results']
+                self.assertEqual(len(rows), 2)
+                self.assertEqual({row['segment_id'] for row in rows},
+                                 {f'v3c:same_video:{mode}:000000', f'v3c:same_video:{mode}:000001'})
+                snapshots.append({row['segment_id']: [frame['frame_id'] for frame in row['matched_sequence']]
+                                  for row in rows})
+            self.assertEqual(snapshots[0], snapshots[1])
 
     def test_filters_and_invalid_inputs(self):
         response = self.client.post("/api/search", json={"dataset": "lhe", "video_ids": ["does-not-exist"]})

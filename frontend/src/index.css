@@ -62,26 +62,27 @@
 
 /* -------- LIGHT theme overrides -------- */
 .theme-light {
-  --bg-base: #e9eef2;
-  --bg-surface: #eef2f5;
-  --bg-card: #e5ebf0;
-  --bg-input: #edf1f4;
+  color-scheme: light;
+  --bg-base: #f3f6fa;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-input: #f1f5f9;
   --bg-hover: rgba(71, 85, 105, 0.065);
-  --bg-overlay: rgba(233, 238, 242, 0.78);
+  --bg-overlay: rgba(15, 23, 42, 0.32);
 
   --border-subtle: #cfd8e1;
   --border-card: #becbd6;
 
-  --text-primary: #334155;
-  --text-secondary: #64748b;
-  --text-muted: #8b9aad;
-  --text-label: #475569;
+  --text-primary: #17263c;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-label: #334155;
 
-  --accent: #647fb1;
-  --accent-hover: #526d9e;
-  --accent-text: #526d9e;
-  --accent-border: rgba(100, 127, 177, 0.34);
-  --accent-light: rgba(100, 127, 177, 0.09);
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #1d4ed8;
+  --accent-border: rgba(37, 99, 235, 0.34);
+  --accent-light: rgba(37, 99, 235, 0.08);
 }
 
 /* =============================================
@@ -1348,8 +1349,9 @@ img {
     transform var(--t-fast) var(--spring),
     border-color var(--t-fast),
     box-shadow var(--t-fast);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
+  /* Sequence rows need their real height before focus/hover reveals a card. */
+  content-visibility: visible;
+  contain-intrinsic-size: none;
 }
 
 .temporal-frame-card:hover,
@@ -2149,9 +2151,9 @@ img {
   position: fixed;
   top: 0;
   right: 0;
-  z-index: 100;
-  width: 320px;
-  height: 100vh;
+  z-index: 3000;
+  width: min(360px, 100vw);
+  height: 100dvh;
   overflow-y: auto;
   border-left: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -2170,6 +2172,7 @@ img {
   top: 0;
   background: var(--bg-surface);
   z-index: 1;
+  gap: 12px;
 }
 
 .settings-header h3 {
@@ -2186,6 +2189,22 @@ img {
 
 .settings-header button:hover { background: var(--bg-hover); color: var(--text-primary); }
 .settings-header button:active { transform: scale(0.88); }
+
+.settings-header .settings-close-button {
+  flex-shrink: 0;
+  width: auto;
+  min-height: 36px;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-primary);
+}
+
+.settings-close-button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
 
 .settings-section {
   padding: 16px;
@@ -3430,7 +3449,7 @@ img {
 
 .temporal-frame-actions-row {
   display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
   gap: 5px !important;
   padding: 6px 7px !important;
   background: var(--bg-card) !important;
@@ -5536,6 +5555,7 @@ img {
 }
 .temporal-sequence-block .temporal-frame-row {
   display: grid !important;
+  align-items: start;
   grid-auto-flow: column !important;
   grid-template-columns: none !important;
   grid-auto-columns: var(--temporal-frame-width) !important;

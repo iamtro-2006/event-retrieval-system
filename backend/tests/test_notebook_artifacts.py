@@ -30,7 +30,7 @@ class NotebookArtifactTests(unittest.TestCase):
                 compile(source, str(path), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
     def test_keyframe_producer_v3c_roots_match_consumers(self):
-        tree = ast.parse(cells("01_extract_keyframes_scenes_kaggle.ipynb")[0])
+        tree = ast.parse(cells("01_extract_keyframe.ipynb")[0])
         targets = {
             "V3C_DOWNLOAD_ROOT_FOLDER_ID",
             "LHE_DOWNLOAD_ROOT_FOLDER_ID",
@@ -115,7 +115,7 @@ class NotebookArtifactTests(unittest.TestCase):
             runtime.run = ns['subprocess'].run
             runtime.rclone, runtime.config, runtime.remote = 'rclone', 'config', 'drive:'
             ns['runtime'] = runtime
-            exec(cells("07_embed_asr_qwen_vllm_kaggle.ipynb")[-1], ns)
+            exec(cells("07_embed_asr.ipynb")[-1], ns)
             with zipfile.ZipFile(root / "upload_zips/asr/V3C/00001.zip") as bundle:
                 self.assertEqual(bundle.namelist(), [])
             with zipfile.ZipFile(root / "upload_zips/asr/V3C/00002.zip") as bundle:
@@ -126,7 +126,7 @@ class NotebookArtifactTests(unittest.TestCase):
     def test_full_host_extracts_only_selected_video_zips(self):
         source = next(
             s
-            for s in cells("08_download_build_backend_bundle_kaggle.ipynb")
+            for s in cells("08_build_backend.ipynb")
             if "def unpack_video_embedding_zips" in s
         )
         fn = next(
@@ -148,7 +148,7 @@ class NotebookArtifactTests(unittest.TestCase):
             self.assertTrue((folder / "00099.zip").is_file())
 
     def test_visual_packager_uses_canonical_map_and_vector_source(self):
-        source = "\n".join(cells("09_package_v3c1_visual_index_colab.ipynb"))
+        source = "\n".join(cells("09_build_visual_index.ipynb"))
         self.assertIn("runtime.root('v3c','keyframe_embeddings'", source)
         self.assertIn("runtime.root('v3c','map_keyframes'", source)
         self.assertIn("MAPS = DATA / 'map_data/map_keyframe'", source)

@@ -1,10 +1,16 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Bot, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, Pause, Plus, X } from "lucide-react";
+import { CarFront, ChevronRight, Circle, CircleAlert, CircleCheck, Image, LoaderCircle, Pause, Plus, ScanText, Sparkles, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
 import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline } from "../utils/agentActivity";
 import { mergePlans, planProgress } from "../utils/agentPools";
 import AssistantMarkdown from "./AssistantMarkdown";
 import "./AgentChat.css";
+
+const suggestions = [
+  { Icon: Image, title: 'Explore a scene', detail: 'Find an outdoor setting', query: 'Tìm một cảnh ngoài trời và xem thử các ảnh' },
+  { Icon: CarFront, title: 'Find an action', detail: 'Someone opening a car door', query: 'Tìm một cảnh có người đang mở cửa xe' },
+  { Icon: ScanText, title: 'Find text in video', detail: 'Look for text on a sign', query: 'Tìm cảnh có chữ trên biển hiệu' },
+];
 
 function StatusIcon({ status, size = 13 }) {
   const Icon = status === 'running' ? LoaderCircle : status === 'completed' ? CircleCheck
@@ -77,8 +83,6 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   const scrollFrame = useRef(null);
   const progress = planProgress(plans);
   const poolStatus = progress.running || progress.queued ? 'running' : progress.failed ? 'failed' : 'completed';
-  const phaseStatus = busy ? 'running' : error ? 'failed' : phase === 'Hoàn tất' ? 'completed'
-    : /dừng|Stopping/i.test(phase) ? 'cancelled' : 'queued';
 
   useEffect(() => {
     mounted.current = true;
@@ -93,7 +97,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   }, [onConnection, onBusyChange]);
 
   useEffect(() => {
-    if (!follow.current) return;
+    if (!follow.current || !messages.length) return;
     scrollFrame.current = requestAnimationFrame(() => {
       if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
     });
@@ -173,7 +177,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
     follow.current = true;
     onOpenChange(true);
-    setBusy(true); setError(""); setPhase("Đang chuẩn bị tìm kiếm"); onBusyChange(true);
+    setBusy(true); setError(""); setPhase("Processing request"); onBusyChange(true);
     function updateAssistant(update) {
       setMessages((items) => items.map((item) => item.id === id ? update(item) : item));
     }
@@ -199,11 +203,11 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           }
           else if (event.type === "plans") {
             setPlans(old => mergePlans(old, event.plans));
-            setPhase('Đã lập kế hoạch · bắt đầu tìm kiếm');
+            setPhase('Plans ready · starting search');
           }
           else if (event.type === 'plan_status') {
             setPlans(old => mergePlans(old, [event]));
-            if (event.status === 'running') setPhase(`Đang tìm: ${event.plan?.label || 'nhóm tiếp theo'}`);
+            if (event.status === 'running') setPhase(`Searching: ${event.plan?.label || 'next result pool'}`);
           }
           else if (event.type === "pool") {
             if (event.id) {
@@ -212,7 +216,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             if (event.status === "completed") {
               latestPool.current = event;
               if (followLatestPool.current) showPool(event, { automatic: true });
-              setPhase('Có nhóm kết quả mới · tiếp tục các hướng còn lại');
+              setPhase('New results ready · continuing search');
             }
             updateAssistant((item) => {
               const tools = [...item.tools];
@@ -248,7 +252,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             setPhase(toolTitle(event.name));
             updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));
           } else if (event.type === "tool_end") {
-            setPhase(event.success === false ? 'Đang điều chỉnh yêu cầu tìm kiếm' : 'Tiếp tục tìm kiếm');
+            setPhase(event.success === false ? 'Adjusting search request' : 'Continuing search');
             updateAssistant((item) => {
               const index = item.tools.findIndex((tool) => tool.name === event.name && tool.running);
               return { ...item, tools: item.tools.map((tool, i) => i === index ? { ...tool, running: false,
@@ -266,7 +270,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             onResults(event.results, event.query, event.plan?.mode);
             updateAssistant((item) => ({ ...item, results: event.results }));
           } else if (event.type === "done") {
-            setPhase("Hoàn tất");
+            setPhase("Completed");
             updateAssistant(item => ({ ...item, status: 'completed' }));
             const identifier = session.current;
             if (identifier) getSearchSession(identifier).then((saved) => {
@@ -280,8 +284,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (active.current !== controller || !mounted.current) return;
       const stopped = err.name === "AbortError";
       if (!stopped) setError(err.message);
-      setPhase(stopped ? "Đã dừng" : "Không thể hoàn tất");
-      updateAssistant((item) => ({ ...item, text: item.text || (stopped ? "Đã dừng lượt chat." : "Lượt chat chưa hoàn tất."),
+      setPhase(stopped ? "Stopped" : "Could not complete the search");
+      updateAssistant((item) => ({ ...item, text: item.text || (stopped ? "This chat was stopped." : "This chat did not complete."),
         status: stopped ? 'cancelled' : 'failed',
         tools: item.tools.map((tool) => tool.running ? { ...tool, running: false, stopped } : tool),
         steps: (item.steps || []).map(step => step.status === "running" ? { ...step, status: stopped ? "stopped" : "failed" } : step),
@@ -298,49 +302,56 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   return <>
     {open && <section className="agent-panel" aria-label="AI search assistant">
       <header className="agent-header">
-        <div><span className="agent-avatar"><Bot size={18} /></span><div><strong>Trợ lý tìm kiếm</strong><small>{dataset.toUpperCase()} · {provider === "demo" ? "Demo" : "Codex"}</small></div></div>
-        <div><button type="button" title="Cuộc trò chuyện mới" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
+        <div><span className="agent-avatar"><Sparkles size={19} /></span><div><strong>Search assistant</strong><small><span className="agent-dataset">{dataset.toUpperCase()}</span>{provider === "demo" ? "Demo" : "Codex"}</small></div></div>
+        <div><button type="button" title="New chat" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
           <button type="button" aria-label="Close AI chat" onClick={() => onOpenChange(false)}><X size={17} /></button></div>
       </header>
       {plans.length > 0 && <section className="agent-history" aria-label="Search plans">
         <button type="button" className="agent-history-heading" aria-expanded={poolsExpanded}
           aria-controls="agent-result-pools" onClick={() => setPoolsExpanded(value => !value)}>
           <ChevronRight size={13} className={poolsExpanded ? 'is-expanded' : ''} />
-          <span>Các nhóm kết quả</span><span className="agent-pool-count"><StatusIcon status={poolStatus} size={12} />{progress.completed}/{progress.total}</span>
+          <span>Result pools</span><span className="agent-pool-count"><StatusIcon status={poolStatus} size={12} />{progress.completed}/{progress.total}</span>
         </button>
         <div id="agent-result-pools" hidden={!poolsExpanded}>
         <p className={`agent-pool-progress is-${poolStatus}`} role="status">{progress.running
-          ? `Đang tìm: ${progress.running.plan?.label || 'nhóm tiếp theo'}`
-          : progress.queued ? `${progress.queued} hướng đang chờ` : `${progress.completed} nhóm đã sẵn sàng${progress.failed ? ` · ${progress.failed} gặp lỗi` : ''}`}</p>
-        <div className="agent-pool-list">{plans.map(entry => {
+          ? `Searching #${plans.findIndex(entry => entry.id === progress.running.id) + 1}: ${progress.running.plan?.label || 'next result pool'}`
+          : progress.queued ? `${progress.queued} queued` : `${progress.completed} ready${progress.failed ? ` · ${progress.failed} failed` : ''}`}</p>
+        <div className="agent-pool-list">{plans.map((entry, index) => {
           const scope = entry.resolved_scope || entry.plan || {};
-          const scopeNames = { dataset: "Bộ dữ liệu", videos: "Video đã chọn", pool_frames: "Ảnh trong nhóm", pool_videos: "Video trong nhóm" };
+          const scopeNames = { dataset: "Dataset", videos: "Selected videos", pool_frames: "Frames in pool", pool_videos: "Videos in pool" };
           return <button key={entry.id} type="button" className={poolSelection === entry.id ? "is-selected" : ""}
+            aria-label={`Plan #${index + 1}: ${entry.plan?.label || 'Search results'}`}
             aria-pressed={poolSelection === entry.id} disabled={entry.status !== "completed"} onClick={() => showPool(entry)}>
-            <span>{entry.plan?.label || "Kết quả tìm kiếm"}<small>{scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`}><StatusIcon status={entry.status} size={11} />{planStatus(entry.status)}</span></small></span>
-            <span>{entry.results?.length ?? entry.count ?? ""}<ChevronRight size={13} /></span>
+            <span className="agent-pool-symbol agent-plan-number" aria-hidden="true">#{index + 1}</span>
+            <span className="agent-pool-copy"><span className="agent-pool-title">{entry.plan?.label || "Search results"}</span><small>{scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`} title={planStatus(entry.status)} aria-label={planStatus(entry.status)}><StatusIcon status={entry.status} size={11} /></span></small></span>
+            <span className="agent-pool-end"><span className="agent-result-count">{entry.results?.length ?? entry.count ?? ""}</span><ChevronRight size={13} /></span>
           </button>;
         })}</div>
         {!followingPools && busy && <button type="button" className="agent-follow-pools" onClick={() => {
           followLatestPool.current = true; setFollowingPools(true); feedbackParentPool.current = null;
           if (latestPool.current) showPool(latestPool.current, { automatic: true });
-        }}>Theo dõi kết quả mới</button>}
+        }}>Follow latest results</button>}
         </div>
       </section>}
       <div className="agent-messages" ref={viewport} onScroll={() => {
         const node = viewport.current; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
       }}>
-        {!messages.length && <div className="agent-empty"><div className="agent-empty-icon"><Bot size={29} /></div>
-          <h2>Bạn muốn tìm khoảnh khắc nào?</h2><p>Mô tả một cảnh, đính kèm ảnh hoặc tìm tiếp từ nhóm kết quả đang xem.</p>
-          {["Tìm một cảnh ngoài trời và xem thử các ảnh", "Tìm một cảnh có người đang mở cửa xe", "Tìm cảnh có chữ trên biển hiệu"].map((text) =>
-            <button key={text} type="button" onClick={() => onCompose(text)}>{text}<ChevronRight size={14} /></button>)}
+        {!messages.length && <div className="agent-empty"><div className="agent-empty-icon"><Sparkles size={27} strokeWidth={1.5} /></div>
+          <span className="agent-empty-eyebrow">LET’S EXPLORE</span>
+          <h2>What moment<br />are you looking for?</h2><p>Start with a description, an image, or explore your results further.</p>
+          <div className="agent-suggestions">{suggestions.map(({ Icon, title, detail, query }) =>
+            <button key={query} type="button" onClick={() => onCompose(query)}><span className="agent-suggestion-icon"><Icon size={18} strokeWidth={1.6} /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={14} /></button>)}
+          </div>
         </div>}
         {messages.map((item) => <article key={item.id} className={`agent-message is-${item.role}`}>
-          <span className="agent-message-label">{item.role === "user" ? "Bạn" : provider === "demo" ? "Demo assistant" : "Codex"}</span>
+          <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy && item.id === messages.at(-1)?.id ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}</span>
           {(item.imageCount > 0 || item.frameCount > 0) && <small className="agent-message-label">{item.imageCount || 0} images · {item.frameCount || 0} frame references</small>}
-          {(item.tools?.length > 0 || item.steps?.length > 0) && <details className="agent-thinking" open={busy && item.id === messages.at(-1)?.id ? true : undefined}>
+          {busy && item.id === messages.at(-1)?.id && !item.tools?.length && !item.steps?.length && <div className="agent-waiting" role="status">
+            <span>{phase || 'Processing request'}</span><span className="agent-waiting-dots" aria-hidden="true"><i /><i /><i /></span>
+          </div>}
+          {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy && item.id === messages.at(-1)?.id ? ' is-working' : ''}`}>
             <summary><StatusIcon status={item.status || (busy && item.id === messages.at(-1)?.id ? 'running' : 'completed')} />
-              <span>{busy && item.id === messages.at(-1)?.id ? phase : "Quá trình tìm kiếm"}</span><ChevronRight size={12} /></summary>
+              <span>{busy && item.id === messages.at(-1)?.id ? phase : "Search activity"}</span><ChevronRight size={14} /></summary>
             <div className="agent-timeline">
               {activityTimeline(item).map(({ kind, data, key }) => {
                 const running = kind === "tool" ? data.running : data.status === "running";
@@ -350,11 +361,11 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
                 return <div key={key} className={`agent-activity is-${status}`}>
                   <span className="agent-activity-mark"><StatusIcon status={status} size={13} /></span>
                   <div><span>{kind === "tool" ? toolTitle(data.name) : stepTitle(data)}</span>
-                    {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "đoạn" : "ảnh"}</small>}
+                    {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "segments" : "frames"}</small>}
                     {data.poolId && <button type="button" className="agent-pool-link" onClick={() => { const plan = plans.find(candidate => candidate.id === data.poolId); if (plan) showPool(plan); }}>
-                      Xem {data.count ?? ""} kết quả <ChevronRight size={12} /></button>}
+                      View results {data.count != null ? `(${data.count})` : ''}<ChevronRight size={12} /></button>}
                     {data.error && <p className="agent-inline-error">{data.error}</p>}
-                    {kind === "tool" && <details className="agent-technical"><summary>Chi tiết</summary><pre>{JSON.stringify(displayToolArguments(data.args), null, 2)}</pre></details>}
+                    {kind === "tool" && <details className="agent-technical"><summary>Details</summary><pre>{JSON.stringify(displayToolArguments(data.args), null, 2)}</pre></details>}
                   </div>
                 </div>;
               })}
@@ -370,12 +381,10 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             : <AssistantMarkdown>{displayAssistantText(item.text)}</AssistantMarkdown>)}
           {item.results && <button type="button" className="agent-show-results" disabled={busy}
             onClick={() => onCompose("Hiển thị lại nhóm ảnh này và giải thích lựa chọn.", { frameIds: item.results.map((row) => row.id) })}>
-            Đưa {item.results.length} ảnh vào thanh chính ↗</button>}
+            Show {item.results.length} frames in main results ↗</button>}
         </article>)}
       </div>
-      <footer className="agent-log-footer"><div className={`agent-phase is-${phaseStatus}`} role="status"><StatusIcon status={phaseStatus} size={12} />{phase || "Sẵn sàng"}</div>
-        {error && <p className="agent-error" role="alert">{error}</p>}
-      </footer>
+      {error && <footer className="agent-log-footer"><p className="agent-error" role="alert">{error}</p></footer>}
     </section>}
   </>;
 }

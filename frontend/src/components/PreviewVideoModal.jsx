@@ -3,7 +3,7 @@ import { X, Video } from "lucide-react";
 import VideoModal from "./VideoModal";
 import { getVideoPreview } from "../api/retrievalAPI";
 
-export default function PreviewVideoModal({ open, dataset, onClose, onSubmit }) {
+export default function PreviewVideoModal({ open, dataset, onClose, onSubmit, videoSearchOptions }) {
   const [videoId, setVideoId] = useState("");
   const [unit, setUnit] = useState("frame");
   const [value, setValue] = useState("");
@@ -12,7 +12,7 @@ export default function PreviewVideoModal({ open, dataset, onClose, onSubmit }) 
   const [result, setResult] = useState(null);
 
   if (!open) return null;
-  if (result) return <VideoModal open result={result} dataset={dataset} autoPlay={false} onClose={() => { setResult(null); }} onSubmit={onSubmit} />;
+  if (result) return <VideoModal open result={result} dataset={dataset} autoPlay={false} onClose={() => { setResult(null); }} onSubmit={onSubmit} {...videoSearchOptions} />;
 
   async function handlePreview(e) {
     e.preventDefault();

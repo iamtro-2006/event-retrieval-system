@@ -25,7 +25,7 @@ def installer(name):
 class PreparationSetupTests(unittest.TestCase):
     def test_video_inputs_match_keyframe_drive_source(self):
         keyframe = json.loads(
-            (NOTEBOOKS / "01_extract_keyframes_scenes_kaggle.ipynb").read_text(
+            (NOTEBOOKS / "01_extract_keyframe.ipynb").read_text(
                 encoding="utf-8"
             )
         )
@@ -47,8 +47,8 @@ class PreparationSetupTests(unittest.TestCase):
         self.assertEqual(catalog["v3c"]["videos"], root)
         self.assertNotEqual(catalog["v3c"]["videos"], catalog["v3c"]["videos_output"])
         for name in [
-            "03_embed_shots_qwen_vllm_kaggle.ipynb",
-            "06_extract_asr_whisper_kaggle.ipynb",
+            "03_embed_shot.ipynb",
+            "06_extract_asr.ipynb",
         ]:
             nb = json.loads((NOTEBOOKS / name).read_text(encoding="utf-8"))
             source = "\n".join(
@@ -69,10 +69,10 @@ class PreparationSetupTests(unittest.TestCase):
             self.assertNotIn("select_sftp_jobs", source)
 
     def test_preparation_notebooks_reuse_keyframe_installer_and_python312(self):
-        expected = installer("01_extract_keyframes_scenes_kaggle.ipynb")
+        expected = installer("01_extract_keyframe.ipynb")
         for name in [
-            "03_embed_shots_qwen_vllm_kaggle.ipynb",
-            "04_extract_objects_yoloe26x_kaggle.ipynb",
+            "03_embed_shot.ipynb",
+            "04_extract_object.ipynb",
         ]:
             self.assertEqual(
                 ast.dump(ast.parse(installer(name))), ast.dump(ast.parse(expected))
@@ -106,7 +106,7 @@ class PreparationSetupTests(unittest.TestCase):
             patch("urllib.request.urlopen") as download,
         ):
             exec(
-                installer("03_embed_shots_qwen_vllm_kaggle.ipynb"),
+                installer("03_embed_shot.ipynb"),
                 {"run": calls.append},
             )
         self.assertEqual(calls, [["/usr/bin/rclone", "version"]])
@@ -125,7 +125,7 @@ class PreparationSetupTests(unittest.TestCase):
             ) as download,
         ):
             exec(
-                installer("03_embed_shots_qwen_vllm_kaggle.ipynb"),
+                installer("03_embed_shot.ipynb"),
                 {"WORK": Path(tmp), "run": calls.append},
             )
             self.assertEqual((Path(tmp) / "rclone").read_bytes(), b"test binary")

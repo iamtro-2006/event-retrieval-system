@@ -24,7 +24,7 @@ import yaml
 from tqdm.auto import tqdm
 
 
-NOTEBOOK = Path(__file__).resolve().parents[1]/'notebooks/10_host_visual_backend_kaggle.ipynb'
+NOTEBOOK = Path(__file__).resolve().parents[1]/'notebooks/10_host_visual.ipynb'
 
 
 def notebook_helpers():

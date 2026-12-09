@@ -72,7 +72,7 @@ class MockMappedSearch(HierarchicalSearch):
                     if source == 'asr' and offset % 12 == 0:
                         continue  # Exercise missing ASR context without changing candidates.
                     group = frames[offset:offset+4]
-                    sid = f'mock:{source}:{video}:{offset}'
+                    sid = f'{dataset}:{video}:{source}:{offset // 4:06d}'
                     record = dict(segment_id=sid, source=source, video_id=video,
                                   start_time=group[0]['timestamp_sec'], end_time=group[-1]['timestamp_sec'],
                                   text=f'[MOCK {source}] synthetic context')

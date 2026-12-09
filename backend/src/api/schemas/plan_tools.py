@@ -28,14 +28,14 @@ def agent_batch_schema(batch_model):
         'hierarchical': visual | {'direction', 'source_queries', 'source_weights', 'source_query_weights',
             'visual_weight', 'sequence_top_k', 'ocr_filter', 'ocr_match', 'object_conditions', 'context_temperature'},
         'ocr': {'query', 'ocr_match'},
-        'asr': {'query'}, 'caption': {'query'},
+        'asr': {'query'}, 'shot': {'query'}, 'caption': {'query'},
         'temporal': {'query', 'duration_limit', 'image_event_indices', 'pool_k'},
         'object': {'object_conditions'},
         'similarity': {'reference_video', 'reference_frame'},
         'color': {'color_cells'},
         'pipeline': {'query', 'direction', 'steps'},
     }
-    required = {'ocr': ['query'], 'asr': ['query'], 'caption': ['query'], 'temporal': ['query'],
+    required = {'ocr': ['query'], 'asr': ['query'], 'shot': ['query'], 'caption': ['query'], 'temporal': ['query'],
                 'object': ['object_conditions'], 'similarity': ['reference_video', 'reference_frame'],
                 'color': ['color_cells'], 'pipeline': ['direction', 'steps']}
     branches = []

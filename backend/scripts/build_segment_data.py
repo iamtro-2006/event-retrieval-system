@@ -15,9 +15,9 @@ from src.utils.config import resolve_data_path
 
 
 def main():
-    from src.embedding_extraction.models.backends.qwen_vllm import (
-        EMBEDDING_DIM,
-        MODEL_ID,
+    from src.embedding_extraction.utils.similarity import (
+        QWEN_EMBEDDING_DIMENSION as EMBEDDING_DIM,
+        QWEN_MODEL_ID as MODEL_ID,
     )
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -44,13 +44,15 @@ def main():
 
     import faiss
     import numpy as np
-    from src.embedding_extraction.models.backends.qwen_vllm import QwenVllmEncoder
     from src.retrieval.indexer.faiss.vector_cache import build_vector_cache
 
     embeddings_root = resolve_data_path(args.embeddings_root) if args.embeddings_root is not None else None
     if 'shot' in args.sources and embeddings_root is None:
         parser.error('Shot vectors must be precomputed; do not embed shot identifiers as text')
-    encoder = QwenVllmEncoder() if embeddings_root is None else None
+    encoder = None
+    if embeddings_root is None:
+        from src.embedding_extraction.models.backends.qwen_vllm import QwenVllmEncoder
+        encoder = QwenVllmEncoder()
     try:
         for source in args.sources:
             source_files = list(load_segment_files(root, args.dataset, source))

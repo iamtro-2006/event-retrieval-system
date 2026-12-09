@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, ListPlus, Send, X } from "lucide-react";
 import { getFrameIdxAtTimestamp, getVideoKeyframes, getVideoPreview } from "../api/retrievalAPI";
 import { findActiveKeyframe, initialVideoMilliseconds, normalizeVideoKeyframes } from "../utils/videoKeyframes";
 import VideoKeyframeStrip from "./VideoKeyframeStrip";
+import SequenceMatchTimeline from './SequenceMatchTimeline';
 import RefineButton from './RefineButton';
+import VideoSemanticSearch from './VideoSemanticSearch';
+import { attachVideoSource, playbackErrorMessage } from '../utils/videoPlayback';
 import "./VideoModal.css";
 
 export default function VideoModal({ open, result, dataset, ...props }) {
@@ -12,8 +15,11 @@ export default function VideoModal({ open, result, dataset, ...props }) {
   return <VideoPlayback key={`${dataset}:${result.video_id}:${initialMs}`} result={result} dataset={dataset} initialMs={initialMs} {...props} />;
 }
 
-function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 40, autoPlay = true }) {
+export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 40, autoPlay = true,
+  embedded = false, seekRequest, sequenceMatches = [], selectedSequenceId, onSequenceSelect,
+  modelKey, searchTopK = 20, candidateMultiplier, useTranslate = true, onSimilaritySearch, onSurroundingImages }) {
   const videoRef = useRef(null);
+  const pendingSeek = useRef(initialMs);
   const copyTimer = useRef(null);
   const [currentMs, setCurrentMs] = useState(initialMs);
   const [mediaDurationMs, setMediaDurationMs] = useState(null);
@@ -22,6 +28,7 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
   const [copyState, setCopyState] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState("");
+  const [playbackError, setPlaybackError] = useState("");
   const videoId = result.video_id;
 
   useEffect(() => {
@@ -35,13 +42,23 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
   }, [dataset, videoId]);
 
   useEffect(() => {
-    const closeOnEscape = (event) => { if (event.key === "Escape") onClose(); };
+    const closeOnEscape = (event) => { if (!embedded && event.key === "Escape") onClose?.(); };
     window.addEventListener("keydown", closeOnEscape);
     return () => {
       window.removeEventListener("keydown", closeOnEscape);
       window.clearTimeout(copyTimer.current);
     };
-  }, [onClose]);
+  }, [onClose, embedded]);
+
+  useEffect(() => {
+    if (!embedded) return;
+    const request = requestAnimationFrame(() => {
+      setCurrentMs(initialMs);
+      pendingSeek.current = initialMs;
+      if (videoRef.current?.readyState >= 1) videoRef.current.currentTime = initialMs / 1000;
+    });
+    return () => cancelAnimationFrame(request);
+  }, [initialMs, seekRequest, embedded]);
 
   const activeIndex = useMemo(() => findActiveKeyframe(strip.keyframes, currentMs / 1000), [strip.keyframes, currentMs]);
   const activeFrame = strip.keyframes[activeIndex];
@@ -50,11 +67,22 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
   const frameIdx = fps > 0 ? Math.round(currentMs / 1000 * fps) : activeFrame?.frame_idx ?? result.frame_idx ?? result.raw?.frame_idx;
   const videoUrl = result.video_url && result.video_url !== "#" ? result.video_url : "";
 
-  function seekTo(value) {
+  useEffect(() => attachVideoSource(videoRef.current, videoUrl), [videoUrl]);
+
+  useEffect(() => {
+    if (embedded) return;
+    // Preview and Queue can open their own player without changing App's stack.
+    document.querySelectorAll('video').forEach(video => {
+      if (video !== videoRef.current && !video.paused) video.pause();
+    });
+  }, [embedded]);
+
+  const seekTo = useCallback((value) => {
     const nextMs = Math.round(Math.max(0, Math.min(Number(value) || 0, durationMs)));
     setCurrentMs(nextMs);
-    if (videoRef.current) videoRef.current.currentTime = nextMs / 1000;
-  }
+    pendingSeek.current = nextMs;
+    if (videoRef.current?.readyState >= 1) videoRef.current.currentTime = nextMs / 1000;
+  }, [durationMs]);
 
   async function sendCurrent(action) {
     setActionBusy(true);
@@ -84,24 +112,32 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
     copyTimer.current = window.setTimeout(() => setCopyState(""), 1500);
   }
 
-  return <div className="video-modal-backdrop" style={{ zIndex: 3000 + layer }} onClick={onClose}>
-    <div className="video-modal video-modal--framework" role="dialog" aria-modal="true" aria-label={`Video ${videoId}`} onClick={(event) => event.stopPropagation()}>
+  return <div className={embedded ? "video-embedded-host" : "video-modal-backdrop"} style={embedded ? undefined : { zIndex: 3000 + layer }} onClick={embedded ? undefined : onClose}>
+    <div className={embedded ? "video-playback-embedded video-modal--framework" : "video-modal video-modal--framework video-modal--with-search"} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : "true"} aria-label={`Video ${videoId}`} onClick={(event) => event.stopPropagation()}>
       <div className="video-modal-header">
         <div><h3>{videoId}</h3><p>
           {activeFrame && <>Keyframe {activeFrame.keyframe_id.padStart(6, "0")} · </>}
           {frameIdx != null && <>Frame {String(frameIdx).padStart(6, "0")} · </>}
           {(currentMs / 1000).toFixed(3)}s · {currentMs} ms
         </p></div>
-        {activeFrame && <RefineButton result={{ ...result, ...activeFrame, video_id: videoId, frame_id: Number(activeFrame.keyframe_id) }} />}
-        <button type="button" aria-label="Close video" onClick={onClose}><X size={18} /></button>
+        <div className="video-modal-header-actions">
+          {activeFrame && <RefineButton result={{ ...result, ...activeFrame, video_id: videoId, frame_id: Number(activeFrame.keyframe_id) }} />}
+          {!embedded && <button type="button" aria-label="Close video" onClick={onClose}><X size={18} /></button>}
+        </div>
       </div>
-      <div className="video-modal-columns"><section className="video-modal-main">
+      <div className="video-modal-columns">
+        {!embedded && <VideoSemanticSearch key={`${dataset}:${videoId}`} dataset={dataset} videoId={videoId}
+          modelKey={modelKey || result.model_key} topK={searchTopK} candidateMultiplier={candidateMultiplier}
+          useTranslate={useTranslate} onSeek={seekTo} onSubmit={onSubmit}
+          onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} />}
+        <section className="video-modal-main">
         {videoUrl ? <video ref={videoRef} className="video-player" src={videoUrl} controls autoPlay={autoPlay}
           onLoadedMetadata={(event) => {
+            setPlaybackError('');
             const duration = event.currentTarget.duration;
             if (Number.isFinite(duration) && duration > 0) {
               const milliseconds = Math.round(duration * 1000);
-              const target = Math.min(initialMs, milliseconds);
+              const target = Math.min(pendingSeek.current, milliseconds);
               setMediaDurationMs(milliseconds);
               setCurrentMs(target);
               event.currentTarget.currentTime = target / 1000;
@@ -109,21 +145,28 @@ function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 
           }}
           onTimeUpdate={(event) => setCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
           onSeeked={(event) => setCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
-          onError={() => setError("Cannot play this video. Check the media URL and browser codec support.")}
+          onPlaying={() => setPlaybackError('')}
+          onError={(event) => setPlaybackError(playbackErrorMessage(event.currentTarget.error))}
         /> : <div className="video-missing">Video file not available.</div>}
 
+        {embedded && sequenceMatches.length > 0 && <SequenceMatchTimeline matches={sequenceMatches}
+          durationMs={durationMs} currentMs={currentMs} selectedId={selectedSequenceId} onSelect={onSequenceSelect} />}
         <div className="video-keyframe-row">
           <button type="button" className="video-timeline-step" aria-label={`Seek back ${stepMs} milliseconds`}
             title={`−${stepMs} ms`} onClick={() => seekTo(currentMs - stepMs)}><ChevronLeft size={20} /></button>
           {strip.loading ? <div className="video-keyframe-status" role="status">Loading keyframes…</div>
             : strip.error ? <div className="video-keyframe-status" role="alert">{strip.error}</div>
-            : strip.keyframes.length ? <VideoKeyframeStrip keyframes={strip.keyframes} activeIndex={activeIndex} onSeek={seekTo} />
+            : strip.keyframes.length ? <VideoKeyframeStrip keyframes={strip.keyframes} activeIndex={activeIndex} onSeek={seekTo} matches={sequenceMatches} />
             : <div className="video-keyframe-status">No keyframes with valid timestamps.</div>}
           <button type="button" className="video-timeline-step" aria-label={`Seek forward ${stepMs} milliseconds`}
             title={`+${stepMs} ms`} onClick={() => seekTo(currentMs + stepMs)}><ChevronRight size={20} /></button>
         </div>
         {activeFrame?.synthetic_timing && <p className="video-timing-notice">Mock timing: this video has no matching CSV mapping.</p>}
         {error && <p className="video-playback-error" role="alert">{error}</p>}
+        {playbackError && <div className="video-playback-error video-playback-retry" role="alert">
+          <span>{playbackError}</span>
+          <button type="button" onClick={() => { setPlaybackError(''); videoRef.current?.load(); }}>Retry video</button>
+        </div>}
 
         <div className="video-controls-row">
           <div className="video-submit-row">

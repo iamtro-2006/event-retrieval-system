@@ -44,7 +44,7 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
                 'visual_queries', 'query_weights', 'operation', 'visual_weight', 'sequence_top_k',
                 'pool_k', 'top_k', 'model_key', 'speed', 'ocr_filter', 'ocr_match', 'source_query_weights', 'context_temperature')}
             return system.search_hierarchical(**kwargs, image_paths=image_paths)
-        if plan.mode in ('asr', 'caption'):
+        if plan.mode in ('asr', 'shot', 'caption'):
             return engine.segment_search(plan.mode, plan.query, plan.top_k)
         if plan.mode == 'ocr':
             pipeline = system.orchestrator.ocr_search_pipeline

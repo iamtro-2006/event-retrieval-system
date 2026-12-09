@@ -107,7 +107,7 @@ class SearchPlan(BaseModel):
     label: str = Field(default='Search', max_length=200)
     query: str | None = Field(default=None, min_length=1, max_length=4000,
         description='Text to retrieve/rank. Required for standalone OCR/ASR/temporal. OCR example: mode=ocr, query=COFFEE. Semantic can use visual_queries instead. This is not a pool filter.')
-    mode: Literal['semantic', 'temporal', 'asr', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object', 'pipeline'] = 'semantic'
+    mode: Literal['semantic', 'temporal', 'asr', 'shot', 'caption', 'ocr', 'hierarchical', 'similarity', 'color', 'object', 'pipeline'] = 'semantic'
     steps: list[RetrievalStep] = Field(default_factory=list, max_length=24)
     context_temperature: float = Field(default=0.1, gt=0, le=10, allow_inf_nan=False)
     _execution_trace: list[dict] = PrivateAttr(default_factory=list)
@@ -390,6 +390,15 @@ class CaptionRequest(ExecuteRequest):
     mode: Literal['caption'] = 'caption'
 
 
+class ShotRequest(ExecuteRequest):
+    mode: Literal['shot'] = 'shot'
+
+
+@router.post('/api/search/shot')
+def shot(payload: ShotRequest, request: Request):
+    return execute_manual(payload, request)
+
+
 class HierarchicalRequest(ExecuteRequest):
     mode: Literal['hierarchical'] = 'hierarchical'
 
@@ -507,6 +516,7 @@ class RealTools:
                 'semantic': bool(models),
                 'temporal': bool(models),
                 'asr': segment_available['asr'] and bool(models),
+                'shot': segment_available['shot'] and bool(models),
                 'caption': segment_available['caption'] and bool(models),
                 'ocr': bool(models) and bool(ocr.get('available') and ocr.get('reachable')
                     and ocr.get('index_exists') and int(ocr.get('documents') or 0) > 0),
@@ -579,7 +589,7 @@ class RealTools:
                     expected_weights = len(visual_queries) + len(inherited_images)
                     if len(plan.query_weights) != expected_weights:
                         raise ValueError(f'query_weights must contain one weight per visual query/image ({expected_weights} total)')
-                segment_first = plan.mode in ('asr', 'caption', 'ocr') or (
+                segment_first = plan.mode in ('asr', 'shot', 'caption', 'ocr') or (
                     plan.mode == 'hierarchical' and plan.direction == 'top_down')
                 if 'top_k' not in plan.model_fields_set:
                     plan.top_k = min(self.top_k_limit, 70 if segment_first else 200)

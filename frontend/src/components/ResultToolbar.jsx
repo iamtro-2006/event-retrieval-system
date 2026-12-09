@@ -1,12 +1,11 @@
-import { Cpu, Grid2X2, Grid3X3, Rows3, Scan, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
+import { Cpu, Grid2X2, Rows3, Scan, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
 import './ResultToolbar.css';
 
 export default function ResultToolbar({
   model,
   latency,
-  columns,
   grouped,
-  onColumnsChange,
+  sequenceView = false,
   onGroupedChange,
   hasMasks = false,
   masksVisible = false,
@@ -30,13 +29,13 @@ export default function ResultToolbar({
         {!collapsed && <>
         <button
           type="button" className="result-layout-toggle"
-          aria-label={grouped ? 'Group Video Rows' : 'Flat List'}
-          title={grouped ? 'Switch to grid view' : 'Group results by video'}
+          aria-label={grouped ? 'Group Video Rows' : sequenceView ? 'Flat List' : 'Grid View'}
+          title={grouped ? sequenceView ? 'Switch to flat view' : 'Switch to grid view' : 'Group results by video'}
           aria-pressed={grouped}
           onClick={() => onGroupedChange(!grouped)}
         >
           {grouped ? <Rows3 size={15} /> : <Grid2X2 size={15} />}
-          <span>{grouped ? 'Grouped' : 'Grid'}</span>
+          <span>{grouped ? 'Group view' : sequenceView ? 'Flat view' : 'Grid view'}</span>
         </button>
         </>}
         {canRerank && <button type="button" className="result-rerank-button"
@@ -49,18 +48,6 @@ export default function ResultToolbar({
           aria-pressed={masksVisible} onClick={onMasksToggle} title="Show masks matching object filters">
           <Scan size={15} aria-hidden="true" /><span>Object masks</span>
         </button>}
-        {!collapsed && <label className="result-density" title="Columns">
-        <Grid3X3 size={14} aria-hidden="true" />
-        <input
-          type="range" aria-label="Result columns"
-          min="3"
-          max="8"
-          value={columns}
-          onChange={(e) => onColumnsChange(Number(e.target.value))}
-        />
-
-        <strong>{columns}</strong>
-        </label>}
       </div>
     </div>
   );

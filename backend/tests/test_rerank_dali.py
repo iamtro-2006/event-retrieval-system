@@ -74,7 +74,7 @@ class RerankDaliTests(unittest.TestCase):
         self.assertIs(get_rerank_images(), get_rerank_images())
         self.assertEqual(get_rerank_images().batch_size, 4)
         backend = Path(__file__).resolve().parents[1]
-        nb = json.loads((backend / 'notebooks/11_host_hierarchical_backend_kaggle.ipynb').read_text(encoding='utf-8'))
+        nb = json.loads((backend / 'notebooks/11_host_hierarchical.ipynb').read_text(encoding='utf-8'))
         source = '\n'.join(''.join(cell['source']) for cell in nb['cells'] if cell['cell_type'] == 'code')
         self.assertIn('requirements-rerank-dali.txt', source)
         self.assertIn('"device_id": 1', source)

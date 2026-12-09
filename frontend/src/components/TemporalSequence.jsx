@@ -14,7 +14,7 @@ function makeFrameResult(result, frame, idx) {
     ...frame,
     search_mode: frame.search_mode ?? result.search_mode,
     matched_texts: frame.matched_texts ?? result.matched_texts ?? [],
-    caption: ["asr", "caption"].includes(result.search_mode)
+    caption: ["asr", "shot", "caption"].includes(result.search_mode)
       ? (result.matched_texts?.join(" ") || result.caption || frame.caption || "")
       : (frame.caption || result.caption || ""),
     id: `${result.id}_q${frame.sub_query_idx ?? idx}_${frameId}`,
@@ -40,6 +40,9 @@ const TemporalSequence = memo(function TemporalSequence({
   onSimilaritySearch,
   onSurroundingImages,
   query,
+  contained = false,
+  onActivate,
+  active = false,
 }) {
   const sequence = useMemo(
     () => Array.isArray(result?.matched_sequence) ? result.matched_sequence : [],
@@ -55,12 +58,20 @@ const TemporalSequence = memo(function TemporalSequence({
   );
 
   if (!sequence.length) return null;
+  const segmentId = result.segment_id ?? result.raw?.segment_id;
+  const isSegment = ["shot", "asr", "caption"].includes(result.search_mode);
+  const segmentKind = result.search_mode === "shot" ? "Shot" : result.search_mode === "asr" ? "ASR" : "Segment";
+  const segmentNumber = segmentId ? String(segmentId).split(":").at(-1) : null;
+  const startTime = Number(result.temporal?.start_time ?? result.timestamp ?? 0).toFixed(2);
+  const endTime = Number(result.temporal?.end_time ?? result.timestamp ?? 0).toFixed(2);
 
   return (
-    <section className={`temporal-sequence-block temporal-events-${Math.min(sequence.length, 6)}`} style={{ "--sequence-event-total": sequence.length, "--stagger-index": index }}>
+    <section className={`temporal-sequence-block temporal-events-${Math.min(sequence.length, 6)}${contained ? ' is-contained' : ''}${active ? ' is-previewing' : ''}`} style={{ "--sequence-event-total": sequence.length, "--stagger-index": index }}>
       <div className="temporal-sequence-toolbar temporal-sequence-header">
-        <div>
-          <strong>{result.video_id}</strong>
+        <div title={segmentId || result.video_id}>
+          {contained && <button type="button" className="sequence-rank-button" onClick={onActivate} aria-pressed={active} aria-label={`Preview sequence ${index + 1}`}>#{index + 1}</button>}
+          {contained && isSegment && <span className="sequence-video-id">{result.video_id}</span>}
+          <strong>{isSegment ? `${segmentKind}${segmentNumber ? ` ${segmentNumber}` : ""} · ${startTime}–${endTime}s` : contained ? `${result.video_id} · ${startTime}–${endTime}s` : result.video_id}</strong>
         </div>
         <span className="temporal-sequence-meta">
           {Number(result.temporal?.start_time ?? result.timestamp ?? 0).toFixed(2)}s
@@ -79,7 +90,7 @@ const TemporalSequence = memo(function TemporalSequence({
         </div>
       </div>
 
-      <div className="temporal-frame-row">
+      <div className={contained ? 'sequence-frames-scroll' : undefined}><div className="temporal-frame-row">
           {sequence.map((frame, idx) => {
             const frameResult = frameResults[idx];
             const isSelected = frameResult.id === selectedId;
@@ -93,7 +104,7 @@ const TemporalSequence = memo(function TemporalSequence({
                   <VideoVotes videoId={frameResult.video_id} />
                   <img src={frameResult.image_url} alt={`Event ${idx + 1}`} loading="lazy" decoding="async" />
                   <ObjectOverlay result={frameResult} />
-                  <span className="temporal-query-badge">E{idx + 1}</span>
+                  <span className="temporal-query-badge">{isSegment ? "F" : "E"}{idx + 1}</span>
                   <span className="temporal-score-badge">{Number(frameResult.similarity).toFixed(3)}</span>
                   <button
                     className="play-button"
@@ -113,16 +124,16 @@ const TemporalSequence = memo(function TemporalSequence({
                 </div>
                 <div className="temporal-frame-actions-row">
                   <RefineButton result={frameResult} />
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onSimilaritySearch?.(frameResult); }}>
+                  <button type="button" aria-label="Find similar frames" title="Similar" onClick={(e) => { e.stopPropagation(); onSimilaritySearch?.(frameResult); }}>
                     <Search size={12} /><span className="action-label">Similar</span>
                   </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onSurroundingImages?.(frameResult); }}>
+                  <button type="button" aria-label="Show surrounding frames" title="Surround" onClick={(e) => { e.stopPropagation(); onSurroundingImages?.(frameResult); }}>
                     <Images size={12} /><span className="action-label">Surround</span>
                   </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onSubmit?.(frameResult, "queue"); }}>
+                  <button type="button" aria-label="Add frame to queue" title="Queue" onClick={(e) => { e.stopPropagation(); onSubmit?.(frameResult, "queue"); }}>
                     <ListPlus size={12} /><span className="action-label">Queue</span>
                   </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onSubmit?.(frameResult); }}>
+                  <button type="button" aria-label="Submit frame" title="Submit" onClick={(e) => { e.stopPropagation(); onSubmit?.(frameResult); }}>
                     <Send size={12} /><span className="action-label">Submit</span>
                   </button>
                 </div>
@@ -139,7 +150,7 @@ const TemporalSequence = memo(function TemporalSequence({
               </article>
             );
           })}
-      </div>
+      </div></div>
     </section>
   );
 });

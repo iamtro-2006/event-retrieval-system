@@ -321,7 +321,7 @@ async def search_api(
     # matching, over on-screen text or Vietnamese speech transcripts), so
     # translation is skipped for those modes: translating the query would
     # work against literal signage/labels or the transcript language.
-    should_translate = use_translate and mode not in ("ocr", "asr", "caption", "hierarchical")
+    should_translate = use_translate and mode not in ("ocr", "asr", "shot", "caption", "hierarchical")
 
     start = time.perf_counter()
 

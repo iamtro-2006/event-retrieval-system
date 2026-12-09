@@ -9,7 +9,8 @@ chuẩn bị input → xử lý → upload/verify. Cấu hình ID/range trong ce
 ```text
 /kaggle/working/ers/<NN-task>/        # Colab 09: /content/ers/09-visual-index/
   event-retrieval-system/data/      # layout dữ liệu canonical cho backend
-  .venvs/<profile>/                 # vLLM, object, OCR, ASR: Python 3.12 riêng
+  batch_data/                      # notebook 03: cache input/output từng batch
+  .venvs/<profile>/                 # runtime riêng ở các notebook khác; 03 không dùng
   logs/                            # log đầy đủ theo stage
   downloads/                       # ZIP/binary tải tạm
   models/                          # checkpoint và cache text prompt
@@ -17,15 +18,18 @@ chuẩn bị input → xử lý → upload/verify. Cấu hình ID/range trong ce
 ```
 
 Dùng `runtime.prepare_drive`, `download[_range]`, `upload[_files]` thay cho viết
-lại bộ cài rclone và transport. Upload kiểm tra bằng `rclone check` trước cleanup.
-Các stage tùy nghiệp vụ vẫn giữ thứ tự riêng: 03 tải xong toàn range rồi mới embed,
-upload hết ZIP rồi mới CSV vào Drive `map_shot`. Notebook 01 giữ bộ đóng gói bốn
+lại bộ cài rclone và transport. Notebook 03 dùng `scripts/shot_notebook.py` để
+đọc stats rclone và hiện progress dung lượng/tốc độ khi tải song song.
+Upload kiểm tra bằng `rclone check` trước cleanup.
+Các stage tùy nghiệp vụ vẫn giữ thứ tự riêng: 03 xử lý từng batch tải → embed →
+upload/verify ZIP → upload/verify CSV vào Drive `map_shot` → dọn cache. Notebook 01 giữ bộ đóng gói bốn
 folder canonical cùng phase barrier; không ghép map vào ZIP vector.
 
 `ensure_env` ghi stamp sau khi cài và kiểm dependency thành công, tái sử dụng môi
 trường hoàn chỉnh và nhận biết thay đổi requirements. Không tạo workspace ngẫu
-nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; vLLM/Paddle/YOLOE/Whisper chạy
-bằng interpreter đã khai báo. Ngoại lệ 00 chỉ dùng FFmpeg hệ thống; 01 giữ stack
+nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; Paddle/YOLOE/Whisper chạy
+bằng interpreter đã khai báo. Notebook 03 cài trực tiếp vào Python Kaggle, không tạo
+venv; vLLM và worker dùng process mới của cùng Python. Ngoại lệ 00 chỉ dùng FFmpeg hệ thống; 01 giữ stack
 CUDA/NVDEC của Kaggle để chạy PE/Omni, ghi rõ ở cell cài đặt. Notebook 08/09 và API
 host dùng kernel CPU cho build/load, vLLM ở venv riêng.
 
@@ -55,19 +59,27 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 
 | Bước | Notebook | Đầu vào → đầu ra |
 | --- | --- | --- |
-| 01 | [Trích keyframe và scene](01_extract_keyframes_scenes_kaggle.ipynb) | Video → JPG, scenes và map keyframe |
-| 02 | [Embedding keyframe Qwen](02_embed_keyframes_qwen_vllm_kaggle.ipynb) | JPG → vector keyframe 1024 chiều |
-| 03 | [Embedding shot Qwen](03_embed_shots_qwen_vllm_kaggle.ipynb) | Video + scenes + map → vector shot và map_shot |
-| 04 | [Object và mask YOLOE-26x](04_extract_objects_yoloe26x_kaggle.ipynb) | JPG + map → object JSON, mask, màu và counts |
-| 05 | [OCR PaddleOCR](05_extract_ocr_paddle_kaggle.ipynb) | JPG → OCR JSON |
-| 06 | [ASR Faster-Whisper](06_extract_asr_whisper_kaggle.ipynb) | Video → transcript JSON |
-| 07 | [Embedding ASR Qwen](07_embed_asr_qwen_vllm_kaggle.ipynb) | Transcript → vector ASR 1024 chiều |
-| 08 | [Tải và build bộ backend](08_download_build_backend_bundle_kaggle.ipynb) | Tải đủ data → build FAISS/cache/color/map + ES snapshot → upload hierarchical-backend.zip |
-| 11 | [Host hierarchical](11_host_hierarchical_backend_kaggle.ipynb) | Tải gói đã index → kiểm tra → restore/load → chạy API và hai query model; không build/seed |
+| 01 | [Trích keyframe và scene](01_extract_keyframe.ipynb) | Video → JPG, scenes và map keyframe |
+| 02 | [Embedding keyframe Qwen](02_embed_keyframe.ipynb) | JPG → vector keyframe 1024 chiều |
+| 03 | [Embedding shot Qwen](03_embed_shot.ipynb) | Video + scenes + map → vector shot và map_shot |
+| 04 | [Object và mask YOLOE-26x](04_extract_object.ipynb) | JPG + map → object JSON, mask, màu và counts |
+| 05 | [OCR PaddleOCR](05_extract_ocr.ipynb) | JPG → OCR JSON |
+| 06 | [ASR Faster-Whisper](06_extract_asr.ipynb) | Video → transcript JSON |
+| 07 | [Embedding ASR Qwen](07_embed_asr.ipynb) | Transcript → vector ASR 1024 chiều |
+| 08 | [Tải và build bộ backend](08_build_backend.ipynb) | Tải đủ data → build FAISS/cache/color/map + ES snapshot → upload hierarchical-backend.zip |
+| 11 | [Host hierarchical](11_host_hierarchical.ipynb) | Tải gói đã index → kiểm tra → restore/load → chạy API và hai query model; không build/seed |
 
-Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. Chạy lần lượt các cell: **tải toàn bộ range → embedding toàn bộ range → upload hết ZIP → upload CSV vào folder Drive riêng `map_shot`**. Không prefetch hoặc upload trong lúc embedding. `DOWNLOAD_WORKERS=3` chỉ áp dụng trong giai đoạn tải; `EMBED_WORKERS=2` chỉ áp dụng trong giai đoạn embedding. Model được giữ trên GPU 0 cho toàn range. Có progress bar riêng từng bước và thời gian probe/decode/model. Video nguồn được giữ lại. Notebook 08 lấy ZIP từ shot embedding root và CSV từ folder `map_shot`, lưu local ở `data/map_data/map_shot/<DATASET>/`. Vector cửa sổ cũ vẫn có thể được đóng gói với map_shot gốc; index ghi đúng profile thực tế. Muốn chuyển sang toàn shot thì chạy lại 03 và build lại 08; không sửa nhãn provenance để giả làm vector mới.
+Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. Cài trực tiếp vào Python Kaggle và chạy theo **batch tối đa `BATCH_SIZE=10` video: tải → embed → upload/verify ZIP → upload/verify CSV vào `map_shot` → dọn cache local**. Chỉ tải batch tiếp theo sau khi batch hiện tại đã xong. `DOWNLOAD_WORKERS=3` tải song song video trong batch; `EMBED_WORKERS=2` giới hạn request đến model nạp một lần trên GPU 0. Có bar dung lượng/tốc độ từng file và tổng số file tải, progress decode/shot/upload; lúc nạp model có thời gian chờ và log trực tiếp. `CLEANUP_AFTER_UPLOAD=True` dọn video/scenes/map/vector/ZIP trong cache riêng sau khi verify cả ZIP và CSV; lỗi thì giữ batch. Tắt cleanup nếu cần giữ file local. Không xóa nguồn Drive. Notebook 08 lấy ZIP từ shot embedding root và CSV từ folder `map_shot`, lưu local ở `data/map_data/map_shot/<DATASET>/`. Vector cửa sổ cũ vẫn có thể được đóng gói với map_shot gốc; index ghi đúng profile thực tế. Muốn chuyển sang toàn shot thì chạy lại 03 và build lại 08; không sửa nhãn provenance để giả làm vector mới.
 
 ## Đối chiếu producer và host (rà ngày 06/12/2026)
+
+Host 11 kiểm tra API Shot/plan và file skill runtime trước khi chạy ES/GPU, đồng
+thời in commit đang dùng. Shot độc lập dùng index/map có sẵn; semantic search trong
+video modal dùng API cũ với video_ids. Các thay đổi UI này không yêu cầu build lại
+bundle. Cần đưa code/skill lên REPO_REF cấu hình trong notebook trước khi chạy
+Kaggle; nếu kernel đã import code cũ thì restart kernel. Skill runtime là
+`.agents/skills/hierarchical-video-search/SKILL.md`, không phải bản thiết kế
+`video-moment-search`.
 
 | Notebook | Nguồn và kiểm tra nối dữ liệu |
 | --- | --- |
@@ -86,28 +98,28 @@ Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại
 
 ## Notebook tùy chọn và tham khảo
 
-- [00 · Nén video NVENC](00_optional_compress_videos_nvenc_kaggle.ipynb): tùy chọn chuẩn bị media; không phải bước bắt buộc của retrieval.
-- [09 · Đóng gói visual index V3C1 trên Colab](09_package_v3c1_visual_index_colab.ipynb) và [10 · Host visual backend](10_host_visual_backend_kaggle.ipynb): luồng visual riêng, không thay thế host hierarchical 11 của backend đầy đủ.
-- [90 · Caption InternVL cũ](90_legacy_extract_captions_internvl.ipynb): legacy, không thuộc luồng chính.
+- [00 · Nén video NVENC](00_compress_video.ipynb): tùy chọn chuẩn bị media; không phải bước bắt buộc của retrieval.
+- [09 · Đóng gói visual index V3C1 trên Colab](09_build_visual_index.ipynb) và [10 · Host visual backend](10_host_visual.ipynb): luồng visual riêng, không thay thế host hierarchical 11 của backend đầy đủ.
+- [90 · Caption InternVL cũ](90_legacy_caption.ipynb): legacy, không thuộc luồng chính.
 
 ## Chi tiết từng notebook
 
-Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shots_qwen_vllm_kaggle.ipynb` → shot trực tiếp; `04_extract_objects_yoloe26x_kaggle.ipynb` → object JSON + mask + màu/counts; `06_extract_asr_whisper_kaggle.ipynb` và `07_embed_asr_qwen_vllm_kaggle.ipynb` → ASR; `08_download_build_backend_bundle_kaggle.ipynb` → tải/build/đóng gói; `11_host_hierarchical_backend_kaggle.ipynb` → tải bộ đã index và host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
+Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → tải/build/đóng gói; `11_host_hierarchical.ipynb` → tải bộ đã index và host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
 
-`90_legacy_extract_captions_internvl.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Ultralytics YOLOE-26x; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
+`90_legacy_caption.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Ultralytics YOLOE-26x; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
 
 
-- `09_package_v3c1_visual_index_colab.ipynb`: Colab CPU, ID 00001–07475, chỉ map + Qwen/vLLM embedding. Chuẩn bị repo cập nhật tại `/content/event-retrieval-system`, config rclone tại `/content/rclone.conf`. Năm bước: tải → kiểm kê/validate/giải nén đúng cây data → build FAISS/metadata relative/cache FP32 → reload và test 10 query có warm-up, thời gian từng query/mean/min/max → đóng `event-retrieval-system.zip` chứa trực tiếp `data/`. Mặc định dừng nếu thiếu/hỏng, chỉ cho thiếu khi bật rõ `SKIP_MISSING_VIDEOS`. ZIP chứa toàn bộ data hiện có, gồm các range cũ; giải nén vào gốc repo đích. Không cần token Kaggle, không publish public. Cache tải ở ngoài repo/data; cần đủ chỗ cho data, index/cache và ZIP cuối. Các file `package_v3c1_*_cell.py` là cell rời của luồng cũ, không dùng để thay cell của notebook năm bước này.
+- `09_build_visual_index.ipynb`: Colab CPU, ID 00001–07475, chỉ map + Qwen/vLLM embedding. Chuẩn bị repo cập nhật tại `/content/event-retrieval-system`, config rclone tại `/content/rclone.conf`. Năm bước: tải → kiểm kê/validate/giải nén đúng cây data → build FAISS/metadata relative/cache FP32 → reload và test 10 query có warm-up, thời gian từng query/mean/min/max → đóng `event-retrieval-system.zip` chứa trực tiếp `data/`. Mặc định dừng nếu thiếu/hỏng, chỉ cho thiếu khi bật rõ `SKIP_MISSING_VIDEOS`. ZIP chứa toàn bộ data hiện có, gồm các range cũ; giải nén vào gốc repo đích. Không cần token Kaggle, không publish public. Cache tải ở ngoài repo/data; cần đủ chỗ cho data, index/cache và ZIP cuối. Các file `package_v3c1_*_cell.py` là cell rời của luồng cũ, không dùng để thay cell của notebook năm bước này.
 
-- `01_extract_keyframes_scenes_kaggle.ipynb`: từng video Drive → OmniShotCut mọi khoảng coi là general → timestamp 3 FPS / vùng tối đa 30 giây → GPU quality + PE-Core-L14-336 → P3 common/medoid/unique + MMR budget=None → dedup cosine >0,96 chỉ giữa shot kề nhau → JPG → scene cuối → ZIP/upload/cleanup.
-- `00_optional_compress_videos_nvenc_kaggle.ipynb`: tải từng video từ Drive nguồn, NVDEC → CUDA resize → HEVC NVENC 480p, upload vào `videos/` của Drive đích. Cell cuối in tiến độ rclone và FFmpeg.
-- `02_embed_keyframes_qwen_vllm_kaggle.ipynb`: chọn `DATASET=V3C` hoặc `DATASET=LHE`, trích xuất Qwen3-VL-Embedding-2B qua vLLM từ ZIP keyframe và upload ZIP vector.
-- `05_extract_ocr_paddle_kaggle.ipynb`: tải ZIP keyframe theo dải video ID từ Drive, clone nhánh `vbs-dev`, cài PP-OCRv6 trong venv riêng để tránh xung đột NCCL với Torch GPU của Kaggle, dùng model chọn trong `configs/ocr_extraction.yaml`, rồi upload JSON OCR thô theo lô 10 video.
-- `06_extract_asr_whisper_kaggle.ipynb`: tải video V3C theo dải ID từ Drive, chạy Faster-Whisper large-v3 INT8 với Python có sẵn của Kaggle và PyAV <19, rồi upload chỉ JSON ASR theo lô 10 video; model và video đã tải được dùng lại khi chạy tiếp trong cùng phiên.
-- `90_legacy_extract_captions_internvl.ipynb`: tải video V3C cùng Drive nguồn của ASR, clone nhánh `vbs-dev`, tách general shot bằng OmniShotCut rồi caption theo batch bằng InternVL3.5-2B qua vLLM. Prompt nằm trong một cell riêng để thử nghiệm mà không cần sửa repo trên GitHub. Shot lưu `scenes/V3C/<id>.scenes.txt` (frame đầu/cuối inclusive); caption lưu theo model và prompt trong `captions_2b/<run_id>/V3C/<id>.json` gồm `video_id`, `start`, `end`, `caption`. Upload chỉ caption JSON lên Drive đích theo lô tối đa 10 video; checkpoint `.partial.json` cho phép tiếp tục video dở dang. Không tạo venv.
-- `07_embed_asr_qwen_vllm_kaggle.ipynb`: chọn `DATASET`, `START_VIDEO_ID`, `END_VIDEO_ID` theo cùng quy ước với `02_embed_keyframes_qwen_vllm_kaggle.ipynb` (V3C 5 chữ số, LHE `LHE` + 2 chữ số; range gồm hai đầu); chỉ tải, embed và upload đúng các video trong range. ASR mặc định chỉ cần transcript JSON; mapping được dựng tại bước chuẩn bị 08. Mỗi segment có text lưu vector riêng theo ordinal JSON tại `asr/<DATASET>/<video_id>/<segment_number>.npy` và/hoặc `caption/<DATASET>/<video_id>/<segment_number>.npy`. Caption là tùy chọn legacy. ASR được phép thiếu một phần embedding: chỉ segment có vector được index, preparation/host báo rõ coverage.
-- `08_download_build_backend_bundle_kaggle.ipynb`: CPU preparation. Tải ảnh, video playback, scenes, keyframe/shot/ASR NPY, map keyframe/shot, ASR/OCR JSON, object/mask đúng range. Build visual/shot/ASR FAISS và FP32 caches, map_shot/map_asr, màu 5×5, OCR/object Elasticsearch 8.18.0. Xuất snapshot ES, dừng ES, đóng gói `data/` với manifest SHA-256 từng file và upload vào `V3C root/backend/hierarchical-backend.zip`. Không khởi động model GPU, Codex hay API.
-- `11_host_hierarchical_backend_kaggle.ipynb`: chỉ tải một gói đã chuẩn bị, kiểm checksum/FAISS/cache/map, restore index ES từ snapshot rồi load và chạy API. Không gọi builder FAISS, không tính lại màu/map, không seed OCR/object, không embed corpus. GPU 0 query embedding, GPU 1 reranker. Codex CLI/login nằm ở host này để dùng agent Reasoning. Thiếu/stale/corrupt artifact thì báo lỗi và yêu cầu chạy lại 08; không tự sửa bằng cách rebuild.
+- `01_extract_keyframe.ipynb`: từng video Drive → OmniShotCut mọi khoảng coi là general → timestamp 3 FPS / vùng tối đa 30 giây → GPU quality + PE-Core-L14-336 → P3 common/medoid/unique + MMR budget=None → dedup cosine >0,96 chỉ giữa shot kề nhau → JPG → scene cuối → ZIP/upload/cleanup.
+- `00_compress_video.ipynb`: tải từng video từ Drive nguồn, NVDEC → CUDA resize → HEVC NVENC 480p, upload vào `videos/` của Drive đích. Cell cuối in tiến độ rclone và FFmpeg.
+- `02_embed_keyframe.ipynb`: chọn `DATASET=V3C` hoặc `DATASET=LHE`, trích xuất Qwen3-VL-Embedding-2B qua vLLM từ ZIP keyframe và upload ZIP vector.
+- `05_extract_ocr.ipynb`: tải ZIP keyframe theo dải video ID từ Drive, clone nhánh `vbs-dev`, cài PP-OCRv6 trong venv riêng để tránh xung đột NCCL với Torch GPU của Kaggle, dùng model chọn trong `configs/ocr_extraction.yaml`, rồi upload JSON OCR thô theo lô 10 video.
+- `06_extract_asr.ipynb`: tải video V3C theo dải ID từ Drive, chạy Faster-Whisper large-v3 INT8 với Python có sẵn của Kaggle và PyAV <19, rồi upload chỉ JSON ASR theo lô 10 video; model và video đã tải được dùng lại khi chạy tiếp trong cùng phiên.
+- `90_legacy_caption.ipynb`: tải video V3C cùng Drive nguồn của ASR, clone nhánh `vbs-dev`, tách general shot bằng OmniShotCut rồi caption theo batch bằng InternVL3.5-2B qua vLLM. Prompt nằm trong một cell riêng để thử nghiệm mà không cần sửa repo trên GitHub. Shot lưu `scenes/V3C/<id>.scenes.txt` (frame đầu/cuối inclusive); caption lưu theo model và prompt trong `captions_2b/<run_id>/V3C/<id>.json` gồm `video_id`, `start`, `end`, `caption`. Upload chỉ caption JSON lên Drive đích theo lô tối đa 10 video; checkpoint `.partial.json` cho phép tiếp tục video dở dang. Không tạo venv.
+- `07_embed_asr.ipynb`: chọn `DATASET`, `START_VIDEO_ID`, `END_VIDEO_ID` theo cùng quy ước với `02_embed_keyframe.ipynb` (V3C 5 chữ số, LHE `LHE` + 2 chữ số; range gồm hai đầu); chỉ tải, embed và upload đúng các video trong range. ASR mặc định chỉ cần transcript JSON; mapping được dựng tại bước chuẩn bị 08. Mỗi segment có text lưu vector riêng theo ordinal JSON tại `asr/<DATASET>/<video_id>/<segment_number>.npy` và/hoặc `caption/<DATASET>/<video_id>/<segment_number>.npy`. Caption là tùy chọn legacy. ASR được phép thiếu một phần embedding: chỉ segment có vector được index, preparation/host báo rõ coverage.
+- `08_build_backend.ipynb`: CPU preparation. Tải ảnh, video playback, scenes, keyframe/shot/ASR NPY, map keyframe/shot, ASR/OCR JSON, object/mask đúng range. Build visual/shot/ASR FAISS và FP32 caches, map_shot/map_asr, màu 5×5, OCR/object Elasticsearch 8.18.0. Xuất snapshot ES, dừng ES, đóng gói `data/` với manifest SHA-256 từng file và upload vào `V3C root/backend/hierarchical-backend.zip`. Không khởi động model GPU, Codex hay API.
+- `11_host_hierarchical.ipynb`: chỉ tải một gói đã chuẩn bị, kiểm checksum/FAISS/cache/map, restore index ES từ snapshot rồi load và chạy API. Không gọi builder FAISS, không tính lại màu/map, không seed OCR/object, không embed corpus. GPU 0 query embedding, GPU 1 reranker. Codex CLI/login nằm ở host này để dùng agent Reasoning. Thiếu/stale/corrupt artifact thì báo lỗi và yêu cầu chạy lại 08; không tự sửa bằng cách rebuild.
 
 Chạy caption extraction trực tiếp trong repo: từ `backend/`, dùng `python -m scripts.caption.extract.run --dataset v3c` (hoặc `lhe`). Mặc định đọc `../data/videos/<DATASET>`, dùng/tạo shot tại `../data/scenes/<DATASET>`, và ghi JSON tại `../data/captions/<DATASET>`. CLI hỗ trợ `--video-id`, `--input-dir`, `--scenes-dir`, `--output-dir`, `--overwrite`. Đây là pipeline legacy; host mới không chạy caption extraction.
 
@@ -115,7 +127,7 @@ Caption speed labels: sau shot detection, SpeedPredictor gắn nhãn toàn bộ 
 
 ## VLM keyframes trên Kaggle T4
 
-`01_extract_keyframes_scenes_kaggle.ipynb` là notebook duy nhất cho bản VLM mới hợp nhất V3C.
+`01_extract_keyframe.ipynb` là notebook duy nhất cho bản VLM mới hợp nhất V3C.
 Luồng canonical: OmniShotCut mọi khoảng coi là general → lấy mẫu theo PTS 3 FPS → GPU quality
 + PE-Core-L14-336 → P3 common/medoid/unique, MMR budget=None → dedup cosine
 >0.96 chỉ giữa shot kề nhau → CUDA JPEG → scene/map → ZIP/upload/cleanup.
@@ -199,7 +211,7 @@ fallback. Kiểm tra CPU/mock không thay thế chạy pipeline thật trên Kag
 
 ## Caption InternVL3.5 + vLLM
 
-Notebook `90_legacy_extract_captions_internvl.ipynb` dùng duy nhất `OpenGVLab/InternVL3_5-2B` qua vLLM; đã bỏ backend Transformers tuần tự và notebook thử nghiệm model cũ. Chạy lại cell 2 → 3 → 4 → 5 khi nâng cấp. Sửa prompt/batch/FPS ở cell 3 rồi chạy lại cell 5 trong cùng phiên.
+Notebook `90_legacy_caption.ipynb` dùng duy nhất `OpenGVLab/InternVL3_5-2B` qua vLLM; đã bỏ backend Transformers tuần tự và notebook thử nghiệm model cũ. Chạy lại cell 2 → 3 → 4 → 5 khi nâng cấp. Sửa prompt/batch/FPS ở cell 3 rồi chạy lại cell 5 trong cùng phiên.
 
 Cell 2 cài `backend/requirements-caption.txt`, pin vLLM 0.11.2 và Transformers 4.57.1; vLLM yêu cầu bộ Torch 2.9.0/torchvision 0.24.0 tương ứng. Vì vậy bộ Torch có sẵn trên Kaggle có thể bị thay thế. Không cài chồng `backend/requirements.txt` vào runtime caption. Notebook kiểm tra imports/CUDA trong process mới và không import Torch/vLLM vào kernel. Dùng runtime Linux có NVIDIA GPU/driver tương thích; chưa chạy end-to-end trên GPU máy phát triển.
 
@@ -237,7 +249,7 @@ Khi VERBOSE_LOGS=True, `CAPTION-FILTER` in frame index/timestamp/bin count cho f
 
 ## Visual backend dùng ZIP đã build
 
-[`10_host_visual_backend_kaggle.ipynb`](10_host_visual_backend_kaggle.ipynb) tải duy nhất
+[`10_host_visual.ipynb`](10_host_visual.ipynb) tải duy nhất
 `backend/event-retrieval-system.zip` từ root Drive cấu hình ở cell đầu.
 Mặc định remote `iamtro:`, root ID `1Who2mUUJOMii-oSCFa3THj911QHPWs7L`.
 Notebook chọn đúng file bằng ID; thiếu hoặc trùng tên thì báo lỗi.

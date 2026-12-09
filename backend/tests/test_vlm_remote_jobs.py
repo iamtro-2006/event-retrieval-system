@@ -68,7 +68,7 @@ class RemoteJobTests(unittest.TestCase):
                     'iamtro', 'output-id', 'output-id', run)
 
     def test_notebook_defaults_and_source_routing_without_sftp_config(self):
-        nb = json.loads((Path(__file__).resolve().parents[1]/'notebooks/01_extract_keyframes_scenes_kaggle.ipynb').read_text(encoding='utf-8'))
+        nb = json.loads((Path(__file__).resolve().parents[1]/'notebooks/01_extract_keyframe.ipynb').read_text(encoding='utf-8'))
         config = ast.parse(''.join(nb['cells'][1]['source']))
         assignments = {n.targets[0].id: ast.literal_eval(n.value) for n in config.body
                        if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { X, SlidersHorizontal, ShieldCheck, LogIn, LogOut, Crown } from "lucide-react";
 
 export default function SettingsPanel({
@@ -11,6 +12,18 @@ export default function SettingsPanel({
   onDresLogout,
   godModeConnected,
 }) {
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   function updateField(key, value) {
     onChange({
       ...settings,
@@ -19,15 +32,16 @@ export default function SettingsPanel({
   }
 
   return (
-    <aside className={open ? "settings-panel open" : "settings-panel"}>
+    <aside className={open ? "settings-panel open" : "settings-panel"} aria-label="Retrieval settings" inert={!open}>
       <div className="settings-header">
         <h3>
           <SlidersHorizontal size={17} />
           Retrieval Settings
         </h3>
 
-        <button type="button" aria-label="Close settings" onClick={onClose}>
+        <button type="button" className="settings-close-button" aria-label="Close settings" title="Close settings (Esc)" onClick={onClose}>
           <X size={17} />
+          <span>Close</span>
         </button>
       </div>
 

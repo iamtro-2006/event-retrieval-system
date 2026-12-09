@@ -42,7 +42,12 @@
 .main-layout.has-results .display-area { flex:1 1 0; height:0 !important; min-height:0; overflow:hidden; }
 .main-layout.has-results .results-header { flex:0 0 auto; }
 .main-layout.has-results .result-body { min-height:0; overflow:hidden; }
-.main-layout.has-results .result-list { padding-bottom:calc(var(--composer-min-height) + 52px) !important; scroll-padding-bottom:calc(var(--composer-min-height) + 52px); overscroll-behavior:contain; }
+.main-layout.has-results .result-body { position:relative; isolation:isolate; }
+.main-layout.has-results .result-body::after { content:""; position:absolute; inset:auto 0 0; height:calc(var(--search-dock-height, 184px) - 32px); z-index:5; pointer-events:auto; }
+.main-layout.has-results .result-list { padding-bottom:var(--search-dock-height, calc(var(--composer-min-height) + 52px)) !important; scroll-padding-bottom:var(--search-dock-height, calc(var(--composer-min-height) + 52px)); overscroll-behavior:contain; }
+.main-layout.has-results .result-list:not(:has(> .sequence-browser)) { mask-image:linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - var(--search-dock-height, 184px) - 6px), transparent calc(100% - var(--search-dock-height, 184px) + 38px)); }
+.submission-queue-launcher { touch-action:none; user-select:none; cursor:grab; }
+.submission-queue-launcher:active { cursor:grabbing; }
 .main-layout.has-results .bottom-search-zone { position:fixed; bottom:max(18px,env(safe-area-inset-bottom)); z-index:60; margin:0; opacity:1; filter:none; pointer-events:none; transform:translateX(-50%); transition:opacity 220ms ease,filter 220ms ease; }
 .main-layout.has-results .bottom-search-zone:hover,
 .main-layout.has-results .bottom-search-zone:focus-within,

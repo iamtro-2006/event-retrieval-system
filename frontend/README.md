@@ -6,11 +6,46 @@ Giao diện React 19 + Vite 8 cho tìm kiếm video V3C và LHE. Cần Node.js 2
 
 ## Thanh tìm kiếm và assistant
 
+Chữ cố định trên UI dùng tiếng Anh: nút, tiêu đề, tooltip, trạng thái và thông báo
+do frontend tạo. Nội dung người dùng, query, tên plan và phản hồi agent giữ nguyên
+ngôn ngữ của nội dung; không đổi hướng dẫn ngôn ngữ của planner chỉ để dịch UI.
+
+- Lưới kết quả cố định 8 cột, không có thanh chỉnh số cột. Kết quả sequence
+  Temporal/ASR/Shot có Group view (nhóm theo video) và Flat view (sequence theo
+  thứ hạng ở trái, preview video ở phải). Preview dùng chung player/dải keyframe
+  của modal; dùng thanh tìm kiếm chính ở đáy màn hình, kết quả cuộn khuất dần
+  sau composer và bị cắt ở mép trên. Queue kéo thả được trong màn hình, nhớ vị trí
+  trên trình duyệt. Giữ video khi chọn đoạn khác cùng video và đánh dấu tất cả sequence
+  của video đó trong kết quả hiện tại bằng heat timeline có thể bấm để nhảy đoạn.
+
+- Chế độ xem được giữ riêng cho ảnh đơn (Grid/Group) và sequence (Flat/Group).
+  Chuyển search mode không tự đổi bố cục của pool đang xem; kết quả mới và loại
+  bố cục được hiển thị cùng nhịp, không defer riêng danh sách ảnh.
+
+- Group view của Semantic/Auto và các kết quả ảnh đơn dùng một hàng cuộn ngang
+  cho mỗi video, 8 ảnh trong vùng xem và nút trái/phải như Temporal; không xổ
+  thêm hàng xuống dưới. Vùng fade kết quả thu hẹp quanh mép trên composer chính.
+
+- Flat sequence, Similarity và search trong video modal chỉ mount các hàng gần
+  vùng đang xem; chiều cao hàng được đo theo card thật, giữ nguyên mọi frame và
+  thứ hạng. Group view tạm bỏ card của các nhóm ngoài vùng cuộn nhưng giữ chỗ đã
+  đo. Surrounding tiếp tục dùng grid ảo hóa. Player bị modal khác che sẽ tạm dừng;
+  bấm Play để tiếp tục khi quay lại. Search trong modal được tách khỏi cập nhật
+  thời gian phát. Style light mode và các quy tắc render này ở
+  `components/ResultPerformance.css`.
+
+- **Shot** (`Ctrl+6`) tìm trực tiếp trên shot embedding, trả từng shot kèm dải
+  keyframe và khoảng thời gian; phát từ đầu shot, giống cách dùng ASR.
+
 - Thanh search luôn mở rộng, cao tối thiểu 132 px; cùng style ở trang chủ và trang kết quả.
 - Reasoning tắt: chọn retrieval model và search mode. Reasoning bật: dùng Codex, chỉ giữ toggle và popup model/effort; không có Account default hoặc chọn số worker trên UI.
 - Model, mức mặc định và các mức effort hợp lệ lấy từ backend. Worker dùng cùng model/effort với coordinator; frontend đặt giới hạn 3 worker nội bộ.
-- Assistant log thay thế nội dung menu khi mở sidebar trái; Back to menu/Close quay về menu và giữ lịch sử. Chỉ thanh search chính có nhập/gửi/dừng; nội dung assistant và worker được render Markdown.
-- Trang kết quả cho ảnh cuộn phía sau composer nổi. Composer cách đáy 18 px, nền rõ và không đổi độ mờ khi không tương tác. Tiến trình hiển thị trong timeline của assistant; Stop màu đỏ. Queue màu xanh ở góc phải ngoài.
+- Assistant log thay thế nội dung menu khi mở sidebar trái; Back to menu/Close quay về menu và giữ lịch sử. Chat Reasoning nhập/gửi/dừng ở thanh search chính; search semantic trong video modal độc lập với chat. Nội dung assistant và worker được render Markdown.
+- Log chat dùng bong bóng người dùng và câu trả lời thoáng theo hướng Gemini.
+  Khi chờ, biểu tượng trợ lý có vòng xoay nhẹ và dòng trạng thái; hoạt động tool/
+  tìm kiếm mặc định thu gọn, bấm mở để xem. Tôn trọng reduced motion; không thêm
+  bước giả hoặc tự mở chi tiết mỗi khi stream cập nhật.
+- Trang kết quả cho ảnh cuộn phía sau composer nổi. Composer cách đáy 18 px, nền rõ và không đổi độ mờ khi không tương tác. Tiến trình hiển thị trong timeline của assistant; Stop màu đỏ. Queue màu xanh kéo thả được và nhớ vị trí.
 - Style composer hiện tại nằm ở `SearchBar.css`; log ở `AgentChat.css`, Markdown ở `AssistantMarkdown.css`, popup ở `AgentReasoningPicker.css`. Tránh thêm các lớp ghi đè composer vào `index.css`.
 
 Ảnh tham chiếu nằm thành hàng attachment trên textarea; nút Refine ở keyframe thêm ảnh để nhập yêu cầu hiệu chỉnh. Tối đa sáu ảnh; Semantic/Auto gửi chung ảnh + text. Không chèn ảnh vào giữa text hay tự thêm AND. Object search/count/filter hiện qua Reasoning plan (`object_conditions`); API trả mask_annotations chỉ cho instance khớp điều kiện object; một nút Object masks trên thanh kết quả bật/tắt tất cả mask có sẵn. Không có nút object riêng trên ảnh, không tự tải toàn bộ object và không tự bật mask. Icon Refine dùng chung cho lưới, hàng nhóm video, ASR/temporal, ảnh tương tự/lân cận và panel chi tiết. Demo đánh dấu MOCK, không phải kết quả detector thật. Caption đã được bỏ khỏi menu chính; dữ liệu cũ vẫn đọc được ở backend.
@@ -41,7 +76,7 @@ npm run dev
 | `src/main.jsx`, `src/App.jsx` | Mount ứng dụng, state/UI chính, chọn dataset, tìm kiếm và xem kết quả. |
 | `src/components/` | Thanh tìm kiếm, bộ lọc, grid/card, detail, các modal media, settings và queue nộp bài. |
 | `src/hooks/useRetrievalSearch.js` | State và yêu cầu tìm kiếm; bỏ qua response cũ khi có request mới. |
-| `src/config/searchModes.js` | Mode hiển thị và phím tắt: semantic, temporal, auto, OCR, ASR, fusion, color. |
+| `src/config/searchModes.js` | Mode hiển thị và phím tắt: semantic, temporal, auto, OCR, ASR, Shot, hierarchical, color. |
 | `src/components/AgentChat.jsx`, `AgentReasoningPicker.jsx`, `AssistantMarkdown.jsx` | Chat, model/effort và Markdown. |
 | `src/api/agentAPI.js`, `src/utils/agentModels.js` | NDJSON và chuẩn hóa lựa chọn model/effort. |
 | `src/api/retrievalAPI.js` | Gọi backend, chuẩn hóa kết quả và giải URL media. |
@@ -52,6 +87,12 @@ npm run dev
 Backend phải có index/model và data root phù hợp để search thật; xem [README backend](../backend/README.md).
 
 ## Phát video và dải keyframe
+
+Video modal có semantic search giới hạn đúng video đang mở: search và card kết
+quả gốc ở bên trái, player/dải keyframe ở bên phải. Chọn hoặc Play một kết quả
+tua player đến timestamp của keyframe và căn giữa dải ảnh. Search dùng cùng API,
+model/translation và video prefilter hiện có, request độc lập với search chính;
+đóng modal hủy request. Ô search trong từng nhóm video đã bỏ.
 
 `VideoModal` được dùng chung cho kết quả tìm kiếm, Preview video và Queue. Bên dưới
 video là dải ảnh `VideoKeyframeStrip` được virtualize; timeline ruler/zoom/range cũ
