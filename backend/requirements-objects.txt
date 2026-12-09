@@ -1,7 +1,8 @@
 # Offline Detic runtime; install pinned Detectron2 with scripts.setup_detic.
-# API/vLLM keep their own environments. PyTorch/CUDA are installed by notebook 04.
+# Notebook 04 installs into Kaggle Python and preserves its PyTorch/CUDA stack.
 clip @ git+https://github.com/openai/CLIP.git@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6
-numpy>=1.26,<2
+numpy>=1.26,<2; python_version < "3.13"
+numpy>=2.1,<3; python_version >= "3.13"
 opencv-python>=4.9,<4.12
 pillow>=10,<13
 scikit-learn>=1.5,<2

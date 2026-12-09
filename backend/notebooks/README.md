@@ -30,7 +30,7 @@ chuẩn bị input → xử lý → upload/verify. Cấu hình ID/range trong ce
 /kaggle/working/ers/<NN-task>/        # Colab 09: /content/ers/09-visual-index/
   event-retrieval-system/data/      # layout dữ liệu canonical cho backend
   batch_data/                      # notebook 03: cache input/output từng batch
-  .venvs/<profile>/                 # runtime riêng ở các notebook khác; 03 không dùng
+  .venvs/<profile>/                 # runtime riêng ở các notebook khác; 03/04 không dùng
   logs/                            # log đầy đủ theo stage
   downloads/                       # ZIP/binary tải tạm
   models/                          # checkpoint và cache text prompt
@@ -47,11 +47,12 @@ folder canonical cùng phase barrier; không ghép map vào ZIP vector.
 
 `ensure_env` ghi stamp sau khi cài và kiểm dependency thành công, tái sử dụng môi
 trường hoàn chỉnh và nhận biết thay đổi requirements. Không tạo workspace ngẫu
-nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; Paddle/Detic/Whisper chạy
+nhiên mỗi lần chạy lại cell. Kernel chỉ điều phối; Paddle/Whisper chạy
 bằng interpreter đã khai báo. Notebook 03 cài trực tiếp vào Python Kaggle, không tạo
 venv; vLLM và worker dùng process mới của cùng Python. Ngoại lệ 00 chỉ dùng FFmpeg hệ thống; 01 giữ stack
 CUDA/NVDEC của Kaggle để chạy PE/Omni, ghi rõ ở cell cài đặt. Notebook 08/09 và API
-host dùng kernel CPU cho build/load, vLLM ở venv riêng.
+host dùng kernel CPU cho build/load, vLLM ở venv riêng. Notebook 04 cài trực tiếp
+vào Python Kaggle, giữ Torch/Torchvision có sẵn và chạy Detic bằng process mới.
 
 Notebook 04 đặt `MPLBACKEND=Agg` cho process Detic để không kế thừa backend
 `matplotlib_inline` của kernel Kaggle. Nếu môi trường đã cài xong nhưng preflight
@@ -316,7 +317,7 @@ API và tiến trình vLLM do cell khởi động. Kiểm thử local helpers b�
 chạy Drive/GPU thật trên Kaggle.
 
 
-Notebook 04 dùng `requirements-objects.txt`, workspace `/kaggle/working/ers/04-objects-detic` và venv Python 3.12 riêng. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
+Notebook 04 cài `requirements-objects.txt` trực tiếp vào Python Kaggle, không tạo venv hay cài thêm bộ Torch/CUDA. Detectron2 được build với Torch/Torchvision hiện có; constraints giữ nguyên hai phiên bản này khi cài dependency. Workspace `/kaggle/working/ers/04-objects-detic` chứa source, model, data và log. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
 
 ### Gói hierarchical có sẵn index
 
