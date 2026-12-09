@@ -63,6 +63,9 @@ Cell tải input của notebook 04 dùng `DOWNLOAD_WORKERS=3`: tải và giải 
 keyframe song song cho hết range, rồi mới tải map song song và validate từng video.
 Mỗi phase có progress riêng, cập nhật khi một video hoàn tất.
 
+Cell chuẩn bị model và extraction của notebook 04 in nối tiếp toàn bộ log ngay
+trong output, giữ progress bar và file log đầy đủ; không giới hạn 16 dòng/panel.
+
 Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
 thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,

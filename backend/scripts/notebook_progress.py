@@ -13,15 +13,17 @@ _LEGACY_BAR = re.compile(r"^(.*?):\s*\d+%\|.*?\|\s*(\d+)/(\d+)")
 
 
 class NotebookOutput:
-    def __init__(self, log_path):
-        import ipywidgets as widgets
-        from IPython.display import display
-
+    def __init__(self, log_path, *, plain_logs=False):
         self.path = Path(log_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.panel = widgets.Output(layout={"height": "260px", "overflow": "auto"})
+        self.plain_logs = plain_logs
         self.bars, self.lines = {}, deque(maxlen=16)
-        display(self.panel)
+        if not plain_logs:
+            import ipywidgets as widgets
+            from IPython.display import display
+
+            self.panel = widgets.Output(layout={"height": "260px", "overflow": "auto"})
+            display(self.panel)
 
     def show(self, line):
         from IPython.display import clear_output
@@ -56,7 +58,11 @@ class NotebookOutput:
             bar.set_description(item["desc"], refresh=False)
             bar.update(max(0, item["n"] - bar.n))
             return
-        self.lines.append(item.get("message", line) if item else line)
+        message = item.get("message", line) if item else line
+        if self.plain_logs:
+            print(message, flush=True)
+            return
+        self.lines.append(message)
         with self.panel:
             clear_output(wait=True)
             print("\n".join(self.lines))
@@ -69,15 +75,15 @@ class NotebookOutput:
             self.show(part)
 
 
-def output_for(log_path):
-    key = str(Path(log_path).resolve())
+def output_for(log_path, *, plain_logs=False):
+    key = (str(Path(log_path).resolve()), plain_logs)
     if key not in _PANELS:
-        _PANELS[key] = NotebookOutput(log_path)
+        _PANELS[key] = NotebookOutput(log_path, plain_logs=plain_logs)
     return _PANELS[key]
 
 
-def run_logged(command, cwd, env, log_path):
-    output = output_for(log_path)
+def run_logged(command, cwd, env, log_path, *, plain_logs=False):
+    output = output_for(log_path, plain_logs=plain_logs)
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     pending = ""
     with Path(log_path).open("a", encoding="utf-8") as log:

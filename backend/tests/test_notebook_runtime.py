@@ -86,6 +86,23 @@ class NotebookRuntimeTests(unittest.TestCase):
 
 
 class NotebookOutputTests(unittest.TestCase):
+    def test_plain_logs_keep_every_line_without_clearing_output(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from scripts.notebook_progress import NotebookOutput
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = NotebookOutput(Path(temp) / "extraction.log", plain_logs=True)
+            with patch("IPython.display.clear_output") as clear:
+                with redirect_stdout(io.StringIO()) as stream:
+                    for i in range(30):
+                        output.show(f"frame {i}")
+            clear.assert_not_called()
+            self.assertEqual(
+                stream.getvalue().splitlines(), [f"frame {i}" for i in range(30)]
+            )
+
     def test_reuses_one_bar_and_bounds_logs_after_next_video(self):
         from collections import deque
         from contextlib import nullcontext
@@ -109,6 +126,7 @@ class NotebookOutputTests(unittest.TestCase):
                 self.n += amount
 
         output = NotebookOutput.__new__(NotebookOutput)
+        output.plain_logs = False
         output.bars, output.lines, output.panel = {}, deque(maxlen=16), nullcontext()
         factory = Mock(side_effect=Bar)
         with (
