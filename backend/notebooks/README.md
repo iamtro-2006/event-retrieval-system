@@ -59,6 +59,10 @@ Notebook 04 đặt `MPLBACKEND=Agg` cho process Detic để không kế thừa b
 lỗi backend, đặt `ENV["MPLBACKEND"] = "Agg"` rồi chạy lại `scripts.setup_detic`;
 không cần cài lại toàn bộ thư viện.
 
+Cell tải input của notebook 04 dùng `DOWNLOAD_WORKERS=3`: tải và giải nén ZIP
+keyframe song song cho hết range, rồi mới tải map song song và validate từng video.
+Mỗi phase có progress riêng, cập nhật khi một video hoàn tất.
+
 Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
 thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,
