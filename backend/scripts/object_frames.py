@@ -1,6 +1,5 @@
-"""Batch Detic inference with one bounded CPU mask/color/writer job per GPU worker."""
+"""Detect a complete video first, then postprocess lossless disk-spooled masks."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 from pathlib import Path
@@ -51,7 +50,7 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
     for (frame, image, started), prediction in zip(jobs, instances):
         key = int(frame["keyframe_id"])
         filtered_at = time.perf_counter()
-        detections = list(extractor.filter_instances(prediction, image.size))
+        detections = list(extractor.filter_arrays(**prediction, image_size=image.size))
         filter_seconds = time.perf_counter() - filtered_at
         colors_started = time.perf_counter()
         rgb = np.asarray(image)
@@ -100,7 +99,7 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
         temporary.replace(output)
         detected += len(objects)
         log.info(
-            "%s/%06d SAVED | objects=%d filter=%.2fs colors+write=%.2fs total=%.2fs | %s",
+            "%s/%06d SAVED | objects=%d filter=%.2fs colors+write=%.2fs cpu_total=%.2fs | %s",
             video,
             key,
             len(objects),
@@ -110,6 +109,41 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
             output.name,
         )
     return len(jobs), detected
+
+
+def spool_prediction(path, prediction):
+    """Bit-pack boolean masks losslessly; do not filter, color or encode PNG here."""
+    masks = prediction.pred_masks.numpy()
+    if masks.dtype != np.bool_:
+        raise ValueError("Expected boolean Detic masks for lossless bit packing")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".partial")
+    with temporary.open("wb") as stream:
+        np.savez(
+            stream,
+            boxes=prediction.pred_boxes.tensor.numpy(),
+            scores=prediction.scores.numpy(),
+            classes=prediction.pred_classes.numpy(),
+            packed_masks=np.packbits(masks, axis=-1),
+            mask_shape=np.asarray(masks.shape),
+        )
+    temporary.replace(path)
+
+
+def load_prediction(path):
+    with np.load(path, allow_pickle=False) as stored:
+        shape = tuple(int(value) for value in stored["mask_shape"])
+        masks = np.unpackbits(stored["packed_masks"], axis=-1, count=shape[-1]).view(
+            np.bool_
+        )
+        if masks.shape != shape:
+            raise ValueError(f"Invalid intermediate mask shape: {path}")
+        return dict(
+            boxes=stored["boxes"],
+            scores=stored["scores"],
+            classes=stored["classes"],
+            masks=masks,
+        )
 
 
 def process_video_frames(
@@ -123,81 +157,88 @@ def process_video_frames(
     create_extractor,
     inference_batch_size,
 ):
-    """At most one CPU batch running and one new inference batch in memory."""
+    """No mask dedupe, KMeans or final writes until all video inference is done."""
     if inference_batch_size < 1:
         raise ValueError("inference_batch_size must be positive")
     remaining = []
     cached = created = detected = 0
+    spool = root / "object_spool" / dataset / video
     with bar(
         total=len(frames), desc=f"{video} saved keyframes", position=1, unit="image"
     ) as completed:
         for frame in frames:
             if cached_frame(root, dataset, video, frame):
+                (spool / f"{int(frame['keyframe_id']):06d}.npz").unlink(missing_ok=True)
                 cached += 1
                 completed.update(1)
             else:
                 remaining.append(frame)
         if not remaining:
+            if spool.exists() and not any(spool.iterdir()):
+                spool.rmdir()
             return extractor, created, cached, detected
         if extractor is None:
             extractor = create_extractor()
-        pending = None
-
-        def finish():
-            nonlocal pending, created, detected
-            if pending is not None:
-                count, objects = pending.result()
-                created += count
-                detected += objects
-                completed.update(count)
-                pending = None
-
-        with ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="object-writer"
-        ) as writer:
+        log.info(
+            "%s DETECT VIDEO START | %d frames | batch=%d",
+            video,
+            len(remaining),
+            inference_batch_size,
+        )
+        with bar(
+            total=len(remaining), desc=f"{video} GPU detect", position=3, unit="image"
+        ) as inferred:
             for start in range(0, len(remaining), inference_batch_size):
-                if pending is not None and pending.done():
-                    finish()
-                jobs = []
-                for frame in remaining[start : start + inference_batch_size]:
-                    started = time.perf_counter()
+                batch = remaining[start : start + inference_batch_size]
+                images = []
+                for frame in batch:
                     key = int(frame["keyframe_id"])
                     with Image.open(
                         root / "keyframes" / dataset / video / f"{key:06d}.jpg"
                     ) as source:
-                        image = source.convert("RGB")
-                    jobs.append((frame, image, started))
-                log.info(
-                    "%s BATCH START | %d frames, first=%06d",
-                    video,
-                    len(jobs),
-                    int(jobs[0][0]["keyframe_id"]),
-                )
-                predictions = extractor.predict_batch([job[1] for job in jobs])
-                if len(predictions) != len(jobs):
+                        images.append(source.convert("RGB"))
+                predictions = extractor.predict_batch(images)
+                if len(predictions) != len(batch):
                     raise RuntimeError("Detic returned a different batch image count")
-                # Do not enqueue another CPU job until the previous one has finished.
-                # GPU work above overlaps that previous job; slow disk/colors apply backpressure.
-                waiting = time.perf_counter()
-                finish()
-                wait_seconds = time.perf_counter() - waiting
-                if wait_seconds >= 0.1:
-                    log.info(
-                        "%s CPU writer wait=%.2fs (queue remains bounded)",
-                        video,
-                        wait_seconds,
-                    )
-                pending = writer.submit(
-                    write_batch,
-                    root,
-                    dataset,
+                spool_started = time.perf_counter()
+                for frame, prediction in zip(batch, predictions):
+                    key = int(frame["keyframe_id"])
+                    spool_prediction(spool / f"{key:06d}.npz", prediction)
+                log.info(
+                    "%s RAW SPOOL | frames=%d disk_write=%.2fs",
                     video,
-                    jobs,
-                    predictions,
-                    extractor,
-                    cfg,
-                    labels,
+                    len(batch),
+                    time.perf_counter() - spool_started,
                 )
-                del jobs, predictions
-            finish()
+                inferred.update(len(batch))
+                del images, predictions, prediction
+        log.info("%s DETECT VIDEO COMPLETE | starting CPU postprocess", video)
+        for frame in remaining:
+            started = time.perf_counter()
+            key = int(frame["keyframe_id"])
+            path = spool / f"{key:06d}.npz"
+            prediction = load_prediction(path)
+            with Image.open(
+                root / "keyframes" / dataset / video / f"{key:06d}.jpg"
+            ) as source:
+                image = source.convert("RGB")
+            count, objects = write_batch(
+                root,
+                dataset,
+                video,
+                [(frame, image, started)],
+                [prediction],
+                extractor,
+                cfg,
+                labels,
+            )
+            created += count
+            detected += objects
+            completed.update(count)
+            # Delete intermediates only after the final JSON and masks were written.
+            path.unlink()
+            del prediction, image
+        if spool.exists() and not any(spool.iterdir()):
+            spool.rmdir()
+        log.info("%s CPU POSTPROCESS COMPLETE", video)
     return extractor, created, cached, detected

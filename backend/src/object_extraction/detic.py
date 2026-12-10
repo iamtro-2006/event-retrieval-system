@@ -289,10 +289,17 @@ class DeticExtractor:
 
     def filter_instances(self, instances, image_size):
         """CPU mask validation/deduplication; does not invoke or mutate the model."""
-        boxes = instances.pred_boxes.tensor.numpy()
-        scores = instances.scores.numpy()
-        classes = instances.pred_classes.numpy()
-        masks = instances.pred_masks.numpy().astype(bool, copy=False)
+        yield from self.filter_arrays(
+            instances.pred_boxes.tensor.numpy(),
+            instances.scores.numpy(),
+            instances.pred_classes.numpy(),
+            instances.pred_masks.numpy(),
+            image_size,
+        )
+
+    def filter_arrays(self, boxes, scores, classes, masks, image_size):
+        """Filter losslessly spooled CPU arrays with the same instance rules."""
+        masks = masks.astype(bool, copy=False)
         if len({len(boxes), len(scores), len(classes), len(masks)}) != 1:
             raise RuntimeError("Detic returned inconsistent instance arrays")
         width, height = image_size

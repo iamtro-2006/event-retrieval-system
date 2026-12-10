@@ -1,9 +1,9 @@
-"""CPU integration checks for microbatch tails, bounded overlap and atomic outputs."""
+"""CPU checks for full-video detection barriers, lossless mask spooling and atomic outputs."""
 
 import json
 from pathlib import Path
 import tempfile
-import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +12,25 @@ from PIL import Image
 
 from scripts import object_frames as frames
 from src.object_extraction.schema import validate
+from src.object_extraction.detic import DeticExtractor
+
+
+def raw_instances(size, count=1):
+    width, height = size
+
+    def tensor(array):
+        return SimpleNamespace(numpy=lambda: array)
+
+    masks = np.zeros((count, height, width), dtype=bool)
+    masks[:, :4, :4] = True
+    return SimpleNamespace(
+        pred_boxes=SimpleNamespace(
+            tensor=tensor(np.tile([0.0, 0.0, 4.0, 4.0], (count, 1)))
+        ),
+        scores=tensor(np.full(count, 0.9, dtype=np.float32)),
+        pred_classes=tensor(np.zeros(count, dtype=np.int64)),
+        pred_masks=tensor(masks),
+    )
 
 
 class Bar:
@@ -61,67 +80,37 @@ class ObjectFrameTests(unittest.TestCase):
                 4,
             )
 
-    def test_gpu_overlaps_cpu_but_does_not_build_an_unbounded_queue(self):
-        first_cpu = threading.Event()
-        release_cpu = threading.Event()
-        second_gpu = threading.Event()
-        third_gpu = threading.Event()
-        batch_sizes = []
-        failures, result = [], []
+    def test_complete_video_detection_precedes_all_cpu_postprocessing(self):
+        batch_sizes, events = [], []
         test = self
 
         class Extractor:
+            threshold, minimum_mask_pixels, duplicate_mask_iou, max_detections = (
+                0.355,
+                16,
+                0.9,
+                300,
+            )
+            labels = ["person"]
+
             def predict_batch(self, images):
                 batch_sizes.append(len(images))
-                if len(batch_sizes) == 2:
-                    test.assertTrue(first_cpu.wait(5))
-                    second_gpu.set()
-                elif len(batch_sizes) == 3:
-                    third_gpu.set()
-                return [len(batch_sizes)] * len(images)
+                events.append("GPU")
+                return [raw_instances(image.size) for image in images]
 
-            def filter_instances(self, prediction, size):
-                if prediction == 1:
-                    first_cpu.set()
-                    if not release_cpu.wait(5):
-                        raise TimeoutError("Test CPU writer was not released")
-                yield dict(
-                    label="person",
-                    score=0.9,
-                    bbox=[0.0, 0.0, 8.0, 8.0],
-                    mask=np.ones((size[1], size[0]), dtype=bool),
-                )
+            def filter_arrays(self, **kwargs):
+                test.assertEqual(batch_sizes, [4, 4, 2])
+                events.append("CPU")
+                yield from DeticExtractor.filter_arrays(self, **kwargs)
 
         extractor = Extractor()
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             records = self.fixture(root, 10)
-
-            def run():
-                try:
-                    result.append(self.run_frames(root, records, extractor))
-                except BaseException as exc:
-                    failures.append(exc)
-
-            worker = threading.Thread(target=run)
-            worker.start()
-            try:
-                self.assertTrue(
-                    second_gpu.wait(5), "GPU did not overlap the blocked CPU writer"
-                )
-                self.assertFalse(
-                    third_gpu.wait(0.1),
-                    "GPU ran ahead while the previous CPU batch was blocked",
-                )
-                self.assertEqual(batch_sizes, [4, 4])
-            finally:
-                release_cpu.set()
-                worker.join(timeout=10)
-            self.assertFalse(worker.is_alive())
-            if failures:
-                raise failures[0]
+            result = self.run_frames(root, records, extractor)
             self.assertEqual(batch_sizes, [4, 4, 2])
-            self.assertEqual(result[0][1:], (10, 0, 10))
+            self.assertEqual(events, ["GPU"] * 3 + ["CPU"] * 10)
+            self.assertEqual(result[1:], (10, 0, 10))
             for i in range(10):
                 document = validate(
                     json.loads(
@@ -133,8 +122,8 @@ class ObjectFrameTests(unittest.TestCase):
                 with Image.open(root / document["objects"][0]["mask"]) as mask:
                     self.assertEqual(mask.size, (8, 8))
             self.assertFalse(list(root.rglob("*.partial")))
+            self.assertFalse((root / "object_spool/V3C/00001").exists())
 
-            # Resuming skips cached frames without creating a model or predicting again.
             def unexpected():
                 raise AssertionError("Cached frames should not reload the model")
 
@@ -143,12 +132,54 @@ class ObjectFrameTests(unittest.TestCase):
             )
             self.assertEqual(batch_sizes, [4, 4, 2])
 
+    def test_mask_spool_is_lossless_for_odd_width_and_empty_predictions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "raw.npz"
+            for count in (0, 1, 3):
+                original = raw_instances((13, 7), count)
+                frames.spool_prediction(path, original)
+                restored = frames.load_prediction(path)
+                np.testing.assert_array_equal(
+                    restored["masks"], original.pred_masks.numpy()
+                )
+                np.testing.assert_array_equal(
+                    restored["boxes"], original.pred_boxes.tensor.numpy()
+                )
+                self.assertEqual(restored["masks"].dtype, np.bool_)
+                with np.load(path, allow_pickle=False) as stored:
+                    self.assertEqual(stored["packed_masks"].shape, (count, 7, 2))
+
+    def test_gpu_failure_preserves_spool_without_starting_cpu(self):
+        class Extractor:
+            calls = 0
+
+            def predict_batch(self, images):
+                self.calls += 1
+                if self.calls == 2:
+                    raise RuntimeError("CUDA OOM fixture")
+                return [raw_instances(image.size) for image in images]
+
+            def filter_arrays(self, **kwargs):
+                raise AssertionError(
+                    "CPU must not start before GPU completes the video"
+                )
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            records = self.fixture(root, 5)
+            with self.assertRaisesRegex(RuntimeError, "CUDA OOM"):
+                self.run_frames(root, records, Extractor())
+            self.assertEqual(
+                len(list((root / "object_spool/V3C/00001").glob("*.npz"))), 4
+            )
+            self.assertFalse(list((root / "objects").rglob("*.json")))
+
     def test_writer_failure_keeps_source_and_propagates(self):
         class Extractor:
             def predict_batch(self, images):
-                return [None] * len(images)
+                return [raw_instances(image.size) for image in images]
 
-            def filter_instances(self, prediction, size):
+            def filter_arrays(self, **kwargs):
                 raise OSError("mask write failed")
 
         with tempfile.TemporaryDirectory() as temp:
@@ -158,6 +189,9 @@ class ObjectFrameTests(unittest.TestCase):
                 self.run_frames(root, records, Extractor())
             self.assertEqual(len(list((root / "keyframes/V3C/00001").glob("*.jpg"))), 5)
             self.assertFalse(list((root / "objects").rglob("*.json")))
+            self.assertEqual(
+                len(list((root / "object_spool/V3C/00001").glob("*.npz"))), 5
+            )
 
 
 if __name__ == "__main__":

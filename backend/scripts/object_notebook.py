@@ -224,7 +224,8 @@ def clean_video(data, dataset, video):
         raise ValueError("Invalid video identity for cleanup")
     root = Path(data).resolve()
     paths = [
-        root / kind / dataset / video for kind in ("keyframes", "objects", "masks")
+        root / kind / dataset / video
+        for kind in ("keyframes", "objects", "masks", "object_spool")
     ]
     paths.append(root / "map_data/map_keyframe" / dataset / f"{video}.csv")
     resolved = [path.resolve() for path in paths]
