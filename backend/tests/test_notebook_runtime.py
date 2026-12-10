@@ -12,6 +12,34 @@ from scripts.notebook_runtime import NotebookRuntime, unpack_keyframes
 
 
 class NotebookRuntimeTests(unittest.TestCase):
+    def test_parallel_transfer_failure_prints_stderr_and_keeps_full_log(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import redirect_stdout
+        import io
+        import subprocess
+        import sys
+
+        self.runtime.stage = "download-keyframes"
+        with redirect_stdout(io.StringIO()) as output:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(
+                    NotebookRuntime.run,
+                    self.runtime,
+                    [
+                        sys.executable,
+                        "-c",
+                        'import sys; print("directory not found fixture", file=sys.stderr); sys.exit(3)',
+                    ],
+                )
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    future.result()
+        self.assertEqual(error.exception.returncode, 3)
+        self.assertIn("directory not found fixture", output.getvalue())
+        self.assertIn(
+            "directory not found fixture",
+            (self.runtime.logs / "download-keyframes.log").read_text(),
+        )
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

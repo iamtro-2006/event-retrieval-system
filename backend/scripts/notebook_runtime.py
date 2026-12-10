@@ -66,6 +66,19 @@ class NotebookRuntime:
                 (self.logs / f"{self.stage}.log").open("a", encoding="utf-8") as log,
             ):
                 log.write((result.stdout or "") + (result.stderr or ""))
+                if check and result.returncode:
+                    print(
+                        f"[{self.stage}] Command failed (exit {result.returncode}); output:",
+                        flush=True,
+                    )
+                    print(
+                        (
+                            result.stderr
+                            or result.stdout
+                            or "No subprocess error output"
+                        ).strip(),
+                        flush=True,
+                    )
             if check:
                 result.check_returncode()
             return result
