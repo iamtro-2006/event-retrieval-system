@@ -160,6 +160,9 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
         gate = asyncio.Event()
         calls = []
         async def bridge(cwd, tools, message, history, model):
+            if getattr(tools, "is_answer_only", False):
+                yield {"type": "delta", "text": "Đã chạy các cách tìm phù hợp với yêu cầu; kết quả từng cách đã hiển thị."}
+                return
             data, _ = tools.execute('register_plans', {'plans': [
                 {'label': 'first', 'query': 'car'}, {'label': 'second', 'query': 'door'}]})
             yield {'type': 'plans', **data}

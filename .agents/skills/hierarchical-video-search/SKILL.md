@@ -70,6 +70,31 @@ Use the mode/action-specific registered schema; do not fill unrelated fields wit
 | Pool references | selected_pool_id is the UI's context; parent_pool_id is plan lineage; scope_pool_id restricts scope; load.pool_id loads saved input; step.inputs contains earlier step IDs |
 
 OCR and object filters can refine any frame pool regardless of its retrieval source. Map segment pools to frames first. filter/score/rank/rerank do not accept a candidate limit; use select explicitly. Missing fields or incompatible weights are errors, not permission to relax the user's constraints. Each completed plan publishes its pool immediately; continue remaining queued strategies without withholding completed results.
+## Interpret intent before choosing a timeline search
+
+Identify the requested result unit before planning: one shot/segment containing an
+interaction, or separate event keyframes matched in chronological order. Choose
+from that intent and available sources, not merely from a word such as then.
+
+- Lowercase `then` is ordinary language inside a scene/shot description. Preserve
+  it in a query such as "a person picks up a cup then drinks". When the user wants
+  the progression in one shot, use shot retrieval (or an appropriate shot-context
+  pipeline) if available. Do not automatically rewrite it to uppercase THEN or
+  split it into temporal keyframe events. Natural words like "rồi" work the same way.
+- Uppercase `THEN` used as the search connector explicitly separates events for
+  ordered keyframe retrieval: "person picks up a cup THEN person drinks" requests
+  a sequence with a representative keyframe for each event. Preserve those event
+  boundaries and use the dedicated temporal strategy when supported.
+- The user's explicit intent takes priority: a natural-language request for
+  separate ordered event frames may be encoded using THEN even if their prose
+  used lowercase then. A literal quoted word THEN in an OCR/text clue is not by
+  itself a request to split visual events. Do not force shot/temporal from casing
+  alone when the user clearly requests another result unit.
+- Shot embeddings can retrieve descriptions containing internal progression;
+  similarity alone does not verify the internal order or exact action times.
+  Ordered-event matching and one-shot retrieval provide different evidence.
+  Respect requested scope, duration and event constraints in either case.
+
 ## Multi-query and temporal syntax
 
 For mode=temporal, write query with uppercase THEN between ordered events and uppercase AND between multiple descriptions of the same event. A AND B THEN C AND D means two events: [A, B] followed by [C, D]. Score each event's descriptions with the registered multi-query policy, then match the event sequence; AND is not a mandatory object/OCR conjunction. Any event may contain multiple AND clauses.
@@ -190,7 +215,7 @@ Example alternatives for "a person opening a black car door near a COFFEE sign":
 
 ## Temporal tasks also use multi-plan retrieval
 
-For a task such as "a person approaches a car, opens its door, then drives away":
+When the user wants separate ordered event frames, for example "person approaches a car THEN person opens its door THEN car drives away":
 - Dedicated sequence plan: mode=temporal with the ordered events and requested duration limits.
 - Whole-scene semantic plan: retrieve visual candidates for the described interaction.
 - Event/clue semantic plans: search "person beside a car", "person opening a car door", or another distinctive event clue independently; multi-query is also available.
@@ -234,6 +259,28 @@ Every selected source with no linked/indexed segment for that frame contributes 
 Normalize source weights once for the plan, then fuse visual/context with fixed weights. OCR BM25 and object detector confidences are not embedding relevance and must not be fused directly. Reranker scores remain separate.
 
 ## User-facing updates
+
+For each search turn, end with 2-4 short Vietnamese sentences tied to that exact
+request: (1) briefly restate the target/intent, (2) name the search method actually
+used and give one short public reason for choosing it, (3) report the actual outcome
+or next useful action. Explain only the main strategy and a materially different
+alternative; do not narrate every tool/step or expose internal reasoning. This is
+a brief explanation of the decision, not a reasoning transcript.
+
+Examples of tone (adapt to actual executed plans and returned evidence):
+- One-shot intent: "Bạn muốn một đoạn có cảnh cầm cốc rồi uống. Tôi tìm theo shot
+  để giữ diễn tiến trong cùng đoạn; các ứng viên đã được đưa lên bảng kết quả."
+- Separate-event intent: "Bạn muốn hai mốc: cầm cốc THEN uống. Tôi tìm chuỗi
+  keyframe theo thứ tự để mỗi sự kiện có một mốc riêng; kết quả nằm trong pool
+  chuỗi sự kiện." Do not claim verified order if only clue/shot searches ran.
+
+A final message must follow the plans' actual completion and use returned counts,
+statuses and evidence. Never end with a bare "Đã tìm xong", a generic invitation,
+or an unrelated canned answer. Do not claim a method was used merely because it
+was proposed, or claim that all plans succeeded when any failed. If the host
+finishes queued plans after an early reply, its answer-only phase refreshes the
+final explanation from the completed outcomes; do not start more searches there.
+Plain conversation needs no search summary or unnecessary tools.
 
 Reply concisely with the result or next useful action. Do not repeatedly announce that you have not inspected images, or add routine uncertainty disclaimers. Explain a material missing source, failed filter or rerank fallback once when it affects the result. Keep internal tool names, UUIDs and raw JSON out of ordinary chat; the client offers technical details separately.
 

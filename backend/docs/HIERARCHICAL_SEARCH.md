@@ -337,6 +337,26 @@ ordering/duration contract; semantic or multi-query relevance alone is not proof
 of that order or duration. Keep the full temporal goal for final assessment and
 label clue/event candidates separately from ordered-sequence results.
 
+Intent precedes temporal syntax. Lowercase `then`/"rồi" may describe progression
+inside one shot and stays in that shot query; it does not force separate keyframe
+events. Use direct shot or a supported shot-context pipeline when the requested
+unit is one segment. Uppercase `THEN` as a search connector requests separated
+ordered events/keyframes. An explicit natural-language request for separate event
+frames can be encoded with THEN; a quoted OCR word THEN is not a visual connector
+by itself. Shot similarity is candidate evidence, not verification of internal
+chronology. Do not rewrite ordinary then into THEN just because a scene has
+several actions. The existing case-sensitive parser remains unchanged.
+
+Search replies must briefly connect the user's query/intent to the method
+actually executed and explain why it fits, then state the actual outcome (2-4
+short Vietnamese sentences). No generic completion-only text, tool trace, hidden
+reasoning transcript or invented chronology. If the host drains queued plans
+after the model ends early, it makes a tool-free answer-only turn over the final
+statuses/counts/step evidence, and replaces the premature chat text. Pools still
+publish immediately. The completed assistant explanation is kept alongside the
+user message in bounded session history for follow-up intent/feedback. Plain
+chat does not require search tools.
+
 Temporal `query` uses case-sensitive `THEN` between events and `AND` between
 descriptions within an event: `A AND B THEN C AND D` parses as `[[A, B], [C, D]]`.
 Each event uses multi-query scoring; sequence matching returns a representative

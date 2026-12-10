@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CarFront, ChevronRight, Circle, CircleAlert, CircleCheck, Image, LoaderCircle, Pause, Plus, ScanText, Sparkles, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
-import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline } from "../utils/agentActivity";
+import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline, assistantText } from "../utils/agentActivity";
 import { mergePlans, planProgress } from "../utils/agentPools";
 import AssistantMarkdown from "./AssistantMarkdown";
 import "./AgentChat.css";
@@ -247,7 +247,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             });
           }
           else if (event.type === "status") setPhase(phaseTitle(event.message));
-          else if (event.type === "delta") updateAssistant((item) => ({ ...item, text: item.text + event.text }));
+          else if (event.type === "delta") updateAssistant((item) => ({ ...item,
+            text: assistantText(item.text, event) }));
           else if (event.type === "tool_start") {
             setPhase(toolTitle(event.name));
             updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));

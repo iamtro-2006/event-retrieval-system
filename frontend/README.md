@@ -10,6 +10,12 @@ Chữ cố định trên UI dùng tiếng Anh: nút, tiêu đề, tooltip, trạ
 do frontend tạo. Nội dung người dùng, query, tên plan và phản hồi agent giữ nguyên
 ngôn ngữ của nội dung; không đổi hướng dẫn ngôn ngữ của planner chỉ để dịch UI.
 
+Agent giải thích ngắn ý định query, cách tìm thực sự đã chạy và lý do chọn, rồi
+nêu kết quả. `then` thường có thể nằm trong một mô tả shot; `THEN` hoa dùng làm
+connector tách event/keyframe theo thứ tự. Khi backend chạy nốt plan sau câu trả
+lời sớm, sự kiện `delta` với `replace=true` thay câu kết bằng giải thích cập nhật,
+không thêm một câu kết cũ và mới nối nhau; các pool vẫn hiển thị ngay khi xong.
+
 - Lưới kết quả cố định 8 cột, không có thanh chỉnh số cột. Kết quả sequence
   Temporal/ASR/Shot có Group view (nhóm theo video) và Flat view (sequence theo
   thứ hạng ở trái, preview video ở phải). Preview dùng chung player/dải keyframe

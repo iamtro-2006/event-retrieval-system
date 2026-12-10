@@ -770,10 +770,16 @@ async def chat(payload: ChatRequest, request: Request):
                     'Use it as parent only if the user asks to refine, continue, or give feedback on that pool; '
                     'otherwise create independent search plans. '
                     f'Attached search images: {len(images)}.')
+                turn_plan_offset = len(session['plans'])
+                assistant_text = []
                 async for event in stream_codex(ROOT, tools, text, session['history'], payload.model):
+                    if event.get('type') == 'delta':
+                        assistant_text.append(event.get('text', ''))
                     await queue.put(event)
                 # Finish queued strategies even if the model ends after publishing the first pool.
+                host_finished_queue = False
                 while any(p['status']=='queued' for p in session['plans']):
+                    host_finished_queue = True
                     await queue.put({'type': 'tool_start', 'name': 'run_next_plan', 'arguments': {}})
                     try:
                         data, _ = await asyncio.to_thread(tools.execute, 'run_next_plan', {})
@@ -783,7 +789,22 @@ async def chat(payload: ChatRequest, request: Request):
                     await queue.put({'type': 'tool_end', 'name': 'run_next_plan', 'count': data.get('count'),
                         'success': data.get('status') == 'completed', 'error': data.get('error')})
                     await queue.put({'type': 'pool', **data})
-                session['history'] = (session['history'] + [{'role': 'user', 'text': payload.message}])[-16:]
+                if host_finished_queue:
+                    from src.api.agent_answer import SearchAnswerTools
+                    answer_tools = SearchAnswerTools(tools, payload.message, session['plans'][turn_plan_offset:])
+                    explanation = []
+                    async for event in stream_codex(ROOT, answer_tools, answer_tools.prompt(), session['history'], payload.model):
+                        if event.get('type') == 'delta':
+                            explanation.append(event.get('text', ''))
+                    final_text = ''.join(explanation).strip()
+                    if not final_text:
+                        raise RuntimeError('Search pools completed, but the final explanation was empty')
+                    assistant_text = [final_text]
+                    await queue.put({'type': 'delta', 'text': final_text, 'replace': True})
+                messages = [{'role': 'user', 'text': payload.message}]
+                if ''.join(assistant_text).strip():
+                    messages.append({'role': 'assistant', 'text': ''.join(assistant_text)})
+                session['history'] = (session['history'] + messages)[-16:]
                 save(session)
         except asyncio.CancelledError:
             for p in session['plans']:

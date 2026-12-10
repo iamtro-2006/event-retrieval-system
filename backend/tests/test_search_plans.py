@@ -23,6 +23,9 @@ class SearchPlanTests(unittest.TestCase):
 
     def test_sequential_pools_persist_and_feedback_does_not_replace_parent(self):
         async def bridge(cwd, tools, message, history, model):
+            if getattr(tools, "is_answer_only", False):
+                yield {"type": "delta", "text": "Đã chạy các cách tìm phù hợp với yêu cầu; kết quả từng cách đã hiển thị."}
+                return
             data, _ = tools.execute('register_plans', {'plans':[
                 {'label':'first','query':'first','mode':'caption'},
                 {'label':'second','query':'second','mode':'asr'}]})

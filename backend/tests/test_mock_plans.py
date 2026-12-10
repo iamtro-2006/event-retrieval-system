@@ -73,6 +73,9 @@ class MockPlanTests(unittest.TestCase):
 
     def test_multi_plan_pools_restore_and_refine_without_expansion(self):
         async def bridge(cwd, tools, message, history, model):
+            if getattr(tools, "is_answer_only", False):
+                yield {"type": "delta", "text": "Đã chạy các cách tìm phù hợp với yêu cầu; kết quả từng cách đã hiển thị."}
+                return
             batch = [{'query': 'car', 'label': 'Full scene', 'top_k': 4},
                      {'query': 'door', 'label': 'Action clue', 'top_k': 3}]
             if tools.session.get('selected_pool_id'):
@@ -131,6 +134,9 @@ class MockPlanTests(unittest.TestCase):
         image = io.BytesIO()
         Image.new('RGB', (24, 16), 'blue').save(image, format='PNG')
         async def bridge(cwd, tools, message, history, model):
+            if getattr(tools, "is_answer_only", False):
+                yield {"type": "delta", "text": "Đã chạy các cách tìm phù hợp với yêu cầu; kết quả từng cách đã hiển thị."}
+                return
             self.assertEqual(len(tools.image_paths), 1)
             data, _ = tools.execute('register_plans', {'plans': [
                 {'mode': 'semantic', 'query': 'add a red hat', 'top_k': 3}]})

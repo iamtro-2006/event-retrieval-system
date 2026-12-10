@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { streamAgentChat } from "../src/api/agentAPI.js";
+import { assistantText } from "../src/utils/agentActivity.js";
 
 function mockFetch(t, text, { status = 200, bytewise = false } = {}) {
   const previous = globalThis.fetch;
@@ -21,6 +22,26 @@ test("chat protocol preserves Vietnamese UTF-8 across split network chunks", asy
   const events = [];
   await streamAgentChat({ message: "test", dataset: "lhe" }, { onEvent: (event) => events.push(event) });
   assert.deepEqual(events, expected);
+});
+
+test("final explanation replaces premature text after the last published pool", async (t) => {
+  const final = "Bạn cần diễn tiến trong một shot. Tôi tìm theo shot; đã có ứng viên.";
+  const events = [
+    { type: "delta", text: "Đang tìm. " },
+    { type: "delta", text: "Câu trả lời quá sớm." },
+    { type: "pool", id: "last", status: "completed" },
+    { type: "delta", text: final, replace: true },
+    { type: "done" },
+  ];
+  mockFetch(t, events.map(event => JSON.stringify(event)).join("\n"), { bytewise: true });
+  let text = "";
+  const pools = [];
+  await streamAgentChat({}, { onEvent(event) {
+    if (event.type === "delta") text = assistantText(text, event);
+    if (event.type === "pool") pools.push(event.id);
+  } });
+  assert.equal(text, final);
+  assert.deepEqual(pools, ["last"]);
 });
 
 test("a disconnected stream is not reported as a completed chat", async (t) => {
