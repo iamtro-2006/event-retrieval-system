@@ -26,6 +26,44 @@ from src.retrieval.segment_data import SHOT_PROFILE
 
 
 class BackendBundleTests(unittest.TestCase):
+    def test_prepare_mixed_qwen_vectors_is_scoped_atomic_and_idempotent(self):
+        from scripts.backend_bundle import prepare_embeddings
+        from src.embedding_extraction.utils.similarity import truncate_normalize
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = []
+            native = np.arange(1, 2049, dtype=np.float32)
+            target = truncate_normalize(native, 1024)
+            for source in ['keyframe', 'shot', 'asr']:
+                folder = root / VECTOR_ROOT / source / 'V3C/00001'
+                folder.mkdir(parents=True)
+                old, current = folder / '000000.npy', folder / '000001.npy'
+                np.save(old, native)
+                np.save(current, target)
+                paths.extend([old, current])
+            outside = root / VECTOR_ROOT / 'keyframe/V3C/00002/000000.npy'
+            outside.parent.mkdir(parents=True)
+            np.save(outside, native)
+            stamps = {path: path.stat().st_mtime_ns for path in paths[1::2]}
+            summary = prepare_embeddings(root, {'v3c': [1, 1]}, ['shot', 'asr'])
+            self.assertTrue(all(count == {'converted': 1, 'unchanged': 1} for count in summary.values()))
+            for path in paths:
+                np.testing.assert_allclose(np.load(path), target)
+            for path, stamp in stamps.items():
+                self.assertEqual(path.stat().st_mtime_ns, stamp)
+            self.assertEqual(np.load(outside).shape, (2048,))
+            stamps = {path: path.stat().st_mtime_ns for path in paths}
+            summary = prepare_embeddings(root, {'v3c': [1, 1]}, ['shot', 'asr'])
+            self.assertTrue(all(count == {'converted': 0, 'unchanged': 2} for count in summary.values()))
+            self.assertEqual(stamps, {path: path.stat().st_mtime_ns for path in paths})
+            invalid = paths[0]
+            np.save(invalid, np.zeros(2048, dtype=np.float32))
+            original = invalid.read_bytes()
+            with self.assertRaisesRegex(ValueError, '000000.npy'):
+                prepare_embeddings(root, {'v3c': [1, 1]}, ['shot', 'asr'])
+            self.assertEqual(invalid.read_bytes(), original)
+
     def test_parallel_drive_copy_uses_one_process_without_readback(self):
         import io
         from types import SimpleNamespace
@@ -115,7 +153,7 @@ class BackendBundleTests(unittest.TestCase):
                 for ordinal in ordinals:
                     p = data / VECTOR_ROOT / source / "V3C/00001" / f"{ordinal:06d}.npy"
                     p.parent.mkdir(parents=True, exist_ok=True)
-                    np.save(p, np.eye(1, 1024, ordinal, dtype=np.float32)[0])
+                    np.save(p, np.eye(1, 1024 if include_media else 2048, ordinal, dtype=np.float32)[0])
             write(
                 "objects/V3C/00001/extraction.meta",
                 json.dumps({"engine": "detic-swinb-lvis-coco-in21k"}),

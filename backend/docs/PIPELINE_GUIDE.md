@@ -86,6 +86,9 @@ File NPY 2048 đã có được chuyển từng file bằng `convert_embedding_f
 nguyên tử thành 1024 đã normalize; file 1024 hợp lệ không bị ghi lại. File sai
 shape, NaN/Inf, prefix zero hoặc 1024 chưa normalize bị báo lỗi và giữ nguyên.
 Không cần chạy model hay tải ZIP gốc lại. ZIP cache gốc không bị sửa.
+Notebook 08 gọi cùng conversion trước khi build cho keyframe/shot/ASR trong đúng
+dataset/range. Chỉ chuyển bản NPY local đã giải nén; file 1024 hợp lệ không bị ghi
+lại, không upload đè vector nguồn Drive. Có progress và tổng số file chuyển/giữ.
 
 Notebook `09_build_visual_index.ipynb` có thêm cell sau kiểm kê, trước build để
 chuyển file và khôi phục biến từ `inventory.csv` sau restart. Chạy cell này

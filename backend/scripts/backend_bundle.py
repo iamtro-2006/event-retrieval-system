@@ -204,12 +204,49 @@ def validate_sources(root, ranges, sources, *, include_media=True):
                             raise FileNotFoundError(f"Missing object mask: {mask}")
 
 
+def prepare_embeddings(root, ranges, sources):
+    """Migrate downloaded Qwen vectors using the query encoder's prefix policy."""
+    from src.embedding_extraction.utils.similarity import convert_embedding_file
+
+    root = Path(root).resolve()
+    summary = {}
+    for dataset, (start, end) in ranges.items():
+        videos = video_ids(dataset, start, end)
+        for source in dict.fromkeys(["keyframe", *sources]):
+            counts = {"converted": 0, "unchanged": 0}
+            with tqdm(
+                total=len(videos),
+                desc=f"{dataset}/{source}: prepare 1024d",
+                unit="video",
+            ) as progress:
+                for video in videos:
+                    folder = root / VECTOR_ROOT / source / dataset.upper() / video
+                    for path in sorted(folder.glob("*.npy")):
+                        try:
+                            status = convert_embedding_file(path)
+                        except (ValueError, OSError) as exc:
+                            raise ValueError(
+                                f"Cannot prepare Qwen embedding {path}: {exc}"
+                            ) from exc
+                        counts[status] += 1
+                    progress.set_postfix(counts, refresh=False)
+                    progress.update()
+            summary[f"{dataset}/{source}"] = counts
+            print(
+                f"{dataset}/{source}: {counts['converted']} converted 2048→1024; "
+                f"{counts['unchanged']} already 1024 (not rewritten)",
+                flush=True,
+            )
+    return summary
+
+
 def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
     """CPU only: all embeddings are existing NPY inputs; no model server."""
     from src.retrieval.indexer.faiss.index_builder import build_faiss_artifacts
     from src.color_retrieval.extraction import extract_metadata
 
     root = Path(root).resolve()
+    prepare_embeddings(root, ranges, sources)
     if verify:
         validate_sources(root, ranges, sources, include_media=build_color)
     indexing = yaml.safe_load(
