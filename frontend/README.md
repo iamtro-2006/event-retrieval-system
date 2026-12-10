@@ -132,6 +132,17 @@ VITE_MASKS_BASE_URL=http://127.0.0.1:3174/masks
 
 Các loại media có thể dùng host riêng, bao gồm PNG mask qua `VITE_MASKS_BASE_URL`. Mỗi URL trỏ tới thư mục chứa folder dataset; frontend tự ghép `/V3C/` hoặc `/LHE/` rồi tới relative path API trả về (`image_rel_path`, `video_rel_path`, `map_rel_path`). Local API phục vụ `data/keyframes/{V3C,LHE}/`, `data/videos/{V3C,LHE}/`, `data/map_keyframes/{V3C,LHE}/` qua `/keyframes/`, `/videos/`, `/mapkeyframes/` khi các thư mục đó tồn tại lúc khởi động. Ví dụ `data/keyframes/V3C/00001/000001.jpg` có URL `http://127.0.0.1:8000/keyframes/V3C/00001/000001.jpg`. Không dùng đường dẫn ổ đĩa Windows trong trình duyệt. Server video cần phục vụ đúng tên/đuôi file và hỗ trợ HTTP range để tua.
 
+Nếu dùng `http-server` riêng cho media, chạy từ gốc repo:
+
+```powershell
+npx http-server ./data -p 3174 --cors
+```
+
+`--cors` cần cho fetch ảnh Refine/Rerank và PNG mask từ frontend khác port.
+Ảnh vẫn có thể hiển thị bằng thẻ img khi thiếu CORS, nhưng thao tác đọc bytes sẽ
+bị trình duyệt chặn. Frontend chỉ gửi header bỏ trang cảnh báo ngrok cho URL ngrok,
+không gửi header đó tới media localhost.
+
 Nếu một base URL để trống, frontend dùng URL localhost do backend trả về cho loại media đó. Các biến media chọn host theo **loại media**; host được chọn phải chứa dataset đang xem. Cấu hình không tự thử host khác khi server trả 404. Các biến DRES (`VITE_SUBMISSION`, `VITE_TEAM_ID`, `VITE_TEAM_PASSWORD`, `VITE_DRES_EVALUATION_ID`), relay (`VITE_GODMODE_ENDPOINT`), dịch (`VITE_GOOGLE_TRANSLATE`) và debug nằm trong `.env.example`. Mọi giá trị `VITE_*` được đưa vào bundle trình duyệt, nên không đặt bí mật dài hạn ở đó.
 
 

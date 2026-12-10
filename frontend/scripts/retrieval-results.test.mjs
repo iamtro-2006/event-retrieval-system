@@ -129,7 +129,10 @@ test('explicit rerank uploads local candidate bytes in result order', async (t) 
   const previousFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = previousFetch; });
   globalThis.fetch = async (url, options) => {
-    if (url.startsWith('http://local/')) return new Response(url, { headers: { 'Content-Type': 'image/jpeg' } });
+    if (url.startsWith('http://local/')) {
+      assert.equal(options.headers?.['ngrok-skip-browser-warning'], undefined);
+      return new Response(url, { headers: { 'Content-Type': 'image/jpeg' } });
+    }
     assert.ok(url.endsWith('/api/rerank'));
     assert.ok(options.body instanceof FormData);
     assert.equal(options.headers['Content-Type'], undefined);
@@ -145,4 +148,19 @@ test('explicit rerank uploads local candidate bytes in result order', async (t) 
     { video_id: '00001', frame_id: 3, image_url: 'http://local/first.jpg' },
     { video_id: '00001', frame_id: 4, image_url: 'http://local/second.jpg' },
   ] });
+});
+
+test('frame uploads retain the bypass header for ngrok media hosts', async (t) => {
+  const { readFrameImages } = await import('../src/api/mediaUrls.js');
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  globalThis.fetch = async (url, options) => {
+    assert.ok(url.startsWith('https://media.ngrok-free.dev/'));
+    assert.equal(options.headers['ngrok-skip-browser-warning'], 'true');
+    return new Response('jpeg', { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  const images = await readFrameImages('v3c', [{ video_id: '00001', frame_id: 0,
+    image_url: 'https://media.ngrok-free.dev/keyframes/V3C/00001/000000.jpg' }]);
+  assert.equal(images.length, 1);
+  assert.equal(images[0].type, 'image/jpeg');
 });

@@ -83,7 +83,11 @@ export async function readFrameImages(dataset, frames, { signal } = {}) {
       const relative = frame.image_rel_path || `${video}/${String(id).padStart(6, "0")}.jpg`;
       const fallback = frame.image_url || `/keyframes/${dataset.toUpperCase()}/${relative}`;
       const url = resolveMediaUrl(dataset, "keyframes", frame.image_rel_path, fallback);
-      const response = await fetch(url, { signal, headers: { "ngrok-skip-browser-warning": "true" } });
+      const ngrok = /\.ngrok(?:-free)?\.(app|dev|io)$/i.test(new URL(url).hostname);
+      const response = await fetch(url, {
+        signal,
+        ...(ngrok ? { headers: { "ngrok-skip-browser-warning": "true" } } : {}),
+      });
       if (!response.ok) throw new Error(`Cannot load local frame ${video}/${id} (${response.status})`);
       const blob = await response.blob();
       if (blob.size > 2 * 1024 * 1024) throw new Error(`Frame ${video}/${id} exceeds 2 MB`);
