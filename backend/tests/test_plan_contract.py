@@ -16,32 +16,86 @@ from src.retrieval.retriever.common.query_parser import parse_explicit_query
 
 
 class PlanContractTests(unittest.TestCase):
-    def test_rerank_endpoint_uses_uploaded_bytes_and_removes_temporary_files(self):
-        import base64
+    def test_media_upload_releases_lock_and_discards_bytes_when_stopped(self):
         import io
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from fastapi import UploadFile, HTTPException
+        from starlette.datastructures import Headers
         from PIL import Image
+
         buffer = io.BytesIO()
         Image.new('RGB', (8, 8), 'red').save(buffer, format='JPEG')
-        value = 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode()
+        image = UploadFile(file=io.BytesIO(buffer.getvalue()), filename='frame.jpg',
+                           headers=Headers({'content-type': 'image/jpeg'}))
+        started, release = Event(), Event()
+        pending = {'session_id': 'session', 'count': 1, 'ready': Event(),
+                   'images': [], 'error': None}
+        original = plans.read_uploaded_image
+
+        def copy(upload):
+            raw = original(upload)
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError('Test upload was not released')
+            return raw
+
+        with patch.dict(plans.MEDIA_REQUESTS, {'upload': pending}, clear=True), \
+             patch.object(plans, 'read_uploaded_image', side_effect=copy), \
+             patch.object(plans, 'load', return_value={'id': 'session'}), \
+             patch.object(plans, 'save'), ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(plans.provide_candidate_images, 'session', 'upload', [image], None)
+            try:
+                self.assertTrue(started.wait(3))
+                acquired = plans.LOCK.acquire(blocking=False)
+                if acquired:
+                    plans.LOCK.release()
+                self.assertTrue(acquired, 'Image IO must not hold the session lock')
+                with self.assertRaises(HTTPException) as duplicate:
+                    plans.provide_candidate_images('session', 'upload', [image], None)
+                self.assertEqual(duplicate.exception.status_code, 409)
+                asyncio.run(plans.stop_session('session'))
+            finally:
+                release.set()
+            with self.assertRaises(HTTPException) as stopped:
+                future.result(timeout=3)
+            self.assertEqual(stopped.exception.status_code, 409)
+        image.file.close()
+        self.assertEqual(pending['images'], [])
+        self.assertTrue(image.file.closed)
+
+    def test_rerank_endpoint_uses_uploaded_bytes_without_image_files(self):
+        import io
+        from PIL import Image
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        buffer = io.BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(buffer, format='JPEG')
         used = []
         def rerank(query, rows):
-            for path in rows.keyframe_path:
-                self.assertEqual(Path(path).read_bytes(), buffer.getvalue())
+            for path in candidate_image_provider.get()(rows.to_dict('records')):
+                self.assertIsInstance(path, bytes)
+                self.assertEqual(path, buffer.getvalue())
                 used.append(path)
             return rows.assign(rerank_score=.9, rerank_status='completed')
         metadata = {'video_id': '00001', 'keyframe_id': 3, 'keyframe_path': '/missing/server.jpg'}
         system = SimpleNamespace(reranker=object(), rerank_results=rerank,
             orchestrator=SimpleNamespace(index=SimpleNamespace(metadata_row_for_ocr_hit=lambda *args: metadata)))
-        request = Request({'type': 'http', 'app': FastAPI()})
+        app = FastAPI()
+        app.include_router(plans.router)
+        payload = {'query': 'car', 'results': [{'video_id': '00001', 'frame_id': 3}]}
         with patch.object(plans, 'get_dataset_resources', return_value=(system, {}, None)), \
              patch.object(plans, '_run_or_503', side_effect=lambda function, **kwargs: function()), \
              patch.dict('sys.modules', {'src.api.routers.search': SimpleNamespace(
-                 _records_from_df=lambda frame: frame.to_dict('records'))}):
-            result = plans.rerank_current_results(plans.RerankRequest(query='car',
-                results=[{'video_id': '00001', 'frame_id': 3}], candidate_images=[value]), request)
-        self.assertEqual(result['rerank_status'], 'completed')
+                 _records_from_df=lambda frame: frame.to_dict('records'))}), TestClient(app) as client:
+            response = client.post('/api/rerank', data={'payload': json.dumps(payload)},
+                                   files=[('images', ('frame.jpg', buffer.getvalue(), 'image/jpeg'))])
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['rerank_status'], 'completed')
+            self.assertEqual(client.post('/api/rerank', json=payload).status_code, 422)
+            self.assertEqual(client.post('/api/rerank', data={'payload': json.dumps(payload)}).status_code, 422)
         self.assertEqual(metadata['keyframe_path'], '/missing/server.jpg')
-        self.assertFalse(Path(used[0]).exists())
+        self.assertEqual(used, [buffer.getvalue()])
+        self.assertIsNone(candidate_image_provider.get())
 
     def test_all_modes_have_narrow_schemas_and_valid_examples(self):
         schema = plans.RealTools.specs()[1]['inputSchema']
@@ -187,12 +241,10 @@ class PlanContractTests(unittest.TestCase):
 class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
     async def test_agent_rerank_requests_client_images_without_server_media(self):
         from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
-        import base64
         import io
         from PIL import Image
         buffer = io.BytesIO()
         Image.new('RGB', (8, 8), 'red').save(buffer, format='JPEG')
-        value = 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode()
         received = []
 
         async def bridge(*args):
@@ -200,7 +252,7 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
                 paths = candidate_image_provider.get()([
                     {'video_id': '00001', 'keyframe_id': 3, 'keyframe_path': '/missing/000003.jpg'}])
                 received.extend(paths)
-                self.assertEqual(Path(paths[0]).read_bytes(), buffer.getvalue())
+                self.assertEqual(paths[0], buffer.getvalue())
             await asyncio.to_thread(request)
             yield {'type': 'delta', 'text': 'Đã rerank ảnh client.'}
 
@@ -215,14 +267,18 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
                 event = json.loads(line)
                 events.append(event['type'])
                 if event['type'] == 'media_request':
-                    reply = plans.MediaReply(request_id=event['request_id'], images=[value])
+                    from fastapi import UploadFile
+                    from starlette.datastructures import Headers
+                    image = UploadFile(file=io.BytesIO(buffer.getvalue()), filename='frame.jpg',
+                                       headers=Headers({'content-type': 'image/jpeg'}))
                     with self.assertRaises(Exception):
-                        plans.provide_candidate_images('another-session', reply)
-                    plans.provide_candidate_images(event['session_id'], reply)
+                        plans.provide_candidate_images('another-session', event['request_id'], [image], None)
+                    await asyncio.to_thread(plans.provide_candidate_images, event['session_id'],
+                                            event['request_id'], [image], None)
             self.assertNotIn('error', events)
             self.assertIn('media_request', events)
             self.assertEqual(events[-1], 'done')
-            self.assertFalse(Path(received[0]).exists())
+            self.assertEqual(received, [buffer.getvalue()])
             self.assertFalse(plans.MEDIA_REQUESTS)
 
     async def test_first_pool_streams_before_second_plan_or_turn_completion(self):

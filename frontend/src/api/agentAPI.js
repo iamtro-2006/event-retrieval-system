@@ -17,7 +17,15 @@ export async function streamAgentChat(payload, { signal, onEvent }) {
       return { video_id: identifier.slice(0, split), frame_id: Number(identifier.slice(split + 1)) };
     });
     if (frames.length + (payload.images?.length || 0) > 6) throw new Error("At most six reference images are supported");
-    payload = { ...payload, context_frame_images: await readFrameImages(payload.dataset, frames, { signal }) };
+    // Existing chat reference input is capped at six images; candidate uploads below are files.
+    const references = await readFrameImages(payload.dataset, frames, { signal });
+    const contextImages = await Promise.all(references.map((image) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Cannot read reference image"));
+      reader.readAsDataURL(image);
+    })));
+    payload = { ...payload, context_frame_images: contextImages };
   }
   const response = await fetch(`${BASE}/api/agent/chat`, {
     method: "POST", headers: { "Content-Type": "application/json", ...NGROK_HEADER },
@@ -46,9 +54,12 @@ export async function streamAgentChat(payload, { signal, onEvent }) {
       try {
         images = await readFrameImages(payload.dataset, event.frames, { signal });
       } catch (cause) { error = cause.message; }
+      const form = new FormData();
+      form.append("request_id", event.request_id);
+      if (error) form.append("error", error);
+      else images.forEach((image, index) => form.append("images", image, `candidate-${index}`));
       const reply = await fetch(`${BASE}/api/agent/sessions/${encodeURIComponent(event.session_id)}/media`, {
-        method: "POST", headers: { "Content-Type": "application/json", ...NGROK_HEADER }, signal,
-        body: JSON.stringify({ request_id: event.request_id, images, error }),
+        method: "POST", headers: NGROK_HEADER, signal, body: form,
       });
       if (!reply.ok) throw new Error("Could not provide local images for reranking");
       return;

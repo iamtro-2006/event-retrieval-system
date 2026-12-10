@@ -117,6 +117,9 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(search_plan(plan,system,None,resolve_scope(plan)).empty)
 
     def test_reranker_preserves_candidates_and_falls_back_atomically(self):
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        token = candidate_image_provider.set(lambda rows: [row['keyframe_path'] for row in rows])
+        self.addCleanup(candidate_image_provider.reset, token)
         with tempfile.TemporaryDirectory() as tmp:
             image = Path(tmp)/'test.jpg'; image.write_bytes(b'jpeg')
             frame = pd.DataFrame([{'video_id':'v','keyframe_id':i,'keyframe_path':str(image),'retrieval_score':1-i*.1} for i in range(5)])

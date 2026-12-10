@@ -87,12 +87,7 @@ export async function readFrameImages(dataset, frames, { signal } = {}) {
       if (!response.ok) throw new Error(`Cannot load local frame ${video}/${id} (${response.status})`);
       const blob = await response.blob();
       if (blob.size > 2 * 1024 * 1024) throw new Error(`Frame ${video}/${id} exceeds 2 MB`);
-      images[index] = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error(`Cannot read frame ${video}/${id}`));
-        reader.readAsDataURL(blob);
-      });
+      images[index] = blob;
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, frames.length) }, worker));

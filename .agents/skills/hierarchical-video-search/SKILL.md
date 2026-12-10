@@ -11,8 +11,9 @@ Reply in Vietnamese. Use only registered retrieval tools. Do not inspect pixels,
 
 Corpus media stays on the user's configured local media hosts. The client sends
 query/reference images through API endpoints. For an explicit rerank, the runtime
-requests candidate image bytes from the client using the same media resolver;
-server metadata paths do not imply files exist on the server. Do not ask for
+requests all candidate image files from the client in one multipart upload using
+the same media resolver;
+server metadata paths are never used as fallback image sources. Do not ask for
 corpus JPG/video downloads or attempt to read those paths. A failed client image
 request preserves the retrieval order and is reported as rerank fallback.
 

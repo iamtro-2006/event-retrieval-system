@@ -26,7 +26,11 @@ class QwenReranker:
                 raise ValueError('Sequence reranking is not enabled')
             references = list(references or [])
             provider = candidate_image_provider.get()
-            paths = provider(rows) if provider else [row['keyframe_path'] for row in rows]
+            if provider is None:
+                raise ValueError('Reranking requires candidate images supplied by the client')
+            paths = list(provider(rows))
+            if len(paths) != len(rows):
+                raise ValueError('Client images must align with every candidate')
             encoded_images = self.images.prepare(references + list(paths))
             if references:
                 content = [{'type': 'image_url', 'image_url': {'url': encoded}}

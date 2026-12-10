@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import RLock, Event
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 from src.api.schemas.retrieval_steps import (
@@ -77,22 +77,48 @@ def store_client_image(value, folder):
     return str(path)
 
 
+def read_uploaded_image(upload):
+    """Retain compressed image bytes in RAM; DALI handles pixel decoding."""
+    import io
+    from PIL import Image
+
+    try:
+        if upload.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("Images must be JPEG, PNG or WebP")
+        raw = upload.file.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise ValueError("Image exceeds 2MB")
+        with Image.open(io.BytesIO(raw)) as image:
+            image.verify()
+        return raw
+    finally:
+        upload.file.close()
+
+
 class RerankRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     dataset: Literal['v3c', 'lhe'] = 'v3c'
     query: str = Field(min_length=1, max_length=4000)
     results: list[dict] = Field(min_length=1, max_length=500)
-    candidate_images: list[str] | None = Field(default=None, max_length=500)
     search_mode: str = 'semantic'
     top_candidate: Literal[1.0] = 1.0
     top_k: int | None = Field(default=None, ge=1, le=500)
 
 
 @router.post('/api/rerank')
-def rerank_current_results(payload: RerankRequest, request: Request):
+def rerank_current_results(
+    request: Request, payload: str = Form(...), images: list[UploadFile] = File(...)
+):
     """Explicit reranking only; resolve server metadata rather than client media paths."""
     import pandas as pd
     from src.api.routers.search import _records_from_df
+
+    try:
+        payload = RerankRequest.model_validate_json(payload)
+    except ValidationError as exc:
+        raise HTTPException(422, json.loads(exc.json())) from exc
+    if len(images) != len(payload.results):
+        raise HTTPException(422, "Upload one image per candidate, in result order")
 
     if not payload.query.strip():
         raise HTTPException(422, "A reranking instruction is required")
@@ -126,21 +152,22 @@ def rerank_current_results(payload: RerankRequest, request: Request):
             )
         )
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="rerank-") as temporary:
-        if payload.candidate_images is not None:
-            if len(payload.candidate_images) != len(rows):
-                raise HTTPException(
-                    422, "Candidate images must align with every result"
-                )
-            try:
-                for row, value in zip(rows, payload.candidate_images):
-                    row["keyframe_path"] = store_client_image(value, temporary)
-            except (ValueError, OSError) as exc:
-                raise HTTPException(422, str(exc)) from exc
+    try:
+        buffers = [read_uploaded_image(image) for image in images]
+    except (ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    from src.retrieval.retriever.reranker.models.image_preparation import (
+        candidate_image_provider,
+    )
+
+    token = candidate_image_provider.set(lambda candidates: buffers)
+    try:
         ranked = _run_or_503(
             lambda: system.rerank_results(payload.query, pd.DataFrame(rows)),
             feature_name="rerank",
         )
+    finally:
+        candidate_image_provider.reset(token)
     output = []
     for row in _records_from_df(ranked):
         key = (str(row["video_id"]), int(row["keyframe_id"]))
@@ -830,37 +857,41 @@ async def stop_session(identifier: str):
     return {'stopping': identifier in TASKS}
 
 
-class MediaReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    request_id: str
-    images: list[str] = Field(default_factory=list, max_length=500)
-    error: str | None = Field(default=None, max_length=1000)
-
-
 @router.post('/api/agent/sessions/{identifier}/media')
-def provide_candidate_images(identifier: str, payload: MediaReply):
+def provide_candidate_images(
+    identifier: str,
+    request_id: str = Form(...),
+    images: list[UploadFile] | None = File(None),
+    error: str | None = Form(None),
+):
+    # Reserve the reply briefly; reading/validating uploads never holds LOCK.
     with LOCK:
-        pending = MEDIA_REQUESTS.get(payload.request_id)
+        pending = MEDIA_REQUESTS.get(request_id)
         if (
             pending is None
             or pending["session_id"] != identifier
             or pending["ready"].is_set()
+            or pending.get("receiving")
         ):
             raise HTTPException(409, "No matching image request in this session")
-        try:
-            if payload.error:
-                pending["error"] = payload.error
-            elif len(payload.images) != pending["count"]:
-                raise ValueError("Images must align with every requested candidate")
-            else:
-                pending["images"] = [
-                    store_client_image(value, pending["folder"])
-                    for value in payload.images
-                ]
-        except (ValueError, OSError) as exc:
-            pending["error"] = str(exc)
-        finally:
-            pending["ready"].set()
+        pending["receiving"] = True
+    buffers = []
+    try:
+        if error:
+            error = error[:1000]
+        elif len(images or []) != pending["count"]:
+            raise ValueError("Upload one image per requested candidate, in order")
+        else:
+            buffers = [read_uploaded_image(image) for image in images]
+    except (ValueError, OSError) as exc:
+        error = str(exc)
+    with LOCK:
+        # Stop/timeout can invalidate the request while uploads are being read.
+        if MEDIA_REQUESTS.get(request_id) is not pending or pending["ready"].is_set():
+            raise HTTPException(409, "Image request ended before upload completed")
+        pending["error"] = error
+        pending["images"] = buffers if not error else []
+        pending["ready"].set()
     return {"accepted": True}
 
 
@@ -944,7 +975,6 @@ async def chat(payload: ChatRequest, request: Request):
                     pending = {
                         "session_id": session["id"],
                         "count": len(rows),
-                        "folder": temporary,
                         "ready": Event(),
                         "images": [],
                         "error": None,

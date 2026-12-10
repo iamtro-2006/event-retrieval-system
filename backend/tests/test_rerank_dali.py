@@ -14,6 +14,39 @@ from src.retrieval.retriever.reranker.models.qwen_vllm import QwenReranker
 
 
 class RerankDaliTests(unittest.TestCase):
+    def setUp(self):
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        # Existing image fixtures stand in for files uploaded by the client.
+        token = candidate_image_provider.set(lambda rows: [row['keyframe_path'] for row in rows])
+        self.addCleanup(candidate_image_provider.reset, token)
+
+    def test_no_provider_never_reads_metadata_paths(self):
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        model = QwenReranker('http://test')
+        self.addCleanup(model.client.close)
+        token = candidate_image_provider.set(None)
+        try:
+            frame = pd.DataFrame([dict(keyframe_id=1, keyframe_path='/must-not-read.jpg')])
+            with patch.object(model.images, 'prepare') as prepare:
+                result = model.rerank('car', frame)
+            prepare.assert_not_called()
+            self.assertEqual(result.rerank_status.tolist(), ['fallback'])
+        finally:
+            candidate_image_provider.reset(token)
+
+    def test_uploaded_bytes_use_gpu_microbatches_without_file_reads(self):
+        images = RerankImages(batch_size=2)
+        batches = []
+        def resize(buffers):
+            batches.append(buffers)
+            return buffers
+        with patch.object(images, '_resize', side_effect=resize), \
+             patch.object(Path, 'read_bytes', side_effect=AssertionError('Must use RAM bytes')):
+            result = images.prepare([b'first', b'second', b'third', b'first'])
+        self.assertEqual(batches, [[b'first', b'second'], [b'third']])
+        self.assertEqual([base64.b64decode(value.split(',')[1]) for value in result],
+                         [b'first', b'second', b'third', b'first'])
+
     def test_small_large_and_repeated_images_all_use_dali_with_stable_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             paths = [Path(temporary) / name for name in ('small.jpg', 'large.jpg')]
@@ -94,15 +127,13 @@ class RerankDaliTests(unittest.TestCase):
         self.addCleanup(model.client.close)
         frame = pd.DataFrame([dict(video_id='00001', keyframe_id=1,
                                    keyframe_path='/absent/server/image.jpg')])
-        with tempfile.TemporaryDirectory() as temporary:
-            image = Path(temporary) / 'client.jpg'
-            image.write_bytes(b'client-image')
-            token = candidate_image_provider.set(lambda rows: [image])
-            try:
-                with patch.object(model.images, '_resize', side_effect=lambda buffers: buffers):
-                    output = model.rerank('car', frame)
-            finally:
-                candidate_image_provider.reset(token)
+        token = candidate_image_provider.set(lambda rows: [b'client-image'])
+        try:
+            with patch.object(model.images, '_resize', side_effect=lambda buffers: buffers), \
+                 patch.object(Path, 'read_bytes', side_effect=AssertionError('Must use RAM bytes')):
+                output = model.rerank('car', frame)
+        finally:
+            candidate_image_provider.reset(token)
         self.assertEqual(output.rerank_status.tolist(), ['completed'])
         self.assertEqual(output.keyframe_path.tolist(), frame.keyframe_path.tolist())
 

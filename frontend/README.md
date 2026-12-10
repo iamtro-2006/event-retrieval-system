@@ -152,5 +152,10 @@ CORS/ngrok rồi hiển thị bằng blob URL; lỗi HTML/404 không bị coi l�
 Ảnh tham chiếu trong chat và ảnh candidate cho Rerank được frontend lấy qua cùng
 resolver media local của lưới kết quả rồi gửi bytes qua endpoint backend. Server
 không cần bản JPG/video của corpus. Với rerank trong agent, client phản hồi
-`media_request` bằng ảnh theo đúng thứ tự ID, không đổi nguồn media. Media host
+`media_request` bằng một request multipart chứa tất cả file ảnh theo đúng thứ
+tự ID, không đổi nguồn media. Nút Rerank cũng gửi toàn bộ file trong một request
+multipart; JSON chỉ chứa query/ID/options, không chứa ảnh base64. Media host
 local cần cho phép CORS để trình duyệt đọc ảnh (mỗi ảnh tối đa 2 MiB).
+
+Backend giữ bytes ảnh candidate trong RAM, đưa trực tiếp vào DALI theo microbatch;
+không ghi rồi đọc lại file ảnh rerank. Parser multipart có thể tự spool upload lớn.

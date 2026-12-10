@@ -136,8 +136,9 @@ test("agent reference and rerank images travel from local media through endpoint
   globalThis.fetch = async (url, options) => {
     requests.push(url);
     if (url.includes("/keyframes/")) return new Response("local-image", { headers: { "Content-Type": "image/jpeg" } });
-    const body = JSON.parse(options.body);
+
     if (url.endsWith("/api/agent/chat")) {
+      const body = JSON.parse(options.body);
       assert.deepEqual(body.context_frame_ids, ["00001_3"]);
       assert.match(body.context_frame_images[0], /^data:image\/jpeg;base64,/);
       return new Response([
@@ -147,9 +148,13 @@ test("agent reference and rerank images travel from local media through endpoint
       ].map((event) => JSON.stringify(event)).join("\n"));
     }
     assert.ok(url.endsWith("/api/agent/sessions/s/media"));
-    assert.equal(body.request_id, "r");
-    assert.equal(body.error, null);
-    assert.equal(Buffer.from(body.images[0].split(",")[1], "base64").toString(), "local-image");
+    assert.ok(options.body instanceof FormData);
+    assert.equal(options.headers["Content-Type"], undefined);
+    assert.equal(options.body.get("request_id"), "r");
+    assert.equal(options.body.get("error"), null);
+    const files = options.body.getAll("images");
+    assert.equal(files.length, 1);
+    assert.equal(await files[0].text(), "local-image");
     return Response.json({ accepted: true });
   };
   const events = [];

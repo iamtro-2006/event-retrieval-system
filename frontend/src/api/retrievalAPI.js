@@ -947,23 +947,24 @@ export async function rerankResults({
   const payload = {
     dataset,
     results,
-    candidate_images: await readFrameImages(dataset, results),
     query,
     search_mode: searchMode,
     top_candidate: topCandidate,
     top_k: topK,
   };
 
+  const images = await readFrameImages(dataset, results);
+  const form = new FormData();
+  form.append("payload", JSON.stringify(payload));
+  images.forEach((image, index) => form.append("images", image, `candidate-${index}`));
+
   const t0 = performance.now();
   console.log("[RERANK] payload", { query, searchMode, topK, topCandidate, count: results.length });
 
   const response = await fetch(apiUrl("/api/rerank"), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...NGROK_HEADER,
-    },
-    body: JSON.stringify(payload),
+    headers: NGROK_HEADER,
+    body: form,
   });
 
   const t1 = performance.now();

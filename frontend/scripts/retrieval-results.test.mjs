@@ -127,22 +127,17 @@ test('mask overlays can be supplied without bounding boxes', async () => {
 
 test('explicit rerank uploads local candidate bytes in result order', async (t) => {
   const previousFetch = globalThis.fetch;
-  const previousReader = globalThis.FileReader;
-  t.after(() => { globalThis.fetch = previousFetch; globalThis.FileReader = previousReader; });
-  globalThis.FileReader = class {
-    readAsDataURL(blob) {
-      blob.arrayBuffer().then((bytes) => {
-        this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
-        this.onload();
-      });
-    }
-  };
+  t.after(() => { globalThis.fetch = previousFetch; });
   globalThis.fetch = async (url, options) => {
     if (url.startsWith('http://local/')) return new Response(url, { headers: { 'Content-Type': 'image/jpeg' } });
     assert.ok(url.endsWith('/api/rerank'));
-    const body = JSON.parse(options.body);
-    assert.equal(body.candidate_images.length, 2);
-    assert.deepEqual(body.candidate_images.map((value) => Buffer.from(value.split(',')[1], 'base64').toString()),
+    assert.ok(options.body instanceof FormData);
+    assert.equal(options.headers['Content-Type'], undefined);
+    const body = JSON.parse(options.body.get('payload'));
+    assert.equal(body.candidate_images, undefined);
+    const images = options.body.getAll('images');
+    assert.equal(images.length, 2);
+    assert.deepEqual(await Promise.all(images.map((image) => image.text())),
       ['http://local/first.jpg', 'http://local/second.jpg']);
     return Response.json({ results: body.results, rerank_status: 'completed' });
   };

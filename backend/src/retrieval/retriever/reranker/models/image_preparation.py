@@ -9,7 +9,7 @@ from threading import RLock
 
 import numpy as np
 
-# Set only for the active browser request; offline callers keep local paths.
+# The active request supplies candidate bytes; metadata paths are never a fallback.
 candidate_image_provider = ContextVar('candidate_image_provider', default=None)
 
 class RerankImages:
@@ -57,8 +57,8 @@ class RerankImages:
         return encoded
 
     def prepare(self, paths):
-        """Accept the whole pool; bound only DALI's GPU work to batch_size."""
-        paths = [Path(path) for path in paths]
+        """Accept uploaded bytes or reference paths; bound GPU work to batch_size."""
+        paths = [image if isinstance(image, bytes) else Path(image) for image in paths]
         unique = list(dict.fromkeys(paths))
         if not unique:
             return []
@@ -66,7 +66,8 @@ class RerankImages:
         with ThreadPoolExecutor(max_workers=min(4, len(unique))) as workers:
             for offset in range(0, len(unique), self.batch_size):
                 batch_paths = unique[offset:offset + self.batch_size]
-                buffers = list(workers.map(Path.read_bytes, batch_paths))
+                buffers = list(workers.map(
+                    lambda image: image if isinstance(image, bytes) else image.read_bytes(), batch_paths))
                 with self.lock:
                     resized = self._resize(buffers)
                 if len(resized) != len(batch_paths):
