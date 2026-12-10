@@ -131,6 +131,20 @@ Examples:
 
 Conditions are ANDed. 'Two red cars' does not imply only two cars in total; add a total-count condition only when requested. object performs structured search. semantic/hierarchical apply conditions to eligible frame identities before candidate retrieval/top-k. Missing extraction is unknown, never zero. Counts are detected visible instances per frame, not unique people/vehicles across a video. Primary color of a person mask is not proof of clothing color. Object JSON does not establish actions or relations; use visual retrieval for those.
 
+When the user's object name is ambiguous and you are not confident which indexed
+label fits, you may search 2–3 plausible alternative labels from object_search.labels.
+Choose alternatives by meaning and context, not spelling alone; do not broaden a
+clear object request or invent labels. For example, an ambiguous drinking vessel
+may use cup OR drinking glass if both labels are available. Keep all alternative
+labels inside ONE mode=pipeline plan: use separate retrieval/filter step branches
+and combine method=union (OR), deduplicating frame identities. Never create a
+separate plan for each alternative object name; never put alternative
+names together in one ANDed object_conditions list. Preserve the same scope and all
+other user constraints in every branch. Follow the existing pipeline scoring rules
+within that single plan; do not sum counts across alternative labels. Explain
+briefly which interpretations were searched. This is ambiguity handling, not
+permission to relax filters or expand scope after an empty result.
+
 Object-conditioned plans automatically return available mask annotations for instances matching those labels and primary colors. Zero-count predicates add no masks. The user controls a single global Object masks toggle across the displayed results; do not send show_masks to automatically turn overlays on. Never include or request unrelated object masks. Do not claim to have inspected the overlay or promise every keyframe has masks.
 
 ## Multi-plan: breadth across strategies

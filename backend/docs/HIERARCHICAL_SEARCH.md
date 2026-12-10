@@ -34,6 +34,17 @@ New shot extraction uses ordinals matching the original lines in scenes: one sou
 
 Notebook 03 installs vLLM and producer dependencies directly into the current Kaggle Python, without a virtual environment. BATCH_SIZE=10 bounds local video storage: download one batch → embed original shots → upload/verify all ZIPs in that batch → upload/verify its CSVs to the separate Drive map_shot folder → clean that batch cache before downloading the next. DOWNLOAD_WORKERS=3 bounds concurrent video downloads (video/map/scenes sequential per worker); EMBED_WORKERS=2 bounds eight-image requests to one resident GPU-0 model, loaded once for the run. CLEANUP_AFTER_UPLOAD=True removes only verified batch inputs/vectors/maps/ZIPs under batch_data and artifacts; failed batches retain local files. Turning cleanup off retains all local artifacts. Model startup shows elapsed time and a bounded live log (full vllm-shots.log). Download bars show per-file bytes/rate plus total files in the batch; decode, shots and ZIP/CSV uploads have separate progress. Source Drive files and model cache are retained. Whole-timeline validation and one-pass CPU frame extraction remain unchanged. Shot ZIP and CSV destinations/layout remain compatible with notebook 08. These bounds are not measured T4 throughput guarantees.
 
+For an ambiguous object name, the planner may select 2–3 semantically plausible
+canonical alternatives from list_capabilities.object_search.labels, using the
+user's context. All alternatives belong to one mode=pipeline plan, with separate retrieval/filter
+step branches sharing the same scope and other constraints. combine method=union
+provides OR with frame-identity deduplication; do not create one plan per label.
+Do not AND substitute names together, sum counts across labels, invent labels or
+broaden a clear request. Existing combine/scoring rules and the three-plan budget
+still apply. Briefly explain the interpretations used. Empty results alone do not
+authorize expanding scope or relaxing filters. This is a planner instruction;
+backend label matching remains exact and no detector/index rebuild is needed.
+
 ## Canonical data
 
 All paths below are relative to the repository data/ root:
