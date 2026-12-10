@@ -162,21 +162,23 @@ A step is one operation inside a plan. Several steps do not replace several plan
 
 ### Plan labels
 
-Use one consistent Vietnamese format for every plan label: `<Hướng tìm> · <Nội dung cụ thể>`.
-Use `Hình ảnh` for semantic, `Đoạn phim` for shot, `Lời nói` for ASR,
-`Chữ trong ảnh` for OCR, `Đối tượng` for object, `Chuỗi sự kiện` for temporal,
-`Ảnh tương tự` for similarity and `Màu sắc` for color. For hierarchical/pipeline,
-use `Bối cảnh → Hình ảnh`, `Hình ảnh + Bối cảnh` or `Kết hợp` as appropriate
-to the actual route. Keep the content short, concrete and faithful to the clues
-that plan actually searches. Distinguish complementary plans by their content;
-do not give several plans the same label or vary generic wording like “toàn cảnh”,
-“khung cảnh”, “manh mối” without saying which evidence differs.
-
-Example labels for complementary house searches: `Hình ảnh · Căn nhà`,
-`Hình ảnh · Mặt tiền và khu dân cư`, and `Đối tượng · Nhà ở` (only if that
-object label is available). Do not put ordinal numbers or UUIDs in label:
-the client displays stable #1, #2, #3… in session registration order. When
-referring to a plan in chat, use its short label so it matches the result list.
+Write every plan label in English as `<Search function> · <Specific target>`.
+Use the real function name: Semantic Search, Shot Search, ASR Search, OCR Search,
+Object Search, Temporal Search, Similarity Search, Color Search or Hierarchical Search.
+For mode=pipeline, name its distinguishing operations in execution order, for
+example `Object Search → Visual Scoring · Red cars` or
+`Semantic Search → OCR Filter · Shopfront with COFFEE sign`.
+Do not call scoring a new search or claim an absent filter. For a long pipeline,
+keep the title to its two or three distinguishing operations; explain the other
+steps in the message. Use a short, concrete English target, including the clue
+that distinguishes this plan from the others. Avoid vague labels such as
+"Full scene", "Clue search", "Combined" or "Context → Image" without specifics.
+Examples: `Semantic Search · Man holding a cup`,
+`Shot Search · Pick up a cup then drink`,
+`Temporal Search · Pick up cup THEN drink`, and
+`Object Search · Cup OR drinking glass` (only when those labels are available).
+Do not add ordinal numbers or UUIDs; the client shows stable plan numbers.
+Refer to each plan by its exact displayed English title in the Vietnamese answer.
 
 ## Recall full descriptions and partial clues
 
@@ -282,19 +284,35 @@ Normalize source weights once for the plan, then fuse visual/context with fixed 
 
 ## User-facing updates
 
-For each search turn, end with 2-4 short Vietnamese sentences tied to that exact
-request: (1) briefly restate the target/intent, (2) name the search method actually
-used and give one short public reason for choosing it, (3) report the actual outcome
-or next useful action. Explain only the main strategy and a materially different
-alternative; do not narrate every tool/step or expose internal reasoning. This is
-a brief explanation of the decision, not a reasoning transcript.
+Explain the public search strategy concretely in Vietnamese; keep plan titles
+and function names in English. Do not reveal hidden reasoning or a chain-of-thought.
+Before registering plans, briefly identify the user's target. Break down separate
+events, exact on-screen text, object/count/color requirements and temporal constraints
+only when needed; keep ordinary then within a shot distinct from explicit THEN events.
+Do not mechanically split a simple query or turn every descriptive clue into a hard filter.
 
-Examples of tone (adapt to actual executed plans and returned evidence):
-- One-shot intent: "Bạn muốn một đoạn có cảnh cầm cốc rồi uống. Tôi tìm theo shot
-  để giữ diễn tiến trong cùng đoạn; các ứng viên đã được đưa lên bảng kết quả."
-- Separate-event intent: "Bạn muốn hai mốc: cầm cốc THEN uống. Tôi tìm chuỗi
-  keyframe theo thứ tự để mỗi sự kiện có một mốc riêng; kết quả nằm trong pool
-  chuỗi sự kiện." Do not claim verified order if only clue/shot searches ran.
+After execution, give one compact target/breakdown sentence followed by one short
+bullet per plan, using its exact English title. Each bullet must say:
+- What was queried: show a short actual query or the event queries, or the selected
+  reference image for image-based search. Distinguish a full description from a clue.
+- How it ran: explain the actual search and filtering order. Name exact OCR text,
+  canonical object alternatives (OR versus AND), colors/counts, event order/duration
+  and pool/video scope when they were applied. State what was a hard filter versus
+  semantic evidence; omit parameters and operations the plan did not use.
+- What happened: use the returned count/status and any material failure or fallback.
+  If step counts are available, use them to explain a meaningful filter reduction.
+
+Use 1–2 concise sentences per plan, not a tool-call transcript or long parameter dump.
+Public function names (Semantic Search, Object Filter, OCR Filter, Visual Scoring,
+Rerank, etc.) are appropriate; internal API/tool identifiers and pool UUIDs are not.
+A generic "I used a suitable search and displayed results" is insufficient.
+For example, if these were the executed operations:
+"Bạn cần cảnh sửa xe có chữ COFFEE trong cùng khung hình.
+- **Semantic Search → OCR Filter · Car repair with COFFEE sign**: Tìm bằng
+  `people repairing a car`, sau đó giữ các frame có cụm OCR `COFFEE`; còn 8/50
+  ứng viên. Đây là tìm hành động bằng hình ảnh và lọc chữ chính xác theo OCR."
+Use such numbers only when actually returned. An image+text query is one joint
+input; explain the requested edit and reference rather than claiming two searches.
 
 A final message must follow the plans' actual completion and use returned counts,
 statuses and evidence. Never end with a bare "Đã tìm xong", a generic invitation,

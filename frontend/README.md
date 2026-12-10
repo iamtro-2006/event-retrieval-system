@@ -7,11 +7,13 @@ Giao diện React 19 + Vite 8 cho tìm kiếm video V3C và LHE. Cần Node.js 2
 ## Thanh tìm kiếm và assistant
 
 Chữ cố định trên UI dùng tiếng Anh: nút, tiêu đề, tooltip, trạng thái và thông báo
-do frontend tạo. Nội dung người dùng, query, tên plan và phản hồi agent giữ nguyên
-ngôn ngữ của nội dung; không đổi hướng dẫn ngôn ngữ của planner chỉ để dịch UI.
+do frontend tạo. Tiêu đề plan dùng tiếng Anh theo đúng chức năng, ví dụ `Semantic Search · Man
+holding a cup` hoặc `Semantic Search → OCR Filter · COFFEE sign`. Phản hồi agent
+vẫn dùng tiếng Việt; nội dung query giữ nguyên theo chiến lược tìm.
 
-Agent giải thích ngắn ý định query, cách tìm thực sự đã chạy và lý do chọn, rồi
-nêu kết quả. `then` thường có thể nằm trong một mô tả shot; `THEN` hoa dùng làm
+Agent diễn giải ngắn mục tiêu, tách sự kiện/điều kiện khi cần, rồi giải thích từng
+plan bằng 1–2 câu: query gì, search/lọc theo thứ tự nào và số kết quả thực tế.
+Phải phân biệt mô tả semantic với điều kiện lọc cứng, không chỉ nói chung chung. `then` thường có thể nằm trong một mô tả shot; `THEN` hoa dùng làm
 connector tách event/keyframe theo thứ tự. Khi backend chạy nốt plan sau câu trả
 lời sớm, sự kiện `delta` với `replace=true` thay câu kết bằng giải thích cập nhật,
 không thêm một câu kết cũ và mới nối nhau; các pool vẫn hiển thị ngay khi xong.
@@ -170,3 +172,7 @@ local cần cho phép CORS để trình duyệt đọc ảnh (mỗi ảnh tối 
 
 Backend giữ bytes ảnh candidate trong RAM, đưa trực tiếp vào DALI theo microbatch;
 không ghi rồi đọc lại file ảnh rerank. Parser multipart có thể tự spool upload lớn.
+
+Thumbnail không chèn nhãn điểm/Object match/Reranked/MOCK lên ảnh; thông tin
+trạng thái vẫn nằm ở toolbar và banner mock chung. Nút Like/Dislike và Play chỉ
+hiện khi hover hoặc focus bằng bàn phím, áp dụng cả ảnh đơn và sequence.

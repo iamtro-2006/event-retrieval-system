@@ -590,12 +590,21 @@ class SearchAnswerTools:
         self.instructions = source.instructions + (
             "\nThis is the answer-only phase after the host finished the queued plans. "
             "Do not register, execute or suggest more searches in this turn. No tools are available. "
-            "Reply in 2-4 short Vietnamese sentences: explain the user's intent, the search "
-            "method actually used and its brief public rationale, then the actual outcome. "
+            "Reply in Vietnamese, with English plan titles matching the visible result pools. "
+            "Start with one concise sentence identifying the target and, when needed, its "
+            "events or hard constraints. For EACH executed plan, give one short bullet: "
+            "its exact English title; the actual query or event queries; the ordered search "
+            "and filter operations (including exact OCR text, object labels/colors/counts, "
+            "time/order constraints and scope when present); and its returned count/status. "
+            "Use 1-2 compact sentences per plan. State what was searched versus imposed as a "
+            "hard filter; do not invent filters, ranking or rerank steps. Omit absent parameters. "
+            "Explain the executable method, not private chain-of-thought. A generic 'found "
+            "matching results' or invitation to inspect results is not an explanation. "
             "Use only the supplied plan statuses/counts/evidence; do not invent inspected scenes "
             "or verified event order. Distinguish lowercase then within one shot from uppercase "
             "THEN separating keyframe events according to the user's requested result. "
-            "Do not output internal reasoning, tool names, pool UUIDs or raw JSON."
+            "Use public function names such as Semantic Search, Object Filter and Rerank; "
+            "do not output internal reasoning, API/tool identifiers, pool UUIDs or raw JSON."
         )
         self.context = {
             "user_request": request,
@@ -620,7 +629,7 @@ class SearchAnswerTools:
         raise ValueError("Search tools are unavailable during the final explanation")
 
     def prompt(self):
-        return "Explain these actual search outcomes briefly:\n" + json.dumps(
+        return "Explain each actual plan's query, search/filter steps and outcome concisely:\n" + json.dumps(
             self.context, ensure_ascii=False
         )
 

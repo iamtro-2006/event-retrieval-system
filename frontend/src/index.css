@@ -5306,8 +5306,12 @@ img {
 .video-cache-panel li span { overflow-wrap: anywhere; }
 .video-cache-panel li button { float: right; padding: 2px; color: #ef4444; }
 .video-cache-notice { position: fixed; right: 20px; top: 18px; z-index: 6000; padding: 12px 18px; border-radius: 8px; background: #172c3f; color: white; box-shadow: 0 6px 25px #0005; }
-.vote-button.like { left: 6px; right: auto; color: #fff; background: #15803d; opacity: 1; z-index: 2; }
-.vote-button.dislike { right: 6px; left: auto; color: #fff; background: #b91c1c; opacity: 1; z-index: 2; }
+.vote-button.like { left: 6px; right: auto; color: #fff; background: #15803d; opacity: 0; pointer-events: none; z-index: 2; }
+.vote-button.dislike { right: 6px; left: auto; color: #fff; background: #b91c1c; opacity: 0; pointer-events: none; z-index: 2; }
+.thumbnail-box:hover .vote-button,
+.thumbnail-box:focus-within .vote-button,
+.temporal-frame-thumb:hover .vote-button,
+.temporal-frame-thumb:focus-within .vote-button { opacity: 1; pointer-events: auto; }
 .vote-button.like:hover, .vote-button.like[aria-pressed="true"] { background: #22c55e; }
 .vote-button.dislike:hover { background: #ef4444; }
 

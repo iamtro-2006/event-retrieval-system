@@ -360,15 +360,26 @@ by itself. Shot similarity is candidate evidence, not verification of internal
 chronology. Do not rewrite ordinary then into THEN just because a scene has
 several actions. The existing case-sensitive parser remains unchanged.
 
-Search replies must briefly connect the user's query/intent to the method
-actually executed and explain why it fits, then state the actual outcome (2-4
-short Vietnamese sentences). No generic completion-only text, tool trace, hidden
-reasoning transcript or invented chronology. If the host drains queued plans
-after the model ends early, it makes a tool-free answer-only turn over the final
-statuses/counts/step evidence, and replaces the premature chat text. Pools still
-publish immediately. The completed assistant explanation is kept alongside the
-user message in bounded session history for follow-up intent/feedback. Plain
-chat does not require search tools.
+Plan labels use English public function names and a concrete target, for example
+`Semantic Search · Man holding a cup`, `Shot Search · Pick up cup then drink`,
+`Temporal Search · Pick up cup THEN drink` or
+`Semantic Search → OCR Filter · Shopfront with COFFEE sign` for an actual pipeline.
+Name operations in execution order; distinguish alternatives by their actual queries.
+No vague translated categories, ordinal numbers or UUIDs in the title.
+
+Search replies remain Vietnamese. Briefly interpret the target and break down events
+or hard constraints when needed, then explain EACH executed plan in 1–2 compact
+sentences under its exact English title. Include actual query/event phrases or image
+reference, search/filter order, applied OCR/object/color/count/time/scope constraints,
+and returned count/status. Distinguish semantic clues from hard filters; omit absent
+operations/parameters and report a meaningful filtering count when returned. This is
+a public execution summary, not hidden reasoning or a raw tool/JSON dump. A generic
+completion message or a universal 2–4-sentence cap across all plans is insufficient.
+If the host drains queued plans after the model ends early, its tool-free answer-only
+turn uses the same explanation contract and final statuses/counts/step evidence, then
+replaces premature text. Pools still publish immediately. The completed explanation
+is retained in bounded history for follow-up intent/feedback. Plain chat needs no
+search summary or tools.
 
 Temporal `query` uses case-sensitive `THEN` between events and `AND` between
 descriptions within an event: `A AND B THEN C AND D` parses as `[[A, B], [C, D]]`.

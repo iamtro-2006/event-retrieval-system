@@ -105,7 +105,6 @@ const TemporalSequence = memo(function TemporalSequence({
                   <img src={frameResult.image_url} alt={`Event ${idx + 1}`} loading="lazy" decoding="async" />
                   <ObjectOverlay result={frameResult} />
                   <span className="temporal-query-badge">{isSegment ? "F" : "E"}{idx + 1}</span>
-                  <span className="temporal-score-badge">{Number(frameResult.similarity).toFixed(3)}</span>
                   <button
                     className="play-button"
                     type="button"

@@ -16,7 +16,6 @@ const ResultCard = memo(function ResultCard({
   onSurroundingImages,
   query,
 }) {
-  const score    = (result.similarity * 100).toFixed(1);
   const label    = `${result.video_id}/${String(result.frame_id).padStart(6, "0")}`;
   const sequence = result.matched_sequence || [];
   // OCR-only: on-screen text that matched the query (ASR results don't reach
@@ -75,7 +74,6 @@ const ResultCard = memo(function ResultCard({
         />
 
         <ObjectOverlay key={result.id} result={result} />
-        <span className="score-badge">{result.mock ? "MOCK" : result.search_mode === "object" ? "Object match" : result.rerank_status === "completed" ? `Reranked #${index + 1}` : `${score}%`}</span>
         <VideoVotes videoId={result.video_id} />
 
         <button className="play-button" type="button" onClick={handlePlay}

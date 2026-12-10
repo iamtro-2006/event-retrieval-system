@@ -226,6 +226,7 @@ async def stream_codex(cwd, tools, message, history, model=None):
         turn_id = turn["turn"]["id"]
         completed_text = []
         delta_seen = False
+        message_break = False
         try:
             async with asyncio.timeout(90 if worker else getattr(tools, 'turn_timeout', 240)):
                 while True:
@@ -277,10 +278,16 @@ async def stream_codex(cwd, tools, message, history, model=None):
                         if tools.calls > tools.max_calls + 2:
                             raise RuntimeError("Codex exceeded the tool budget. Please narrow the request.")
                     elif method == "item/agentMessage/delta":
-                        delta_seen = True
-                        yield {"type": "delta", "text": payload.get("delta", "")}
+                        text = payload.get("delta", "")
+                        if text:
+                            if message_break:
+                                yield {"type": "delta", "text": "\n\n"}
+                                message_break = False
+                            delta_seen = True
+                            yield {"type": "delta", "text": text}
                     elif method == "item/completed" and payload.get("item", {}).get("type") == "agentMessage":
                         completed_text.append(payload["item"].get("text", ""))
+                        message_break = delta_seen
                     elif method == "error" and not payload.get("willRetry", False):
                         raise RuntimeError(payload.get("error", {}).get("message", "Codex request failed"))
                     elif method == "turn/completed":

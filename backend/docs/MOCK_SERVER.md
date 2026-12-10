@@ -14,7 +14,7 @@ The registered tools are **list_capabilities**, **register_plans**, and **run_ne
 
 The source vectors are small deterministic hashes, not Qwen embeddings. Shot/ASR contexts are synthetic groups of four local keyframes, with some missing ASR groups to exercise the fallback. OCR matching is a deterministic fixture, not recognized text. Semantic similarity, temporal relevance and rerank scores do not measure real relevance. Temporal cards do not verify event order. Color and caption plans are not advertised ready by the mock planner.
 
-Local object extraction JSON, if available, supplies actual instance counts, labels, colors and PNG mask paths. Missing documents/processed labels remain unknown. This tests stored extraction predicates and rendering, not detector accuracy. Object conditions attach only matching instances. All result cards and overlays remain marked MOCK because they belong to this test runtime. The agent does not inspect pixels.
+Local object extraction JSON, if available, supplies actual instance counts, labels, colors and PNG mask paths. Missing documents/processed labels remain unknown. This tests stored extraction predicates and rendering, not detector accuracy. Object conditions attach only matching instances. A persistent page-level MOCK SERVER banner identifies simulated ranking; thumbnail status/score labels are omitted to keep images clear. Overlay accessible labels still identify mock data. The agent does not inspect pixels.
 
 Manual legacy search modes remain synthetic catalog previews. The old scripted/vision-worker playground is isolated under `/api/demo/agent/*`; the current frontend does not use it. Do not use that playground to assess the current planner.
 

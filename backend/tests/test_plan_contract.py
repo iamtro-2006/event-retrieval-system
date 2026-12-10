@@ -328,6 +328,40 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AgentAnswerTests(unittest.TestCase):
+    def test_distinct_assistant_messages_keep_a_paragraph_boundary(self):
+        from src.mock_codex import stream_codex
+
+        events = iter([
+            {'method': 'item/agentMessage/delta', 'params': {'delta': 'Bạn cần cảnh quán cà phê.'}},
+            {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Bạn cần cảnh quán cà phê.'}}},
+            {'method': 'item/agentMessage/delta', 'params': {'delta': '**Semantic Search**: '}},
+            {'method': 'item/agentMessage/delta', 'params': {'delta': 'query `coffee shop`; 5 kết quả.'}},
+            {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Final answer'}}},
+            {'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}},
+        ])
+
+        class Client:
+            process = None
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+            async def rpc(self, method, params):
+                return {'account/read': {'account': {'type': 'chatgpt'}},
+                        'thread/start': {'thread': {'id': 'thread'}},
+                        'turn/start': {'turn': {'id': 'turn'}}}[method]
+            async def receive(self):
+                return next(events)
+
+        async def collect():
+            tools = SimpleNamespace(dataset='v3c', video_ids=None, known_ids=set(), specs=lambda: [])
+            with patch('src.mock_codex.CodexProcess', return_value=Client()):
+                return [event async for event in stream_codex(Path('.'), tools, 'find', [], None)]
+
+        output = asyncio.run(collect())
+        text = ''.join(event['text'] for event in output if event['type'] == 'delta')
+        self.assertEqual(text, 'Bạn cần cảnh quán cà phê.\n\n**Semantic Search**: query `coffee shop`; 5 kết quả.')
+
     def test_lowercase_then_stays_inside_one_event_and_uppercase_splits(self):
         natural = "person picks up a cup then drinks"
         self.assertEqual(parse_explicit_query(natural), ([[natural]], []))
