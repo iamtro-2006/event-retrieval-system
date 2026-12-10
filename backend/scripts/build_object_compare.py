@@ -25,7 +25,7 @@ def build():
         """
 # 12 · Compare objects
 
-So sánh **YOLOE-26x-seg** và **Detic SwinB (LVIS + COCO + ImageNet-21K)** trên cùng ảnh,
+So sánh **YOLOE-26x-seg** và **Detic ConvNeXt-T (LVIS + COCO + ImageNet-21K)** trên cùng ảnh,
 cùng vocabulary 618 nhãn, FP32 và giới hạn cạnh dài. Hai model chạy lần lượt trên
 cùng GPU để không tranh VRAM. Có bbox, mask, số lượng theo class và thời gian sau warm-up.
 
@@ -63,7 +63,7 @@ FOCUS_LABELS = [
 YOLO_CHECKPOINT = "yoloe-26x-seg.pt"
 DETIC_CHECKPOINT_URL = (
     "https://dl.fbaipublicfiles.com/detic/"
-    "Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth"
+    "Detic_LCOCOI21k_CLIP_CXT21k_640b32_4x_ft4x_max-size.pth"
 )
 DETIC_COMMIT = "436cda2a2347df60a7c66daca0e8c59f93dc5e79"
 DETECTRON_COMMIT = "120de07ce38535a4ad7de8b0d88112a6d4f693c5"
@@ -104,13 +104,17 @@ for path in (WORKER_TEMPLATE, VOCABULARY, INPUT_DIR / "manifest.json"):
         raise FileNotFoundError(f"Upload the complete object-image folder: {path}")
 
 def prepare_worker(template, target):
-    # Tương thích cả dataset đã upload từ notebook dùng checkpoint LVIS cũ.
+    # Cập nhật worker từ dataset SwinB cũ, không cần upload lại dataset ảnh.
     source = template.read_text(encoding="utf-8")
-    old = "Detic_LI_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml"
-    new = "Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml"
-    if old not in source and new not in source:
+    old_configs = (
+        "Detic_LI_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml",
+        "Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml",
+    )
+    new = "Detic_LCOCOI21k_CLIP_CXT21k_640b32_4x_ft4x_max-size.yaml"
+    if not any(config in source for config in (*old_configs, new)):
         raise ValueError("Worker không khớp phiên bản notebook")
-    source = source.replace(old, new)
+    for old in old_configs:
+        source = source.replace(old, new)
     if "cfg.MODEL.DYNAMIC_CLASSIFIER = False" not in source:
         if source.count("cfg.freeze()") != 1:
             raise ValueError("Không tìm thấy cấu hình Detic cần cập nhật")
@@ -153,7 +157,7 @@ trong kernel notebook. Log setup lưu ở `setup.log`, đồng thời hiển th�
         """
 from importlib.metadata import version
 
-ENV = {**os.environ, "PYTHONUNBUFFERED": "1", "MAX_JOBS": "2"}
+ENV = {**os.environ, "PYTHONUNBUFFERED": "1", "MAX_JOBS": "2", "MPLBACKEND": "Agg"}
 CONSTRAINTS = WORK / "torch-constraints.txt"
 CONSTRAINTS.write_text(
     "\\n".join(f"{name}=={version(name)}" for name in ("torch", "torchvision")) + "\\n"
@@ -228,7 +232,7 @@ from tqdm.notebook import tqdm
 
 MODELS = WORK / "models"
 MODELS.mkdir(exist_ok=True)
-DETIC_CHECKPOINT = MODELS / "detic_swinb_lvis_coco_in21k.pth"
+DETIC_CHECKPOINT = MODELS / "Detic_LCOCOI21k_CLIP_CXT21k_640b32_4x_ft4x_max-size.pth"
 if not DETIC_CHECKPOINT.is_file():
     partial = DETIC_CHECKPOINT.with_suffix(".partial")
     with urllib.request.urlopen(DETIC_CHECKPOINT_URL, timeout=120) as response:

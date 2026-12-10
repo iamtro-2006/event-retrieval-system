@@ -19,7 +19,7 @@ from scripts.compare_objects import (
 
 
 class ObjectComparisonTests(unittest.TestCase):
-    def test_notebook_updates_old_dataset_worker_to_combined_checkpoint(self):
+    def test_notebook_updates_swin_dataset_workers_to_convnext_checkpoint(self):
         backend = Path(__file__).resolve().parents[1]
         notebook = json.loads(
             (backend / "notebooks/12_compare_object.ipynb").read_text(encoding="utf-8")
@@ -43,19 +43,22 @@ class ObjectComparisonTests(unittest.TestCase):
             state,
         )
         current = (backend / "scripts/compare_objects.py").read_text(encoding="utf-8")
-        combined = "Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml"
-        old = current.replace(
-            combined, "Detic_LI_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml"
-        )
-        old = old.replace("        cfg.MODEL.DYNAMIC_CLASSIFIER = False\n", "")
+        convnext = "Detic_LCOCOI21k_CLIP_CXT21k_640b32_4x_ft4x_max-size.yaml"
         with tempfile.TemporaryDirectory() as temp:
             template, target = Path(temp) / "old.py", Path(temp) / "worker.py"
-            template.write_text(old, encoding="utf-8")
-            state["prepare_worker"](template, target)
-            updated = target.read_text(encoding="utf-8")
-            self.assertIn(combined, updated)
-            self.assertEqual(updated.count("cfg.MODEL.DYNAMIC_CLASSIFIER = False"), 1)
-            compile(updated, str(target), "exec")
+            for config in (
+                "Detic_LI_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml",
+                "Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml",
+            ):
+                old = current.replace(convnext, config)
+                old = old.replace("        cfg.MODEL.DYNAMIC_CLASSIFIER = False\n", "")
+                template.write_text(old, encoding="utf-8")
+                state["prepare_worker"](template, target)
+                updated = target.read_text(encoding="utf-8")
+                self.assertIn(convnext, updated)
+                self.assertNotIn(config, updated)
+                self.assertEqual(updated.count("cfg.MODEL.DYNAMIC_CLASSIFIER = False"), 1)
+                compile(updated, str(target), "exec")
             # The updated dataset worker is accepted without adding duplicate settings.
             template.write_text(current, encoding="utf-8")
             state["prepare_worker"](template, target)

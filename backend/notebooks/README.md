@@ -3,7 +3,7 @@
 ## So sánh object trên bộ ảnh nhỏ
 
 [`12_compare_object.ipynb`](12_compare_object.ipynb) chạy YOLOE-26x-seg và Detic
-SwinB (LVIS + COCO + ImageNet-21K) lần lượt trên cùng GPU. Upload toàn bộ folder
+ConvNeXt-T (LVIS + COCO + ImageNet-21K) lần lượt trên cùng GPU. Upload toàn bộ folder
 `data/object-image` thành Kaggle Dataset rồi Add Input; bộ này gồm 5 keyframe gốc,
 manifest nguồn, vocabulary 618 nhãn và worker portable. Notebook không clone repo
 ứng dụng, cài trực tiếp vào Python Kaggle và pin commit Detic/Detectron2. Bước build
