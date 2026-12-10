@@ -237,22 +237,69 @@ class DeticExtractor:
         started = time.perf_counter()
         # DefaultPredictor expects BGR and applies cfg.INPUT.FORMAT internally.
         instances = self._predict(np.asarray(image.convert("RGB"))[:, :, ::-1].copy())
-        boxes = instances.pred_boxes.tensor.numpy()
-        scores = instances.scores.numpy()
-        classes = instances.pred_classes.numpy()
-        masks = instances.pred_masks.numpy().astype(bool)
-        if len({len(boxes), len(scores), len(classes), len(masks)}) != 1:
-            raise RuntimeError("Detic returned inconsistent instance arrays")
-        if len(masks) and masks.shape[1:] != (image.height, image.width):
-            raise RuntimeError(
-                "Detic masks must align with original keyframe dimensions"
-            )
         self.last_speed = {"inference": 1000 * (time.perf_counter() - started)}
         log.info(
             "PREDICT | %d detections | %.2fs",
-            len(scores),
+            len(instances.scores.numpy()),
             self.last_speed["inference"] / 1000,
         )
+        yield from self.filter_instances(instances, image.size)
+
+    def predict_batch(self, images):
+        """One GPU forward; return CPU Instances for bounded background postprocessing."""
+        import torch
+
+        if not images:
+            return []
+        started = time.perf_counter()
+        inputs = []
+        for image in images:
+            bgr = np.asarray(image.convert("RGB"))[:, :, ::-1]
+            if self.model.input_format == "RGB":
+                bgr = bgr[:, :, ::-1]
+            height, width = bgr.shape[:2]
+            resized = self.model.aug.get_transform(bgr).apply_image(bgr)
+            tensor = torch.as_tensor(resized.astype("float32").transpose(2, 0, 1))
+            inputs.append({"image": tensor, "height": height, "width": width})
+        prepare_seconds = time.perf_counter() - started
+        forward_started = time.perf_counter()
+        try:
+            with torch.inference_mode(), torch.autocast(
+                device_type="cuda" if str(self.device).startswith("cuda") else "cpu",
+                dtype=torch.float16,
+                enabled=self.half,
+            ):
+                outputs = self.model.model(inputs)
+                if len(outputs) != len(images):
+                    raise RuntimeError("Detic returned a different batch image count")
+                results = [output["instances"].to("cpu") for output in outputs]
+        except torch.cuda.OutOfMemoryError as exc:
+            raise RuntimeError(
+                f"Detic CUDA OOM with {len(images)} frames. Lower INFERENCE_BATCH_SIZE "
+                "(for example to 2); batch data is retained. No automatic retry or mask removal."
+            ) from exc
+        log.info(
+            "PREDICT BATCH | frames=%d device=%s prepare=%.2fs inference+transfer=%.2fs",
+            len(images),
+            self.device,
+            prepare_seconds,
+            time.perf_counter() - forward_started,
+        )
+        return results
+
+    def filter_instances(self, instances, image_size):
+        """CPU mask validation/deduplication; does not invoke or mutate the model."""
+        boxes = instances.pred_boxes.tensor.numpy()
+        scores = instances.scores.numpy()
+        classes = instances.pred_classes.numpy()
+        masks = instances.pred_masks.numpy().astype(bool, copy=False)
+        if len({len(boxes), len(scores), len(classes), len(masks)}) != 1:
+            raise RuntimeError("Detic returned inconsistent instance arrays")
+        width, height = image_size
+        if len(masks) and masks.shape[1:] != (height, width):
+            raise RuntimeError(
+                "Detic masks must align with original keyframe dimensions"
+            )
         if len(scores) >= self.max_detections:
             log.warning(
                 "Detection limit %d reached; counts may be truncated",

@@ -88,6 +88,19 @@ sẽ được tải và xử lý lại nếu chạy lại toàn bộ cell; chưa
 Hai GPU có thể tăng throughput extraction; download/upload và CPU xử lý màu vẫn
 giới hạn tốc độ tổng. Test CPU mô phỏng hai process, không thay cho đo trên Kaggle.
 
+`BATCH_SIZE=10` là số video trong batch tải/upload; `INFERENCE_BATCH_SIZE=4`
+là số frame trong một forward trên mỗi GPU. Adapter gọi trực tiếp model bên dưới
+DefaultPredictor với danh sách input, giữ preprocessing và kích thước mask gốc.
+Mỗi GPU worker có một thread CPU lọc mask trùng → KMeans màu → ghi PNG/JSON,
+chạy chồng với forward tiếp theo. Không quá một batch CPU đang xử lý và một batch
+inference mới trong bộ nhớ mỗi worker; không xếp hàng toàn video. Nếu CPU chậm,
+worker chờ trước khi giao batch CPU kế tiếp. JSON chỉ được công bố sau khi mask/màu
+hoàn tất; worker chỉ báo xong video khi CPU writer đã hoàn tất toàn bộ frame.
+Log phân biệt `PREDICT BATCH` (prepare, inference+transfer), `filter`, `colors+write`
+và thời gian chờ CPU. OOM dừng và giữ cache; giảm `INFERENCE_BATCH_SIZE` rồi chạy
+lại, không tự giảm ảnh/threshold, bỏ mask hoặc retry bằng CPU. Chưa đo VRAM/tốc độ
+batch 4 trên Kaggle thật; ảnh nhiều mask ở kích thước gốc có thể cần batch nhỏ hơn.
+
 Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
 thì dừng, không chạy đường ảnh gốc. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,

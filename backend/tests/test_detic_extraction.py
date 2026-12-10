@@ -58,9 +58,71 @@ class FakeBackend:
             )
 
         extractor._predict = predict
+        extractor.predict_batch = lambda images: [
+            predict(np.asarray(image)[:, :, ::-1].copy()) for image in images
+        ]
 
 
 class DeticTests(unittest.TestCase):
+    def test_native_batch_uses_one_forward_preserves_sizes_and_does_not_retry_oom(self):
+        class OutOfMemory(RuntimeError):
+            pass
+
+        forwarded, transfers = [], []
+
+        def forward(inputs):
+            forwarded.append(inputs)
+            return [
+                dict(
+                    instances=SimpleNamespace(
+                        to=lambda device, i=i: transfers.append((i, device)) or i
+                    )
+                )
+                for i in range(len(inputs))
+            ]
+
+        class Transform:
+            def get_transform(self, array):
+                return self
+
+            def apply_image(self, array):
+                return array[::2, ::2]
+
+        model = SimpleNamespace(input_format="RGB", aug=Transform(), model=forward)
+        extractor = object.__new__(DeticExtractor)
+        extractor.model, extractor.device, extractor.half = model, "cuda:0", False
+        torch = SimpleNamespace(
+            as_tensor=lambda array: array,
+            inference_mode=nullcontext,
+            autocast=lambda **kwargs: nullcontext(),
+            float16="float16",
+            cuda=SimpleNamespace(OutOfMemoryError=OutOfMemory),
+        )
+        images = [Image.new("RGB", (9, 7), "red"), Image.new("RGB", (5, 3), "blue")]
+        with patch.dict(sys.modules, {"torch": torch}):
+            self.assertEqual(extractor.predict_batch(images), [0, 1])
+            self.assertEqual(len(forwarded), 1)
+            self.assertEqual(
+                [(i["width"], i["height"]) for i in forwarded[0]], [(9, 7), (5, 3)]
+            )
+            self.assertEqual(
+                [i["image"].shape for i in forwarded[0]], [(3, 4, 5), (3, 2, 3)]
+            )
+            self.assertEqual(
+                forwarded[0][0]["image"][:, 0, 0].tolist(), [255.0, 0.0, 0.0]
+            )
+            self.assertEqual(transfers, [(0, "cpu"), (1, "cpu")])
+            attempts = []
+
+            def oom(inputs):
+                attempts.append(inputs)
+                raise OutOfMemory("fixture")
+
+            model.model = oom
+            with self.assertRaisesRegex(RuntimeError, "Lower INFERENCE_BATCH_SIZE"):
+                extractor.predict_batch(images)
+            self.assertEqual(len(attempts), 1)
+
     def test_setup_uses_headless_backend_without_changing_parent(self):
         from scripts.setup_detic import run
 
