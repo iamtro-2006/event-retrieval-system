@@ -26,6 +26,28 @@ from src.retrieval.segment_data import SHOT_PROFILE
 
 
 class BackendBundleTests(unittest.TestCase):
+    def test_parallel_drive_copy_uses_one_process_without_readback(self):
+        import io
+        from types import SimpleNamespace
+        from scripts.notebook_runtime import NotebookRuntime
+        commands = []
+        def start(command, **kwargs):
+            commands.append(command)
+            selected = Path(command[command.index('--files-from-raw') + 1])
+            self.assertEqual(selected.read_text().splitlines(), ['00001.zip', '00002.zip'])
+            return SimpleNamespace(stdout=io.StringIO(json.dumps({'stats': {'bytes': 30, 'transfers': 2}}) + '\n'),
+                                   wait=lambda: 0, poll=lambda: 0)
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = NotebookRuntime(temporary, temporary)
+            runtime.rclone, runtime.config, runtime.remote = 'rclone', Path(temporary) / 'rclone.conf', 'drive:'
+            with patch('scripts.notebook_runtime.subprocess.Popen', side_effect=start):
+                runtime.copy_files('folder', Path(temporary) / 'downloads', ['00001.zip', '00002.zip'],
+                                   total_bytes=30, transfers=8)
+        self.assertEqual(len(commands), 1)
+        self.assertIn('--ignore-checksum', commands[0])
+        self.assertNotIn('check', commands[0])
+        self.assertEqual(commands[0][commands[0].index('--transfers') + 1], '8')
+
     def test_hierarchical_host_notebook_contains_no_preparation_calls(self):
         from scripts.backend_bundle import BACKEND
 
@@ -49,7 +71,7 @@ class BackendBundleTests(unittest.TestCase):
             self.assertNotIn(forbidden, source)
         self.assertIn("await serve(", source)
 
-    def test_build_package_relocate_verify_without_building_at_host(self):
+    def test_build_package_relocate_verify_without_building_at_host(self, include_media=True):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "preparation"
             (repo / "backend").mkdir(parents=True)
@@ -118,7 +140,21 @@ class BackendBundleTests(unittest.TestCase):
                     ),
                 )
             ranges, sources = {"v3c": [1, 1]}, ["shot", "asr"]
-            build_indexes(data, ranges, sources)
+            if include_media:
+                build_indexes(data, ranges, sources)
+            else:
+                from src.color_retrieval.extraction import extract_metadata
+                for image in (data / 'keyframes').rglob('*.jpg'):
+                    image.unlink()
+                (data / 'videos/V3C/00001.mp4').unlink()
+                build_indexes(data, ranges, sources, build_color=False, verify=False)
+                with tempfile.TemporaryDirectory() as color_root:
+                    for key in [0, 1]:
+                        image = Path(color_root) / 'V3C/00001' / f'{key:06d}.jpg'
+                        image.parent.mkdir(parents=True, exist_ok=True)
+                        Image.new('RGB', (8, 8), 'red').save(image)
+                    extract_metadata(data / 'database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/V3C_vllm/metadata.csv',
+                                     data / 'database/color_5x5_v3c.npz', color_root)
             write("elasticsearch_snapshot/index-0", "fixture snapshot")
             spec = {
                 "version": ES_VERSION,
@@ -126,7 +162,7 @@ class BackendBundleTests(unittest.TestCase):
                 "indices": {"ocr_v3c": 2, "objects_v3c": 2},
             }
             archive = repo.parent / "hierarchical-backend.zip"
-            manifest = package_bundle(data, archive, ranges, sources, spec)
+            manifest = package_bundle(data, archive, ranges, sources, spec, include_media=include_media)
             destination = Path(tmp) / "host"
             destination.mkdir()
             (destination / "backend").mkdir()
@@ -149,6 +185,10 @@ class BackendBundleTests(unittest.TestCase):
             ):
                 verified = verify_bundle(destination / "data")
             self.assertEqual(verified["bundle_id"], manifest["bundle_id"])
+            if not include_media:
+                self.assertFalse((destination / 'data/keyframes').exists())
+                self.assertFalse((destination / 'data/videos').exists())
+                self.assertTrue((destination / 'data/database/color_5x5_v3c.npz').is_file())
             cfg = runtime_config(destination / "data", ranges)
             self.assertEqual(
                 cfg["segment_data"]["data_root"], str((destination / "data").resolve())
@@ -160,6 +200,47 @@ class BackendBundleTests(unittest.TestCase):
     def test_legacy_windows_are_packaged_with_their_actual_profile(self):
         with patch(__name__ + '.SHOT_PROFILE', 'six_ordered_frames_12_seconds'):
             self.test_build_package_relocate_verify_without_building_at_host()
+
+    def test_artifact_bundle_loads_without_any_source_jpg_or_video(self):
+        self.test_build_package_relocate_verify_without_building_at_host(include_media=False)
+
+    def test_color_batches_preserve_metadata_order_and_delete_temporary_images(self):
+        from contextlib import contextmanager
+        import pandas as pd
+        from src.color_retrieval.extraction import extract_metadata, extract_grid
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            rows = [{'dataset': 'V3C', 'video_id': video, 'keyframe_id': i,
+                     'keyframe_path': f'keyframes/V3C/{video}/{i:06d}.jpg'}
+                    for i, video in enumerate(['00001', '00002', '00001'])]
+            metadata = root / 'metadata.csv'
+            pd.DataFrame(rows).to_csv(metadata, index=False)
+            batches, deleted = [], []
+            expected = []
+            for i in range(3):
+                expected.append(extract_grid(Image.new('RGB', (50, 50), ['red', 'green', 'blue'][i])))
+
+            @contextmanager
+            def prepare(videos):
+                batches.append(videos)
+                with tempfile.TemporaryDirectory(dir=root) as batch:
+                    batch = Path(batch)
+                    for i, row in enumerate(rows):
+                        if row['video_id'] in videos:
+                            image = batch / 'V3C' / row['video_id'] / f'{i:06d}.jpg'
+                            image.parent.mkdir(parents=True, exist_ok=True)
+                            Image.new('RGB', (50, 50), ['red', 'green', 'blue'][i]).save(image, format='PNG')
+                    yield batch
+                deleted.append(not batch.exists())
+
+            result = extract_metadata(metadata, root / 'color.npz', video_batch_size=1, prepare_batch=prepare)
+            self.assertEqual(result['failures'], [])
+            self.assertEqual(batches, [['00001'], ['00002']])
+            self.assertEqual(deleted, [True, True])
+            with np.load(root / 'color.npz') as color:
+                np.testing.assert_array_equal(color['colors'], expected)
+                self.assertEqual(color['identities'].tolist(), ['00001\x000', '00002\x001', '00001\x002'])
 
     def test_elasticsearch_snapshot_export_and_load_never_seed_documents(self):
         calls = []

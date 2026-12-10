@@ -81,7 +81,7 @@ def runtime_config(root, ranges):
     return cfg
 
 
-def validate_sources(root, ranges, sources):
+def validate_sources(root, ranges, sources, *, include_media=True):
     from scripts.keyframe_artifacts import (
         validate_keyframe_artifacts,
         validate_frame_reference,
@@ -102,8 +102,7 @@ def validate_sources(root, ranges, sources):
     for dataset, (start, end) in ranges.items():
         upper = dataset.upper()
         selected = set(video_ids(upper, start, end))
-        for kind in [
-            "keyframes",
+        for kind in (["keyframes"] if include_media else []) + [
             "objects",
             VECTOR_ROOT + "/keyframe",
             VECTOR_ROOT + "/shot",
@@ -114,10 +113,15 @@ def validate_sources(root, ranges, sources):
                 raise ValueError(
                     f"{kind}/{upper}: video directories differ from selected range"
                 )
-        if {
-            p.stem for p in (root / "videos" / upper).glob("*")
-            if p.is_file() and p.name != ".gitkeep"
-        } != selected:
+        if (
+            include_media
+            and {
+                p.stem
+                for p in (root / "videos" / upper).glob("*")
+                if p.is_file() and p.name != ".gitkeep"
+            }
+            != selected
+        ):
             raise ValueError("Playback video directory differs from selected range")
         for kind, suffix in [
             ("map_data/map_keyframe", ".csv"),
@@ -130,8 +134,12 @@ def validate_sources(root, ranges, sources):
                     f"{kind}/{upper}: files differ from selected range; use a clean data root"
                 )
         for video in sorted(selected):
-            validate_keyframe_artifacts(root, upper, video, require_vectors=True)
-            if len(list((root / "videos" / upper).glob(video + ".*"))) != 1:
+            if include_media:
+                validate_keyframe_artifacts(root, upper, video, require_vectors=True)
+            if (
+                include_media
+                and len(list((root / "videos" / upper).glob(video + ".*"))) != 1
+            ):
                 raise ValueError(f"Missing/ambiguous playback video: {upper}/{video}")
             if not (root / "scenes" / upper / f"{video}.scenes.txt").is_file():
                 raise FileNotFoundError(f"Missing source scenes for {video}")
@@ -144,8 +152,11 @@ def validate_sources(root, ranges, sources):
                 shot_meta["profile"] not in SUPPORTED_SHOT_PROFILES
                 or shot_meta["scene_sha256"]
                 != digest(root / "scenes" / upper / f"{video}.scenes.txt")
-                or shot_meta["video_size"]
-                != next((root / "videos" / upper).glob(video + ".*")).stat().st_size
+                or (
+                    include_media
+                    and shot_meta["video_size"]
+                    != next((root / "videos" / upper).glob(video + ".*")).stat().st_size
+                )
             ):
                 raise ValueError(
                     f"{video}: shot embeddings belong to another video/scenes profile"
@@ -193,13 +204,14 @@ def validate_sources(root, ranges, sources):
                             raise FileNotFoundError(f"Missing object mask: {mask}")
 
 
-def build_indexes(root, ranges, sources):
+def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
     """CPU only: all embeddings are existing NPY inputs; no model server."""
     from src.retrieval.indexer.faiss.index_builder import build_faiss_artifacts
     from src.color_retrieval.extraction import extract_metadata
 
     root = Path(root).resolve()
-    validate_sources(root, ranges, sources)
+    if verify:
+        validate_sources(root, ranges, sources, include_media=build_color)
     indexing = yaml.safe_load(
         (BACKEND / "configs/indexing.yaml").read_text(encoding="utf-8")
     )
@@ -219,13 +231,14 @@ def build_indexes(root, ranges, sources):
             video_ids=video_ids(dataset, start, end),
             backend_root=root.parent / "backend",
         )
-        color = extract_metadata(
-            visual_folder(root, dataset) / "metadata.csv",
-            root / "database" / f"color_5x5_{dataset}.npz",
-            root / "keyframes",
-        )
-        if color["failures"]:
-            raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
+        if build_color:
+            color = extract_metadata(
+                visual_folder(root, dataset) / "metadata.csv",
+                root / "database" / f"color_5x5_{dataset}.npz",
+                root / "keyframes",
+            )
+            if color["failures"]:
+                raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
         subprocess.run(
             [
                 sys.executable,
@@ -244,7 +257,8 @@ def build_indexes(root, ranges, sources):
             cwd=BACKEND,
             check=True,
         )
-    validate_indexes(root, ranges, sources)
+    if verify and build_color:
+        validate_indexes(root, ranges, sources)
 
 
 def validate_indexes(root, ranges, sources):
@@ -294,11 +308,15 @@ def validate_indexes(root, ranges, sources):
         for source in sources:
             segment = SegmentIndex(root, dataset, source)
             try:
-                if source == 'shot':
-                    expected_frames = {(str(row['video_id']), int(row['keyframe_id'])) for row in rows}
+                if source == "shot":
+                    expected_frames = {
+                        (str(row["video_id"]), int(row["keyframe_id"])) for row in rows
+                    }
                     missing = expected_frames - set(segment.maps.reverse)
                     if missing:
-                        raise ValueError(f'Shot mapping misses {len(missing)} keyframes: {sorted(missing)[:5]}')
+                        raise ValueError(
+                            f"Shot mapping misses {len(missing)} keyframes: {sorted(missing)[:5]}"
+                        )
                 if len(segment.records) != len(
                     load_indexable_segments(root, dataset, source)
                 ):
@@ -317,10 +335,13 @@ def validate_indexes(root, ranges, sources):
                 segment.vectors._mmap.close()
 
 
-def package_bundle(root, output, ranges, sources, elasticsearch):
+def package_bundle(
+    root, output, ranges, sources, elasticsearch, *, include_media=True, verify=True
+):
     root, output = Path(root).resolve(), Path(output).resolve()
-    validate_sources(root, ranges, sources)
-    validate_indexes(root, ranges, sources)
+    if verify:
+        validate_sources(root, ranges, sources, include_media=include_media)
+        validate_indexes(root, ranges, sources)
     if elasticsearch["version"] != ES_VERSION or set(elasticsearch["indices"]) != {
         f"{kind}_{d}" for d in ranges for kind in ("ocr", "objects")
     }:
@@ -343,27 +364,29 @@ def package_bundle(root, output, ranges, sources, elasticsearch):
     paths = [
         p
         for p in root.rglob("*")
-        if p.is_file() and p.relative_to(root).parts[0] in KINDS
+        if p.is_file()
+        and p.relative_to(root).parts[0] in KINDS
+        and (
+            include_media or p.relative_to(root).parts[0] not in {"keyframes", "videos"}
+        )
     ]
     if not any(p.relative_to(root).parts[0] == "elasticsearch_snapshot" for p in paths):
         raise FileNotFoundError("Missing prebuilt Elasticsearch snapshot repository")
-    for path in tqdm(sorted(paths), desc="Verify + hash bundle files", unit="file"):
-        if (
-            path.is_symlink()
-            or not path.resolve().is_relative_to(root)
-            or path.name.endswith((".partial", ".tmp"))
-        ):
-            raise ValueError(f"Incomplete/unsafe bundle file: {path}")
-        files[path.relative_to(root).as_posix()] = {
-            "size": path.stat().st_size,
-            "sha256": digest(path),
-        }
-    from src.retrieval.context_scoring import SCORING_PROFILE, MISSING_CONTEXT_SCORE, DEFAULT_CONTEXT_TEMPERATURE
+    from src.retrieval.context_scoring import (
+        SCORING_PROFILE,
+        MISSING_CONTEXT_SCORE,
+        DEFAULT_CONTEXT_TEMPERATURE,
+    )
+
     manifest = {
-        "runtime_scoring": {"profile": SCORING_PROFILE, "scale": [0, 1],
-                            "missing_context": MISSING_CONTEXT_SCORE,
-                            "context_temperature": DEFAULT_CONTEXT_TEMPERATURE},
+        "runtime_scoring": {
+            "profile": SCORING_PROFILE,
+            "scale": [0, 1],
+            "missing_context": MISSING_CONTEXT_SCORE,
+            "context_temperature": DEFAULT_CONTEXT_TEMPERATURE,
+        },
         "format": 1,
+        "media_included": include_media,
         "faiss_version": faiss.__version__,
         "bundle_id": uuid.uuid4().hex,
         "ranges": ranges,
@@ -371,18 +394,33 @@ def package_bundle(root, output, ranges, sources, elasticsearch):
         "elasticsearch": elasticsearch,
         "files": files,
     }
-    (root / MANIFEST).write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_suffix(".zip.partial")
     with zipfile.ZipFile(
         partial, "w", compression=zipfile.ZIP_STORED, allowZip64=True
     ) as bundle:
-        for relative in tqdm(
-            [MANIFEST, *files], desc="Package prebuilt backend", unit="file"
-        ):
-            bundle.write(root / relative, "data/" + relative)
+        for path in tqdm(sorted(paths), desc="Package prebuilt backend", unit="file"):
+            if (
+                path.is_symlink()
+                or not path.resolve().is_relative_to(root)
+                or path.name.endswith((".partial", ".tmp"))
+            ):
+                raise ValueError(f"Incomplete/unsafe bundle file: {path}")
+            relative = path.relative_to(root).as_posix()
+            checksum = hashlib.sha256()
+            size = 0
+            # Hash the bytes being written, without a separate full-file pass.
+            with path.open("rb") as source, bundle.open(
+                "data/" + relative, "w", force_zip64=True
+            ) as target:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    target.write(block)
+                    checksum.update(block)
+                    size += len(block)
+            files[relative] = {"size": size, "sha256": checksum.hexdigest()}
+        payload = json.dumps(manifest, ensure_ascii=False, indent=2)
+        bundle.writestr("data/" + MANIFEST, payload)
+    (root / MANIFEST).write_text(payload, encoding="utf-8")
     partial.replace(output)
     return manifest
 
@@ -410,7 +448,12 @@ def verify_bundle(root):
             raise ValueError(
                 f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
             )
-    validate_sources(root, manifest["ranges"], manifest["sources"])
+    validate_sources(
+        root,
+        manifest["ranges"],
+        manifest["sources"],
+        include_media=manifest.get("media_included", True),
+    )
     validate_indexes(root, manifest["ranges"], manifest["sources"])
     return manifest
 

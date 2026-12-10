@@ -12,7 +12,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from threading import RLock
+from threading import RLock, Event
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -45,6 +45,36 @@ log = logging.getLogger(__name__)
 ROOT = Path(os.environ.get('SEARCH_STATE_ROOT', Path(__file__).resolve().parents[4] / 'data' / 'search_state'))
 LOCK = RLock()
 TASKS = {}
+MEDIA_REQUESTS = {}
+
+
+def store_client_image(value, folder):
+    """Accept image bytes, never a client-controlled server path or remote URL."""
+    from PIL import Image
+
+    if (
+        not value.startswith(
+            (
+                "data:image/png;base64,",
+                "data:image/jpeg;base64,",
+                "data:image/webp;base64,",
+            )
+        )
+        or len(value) > 3_000_000
+    ):
+        raise ValueError("Images must be PNG/JPEG/WebP data URLs under 2MB")
+    raw = base64.b64decode(value.split(",", 1)[1], validate=True)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("Image exceeds 2MB")
+    path = Path(folder) / f"{uuid.uuid4().hex}.img"
+    path.write_bytes(raw)
+    try:
+        with Image.open(path) as image:
+            image.verify()
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return str(path)
 
 
 class RerankRequest(BaseModel):
@@ -52,6 +82,7 @@ class RerankRequest(BaseModel):
     dataset: Literal['v3c', 'lhe'] = 'v3c'
     query: str = Field(min_length=1, max_length=4000)
     results: list[dict] = Field(min_length=1, max_length=500)
+    candidate_images: list[str] | None = Field(default=None, max_length=500)
     search_mode: str = 'semantic'
     top_candidate: Literal[1.0] = 1.0
     top_k: int | None = Field(default=None, ge=1, le=500)
@@ -64,42 +95,91 @@ def rerank_current_results(payload: RerankRequest, request: Request):
     from src.api.routers.search import _records_from_df
 
     if not payload.query.strip():
-        raise HTTPException(422, 'A reranking instruction is required')
+        raise HTTPException(422, "A reranking instruction is required")
     system, _config, _paths = get_dataset_resources(request, payload.dataset)
-    if not getattr(system, 'reranker', None):
-        raise HTTPException(503, 'Reranker is not enabled on this backend')
+    if not getattr(system, "reranker", None):
+        raise HTTPException(503, "Reranker is not enabled on this backend")
     originals, rows = {}, []
     for item in payload.results:
-        if item.get('matched_sequence'):
-            raise HTTPException(422, 'Reranking supports individual frames, not sequences')
+        if item.get("matched_sequence"):
+            raise HTTPException(
+                422, "Reranking supports individual frames, not sequences"
+            )
         try:
-            video = str(item['video_id'])
-            frame = int(item.get('frame_id', item.get('keyframe_id')))
+            video = str(item["video_id"])
+            frame = int(item.get("frame_id", item.get("keyframe_id")))
         except (KeyError, ValueError, TypeError):
-            raise HTTPException(422, 'Every candidate needs a video_id and frame_id')
+            raise HTTPException(422, "Every candidate needs a video_id and frame_id")
         key = (video, frame)
         if key in originals:
-            raise HTTPException(422, 'Duplicate frame candidates')
+            raise HTTPException(422, "Duplicate frame candidates")
         metadata = system.orchestrator.index.metadata_row_for_ocr_hit(video, str(frame))
         if metadata is None:
-            raise HTTPException(422, f'Candidate is not in {payload.dataset}: {video}/{frame}')
+            raise HTTPException(
+                422, f"Candidate is not in {payload.dataset}: {video}/{frame}"
+            )
         originals[key] = item
-        rows.append(dict(metadata, retrieval_score=item.get('retrieval_score', item.get('similarity', 0))))
+        rows.append(
+            dict(
+                metadata,
+                retrieval_score=item.get("retrieval_score", item.get("similarity", 0)),
+            )
+        )
     started = time.monotonic()
-    ranked = _run_or_503(lambda: system.rerank_results(payload.query, pd.DataFrame(rows)), feature_name='rerank')
+    with tempfile.TemporaryDirectory(prefix="rerank-") as temporary:
+        if payload.candidate_images is not None:
+            if len(payload.candidate_images) != len(rows):
+                raise HTTPException(
+                    422, "Candidate images must align with every result"
+                )
+            try:
+                for row, value in zip(rows, payload.candidate_images):
+                    row["keyframe_path"] = store_client_image(value, temporary)
+            except (ValueError, OSError) as exc:
+                raise HTTPException(422, str(exc)) from exc
+        ranked = _run_or_503(
+            lambda: system.rerank_results(payload.query, pd.DataFrame(rows)),
+            feature_name="rerank",
+        )
     output = []
     for row in _records_from_df(ranked):
-        key = (str(row['video_id']), int(row['keyframe_id']))
+        key = (str(row["video_id"]), int(row["keyframe_id"]))
         if key not in originals:
-            raise HTTPException(502, 'Reranker returned an unexpected candidate')
-        output.append({**originals[key], **{name: row[name] for name in
-            ('rerank_score', 'rerank_status', 'rank', 'display_rank', 'original_rank') if name in row}})
-    identities = {(str(row['video_id']), int(row.get('frame_id', row.get('keyframe_id')))) for row in output}
+            raise HTTPException(502, "Reranker returned an unexpected candidate")
+        output.append(
+            {
+                **originals[key],
+                **{
+                    name: row[name]
+                    for name in (
+                        "rerank_score",
+                        "rerank_status",
+                        "rank",
+                        "display_rank",
+                        "original_rank",
+                    )
+                    if name in row
+                },
+            }
+        )
+    identities = {
+        (str(row["video_id"]), int(row.get("frame_id", row.get("keyframe_id"))))
+        for row in output
+    }
     if len(output) != len(originals) or identities != set(originals):
-        raise HTTPException(502, 'Reranker must preserve every candidate')
-    return {'results': output, 'count': len(output), 'query': payload.query,
-            'search_mode': payload.search_mode, 'latency_ms': round((time.monotonic()-started)*1000),
-            'rerank_status': 'fallback' if any(row.get('rerank_status') == 'fallback' for row in output) else 'completed'}
+        raise HTTPException(502, "Reranker must preserve every candidate")
+    return {
+        "results": output,
+        "count": len(output),
+        "query": payload.query,
+        "search_mode": payload.search_mode,
+        "latency_ms": round((time.monotonic() - started) * 1000),
+        "rerank_status": (
+            "fallback"
+            if any(row.get("rerank_status") == "fallback" for row in output)
+            else "completed"
+        ),
+    }
 
 
 class SearchPlan(BaseModel):
@@ -427,6 +507,7 @@ class ChatRequest(BaseModel):
     reasoning_effort: str | None = None
     images: list[str] = Field(default_factory=list, max_length=6)
     context_frame_ids: list[str] = Field(default_factory=list, max_length=100)
+    context_frame_images: list[str] | None = Field(default=None, max_length=6)
     search_mode: str = 'semantic'
     color_cells: list[SpatialColorCell] = Field(default_factory=list, max_length=25)
 
@@ -741,7 +822,46 @@ async def stop_session(identifier: str):
     session = load(identifier)
     session['stop_requested'] = True
     save(session)
+    with LOCK:
+        for pending in MEDIA_REQUESTS.values():
+            if pending['session_id'] == identifier:
+                pending['error'] = 'Search stopped'
+                pending['ready'].set()
     return {'stopping': identifier in TASKS}
+
+
+class MediaReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: str
+    images: list[str] = Field(default_factory=list, max_length=500)
+    error: str | None = Field(default=None, max_length=1000)
+
+
+@router.post('/api/agent/sessions/{identifier}/media')
+def provide_candidate_images(identifier: str, payload: MediaReply):
+    with LOCK:
+        pending = MEDIA_REQUESTS.get(payload.request_id)
+        if (
+            pending is None
+            or pending["session_id"] != identifier
+            or pending["ready"].is_set()
+        ):
+            raise HTTPException(409, "No matching image request in this session")
+        try:
+            if payload.error:
+                pending["error"] = payload.error
+            elif len(payload.images) != pending["count"]:
+                raise ValueError("Images must align with every requested candidate")
+            else:
+                pending["images"] = [
+                    store_client_image(value, pending["folder"])
+                    for value in payload.images
+                ]
+        except (ValueError, OSError) as exc:
+            pending["error"] = str(exc)
+        finally:
+            pending["ready"].set()
+    return {"accepted": True}
 
 
 @router.post('/api/agent/chat')
@@ -777,17 +897,8 @@ async def chat(payload: ChatRequest, request: Request):
                 images = []
                 image_root = ROOT / 'images' / session['id']
                 image_root.mkdir(parents=True, exist_ok=True)
-                for number, value in enumerate(payload.images):
-                    if not value.startswith(('data:image/png;base64,', 'data:image/jpeg;base64,', 'data:image/webp;base64,')) or len(value)>3_000_000:
-                        raise ValueError('Images must be PNG/JPEG/WebP data URLs under 2MB')
-                    image = Path(temporary) / f'{number}.img'
-                    image.write_bytes(base64.b64decode(value.split(',',1)[1], validate=True))
-                    from PIL import Image
-                    with Image.open(image) as decoded:
-                        decoded.verify()
-                    stored = image_root / f'{uuid.uuid4().hex}.img'
-                    stored.write_bytes(image.read_bytes())
-                    images.append(str(stored))
+                for value in payload.images:
+                    images.append(store_client_image(value, image_root))
                 tools = RealTools(session, system, paths, images,
                     executor=getattr(request.app.state, 'plan_executor', None))
                 loop = asyncio.get_running_loop()
@@ -797,20 +908,23 @@ async def chat(payload: ChatRequest, request: Request):
                 tools.color_cells = [cell.model_dump() for cell in payload.color_cells]
                 tools.preferred_search_mode = payload.search_mode
                 tools.frame_references = []
-                for identifier in payload.context_frame_ids:
+                if payload.context_frame_images is not None and len(payload.context_frame_images) != len(payload.context_frame_ids):
+                    raise HTTPException(422, 'Context images must align with reference frame IDs')
+                for number, identifier in enumerate(payload.context_frame_ids):
                     try:
                         video, frame = identifier.rsplit('_', 1)
                         if payload.video_ids and video not in payload.video_ids:
                             continue
                         row = system.orchestrator.index.metadata_row_for_ocr_hit(video, frame)
                         if row is not None:
-                            reference_path = str(row.get('keyframe_path', ''))
-                            if not Path(reference_path).is_file():
-                                raise HTTPException(422, 'Reference keyframe image is missing on the backend host')
-                            if reference_path not in images:
-                                images.append(reference_path)
-                            if len(images) > 6:
+                            if payload.context_frame_images is None:
+                                raise HTTPException(422, 'The client must send selected reference images')
+                            if len(images) >= 6:
                                 raise HTTPException(422, 'At most six reference images are supported')
+                            try:
+                                images.append(store_client_image(payload.context_frame_images[number], image_root))
+                            except (ValueError, OSError) as exc:
+                                raise HTTPException(422, str(exc)) from exc
                             tools.frame_references.append({'reference_video': video, 'reference_frame': int(frame)})
                     except (ValueError, AttributeError):
                         continue
@@ -824,6 +938,46 @@ async def chat(payload: ChatRequest, request: Request):
                     'Use it as parent only if the user asks to refine, continue, or give feedback on that pool; '
                     'otherwise create independent search plans. '
                     f'Attached search images: {len(images)}.')
+                from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+                def request_candidate_images(rows):
+                    identifier = uuid.uuid4().hex
+                    pending = {
+                        "session_id": session["id"],
+                        "count": len(rows),
+                        "folder": temporary,
+                        "ready": Event(),
+                        "images": [],
+                        "error": None,
+                    }
+                    with LOCK:
+                        MEDIA_REQUESTS[identifier] = pending
+                    tools.progress_sink(
+                        {
+                            "type": "media_request",
+                            "request_id": identifier,
+                            "session_id": session["id"],
+                            "frames": [
+                                {
+                                    "video_id": str(row["video_id"]),
+                                    "frame_id": int(row["keyframe_id"]),
+                                    "image_rel_path": str(row["video_id"])
+                                    + "/"
+                                    + Path(row["keyframe_path"]).name,
+                                }
+                                for row in rows
+                            ],
+                        }
+                    )
+                    try:
+                        if not pending["ready"].wait(120):
+                            raise RuntimeError("Client image request timed out")
+                        if pending["error"]:
+                            raise RuntimeError(pending["error"])
+                        return pending["images"]
+                    finally:
+                        with LOCK:
+                            MEDIA_REQUESTS.pop(identifier, None)
+                image_token = candidate_image_provider.set(request_candidate_images)
                 turn_plan_offset = len(session['plans'])
                 assistant_text = []
                 async for event in stream_codex(ROOT, tools, text, session['history'], payload.model):
@@ -869,6 +1023,13 @@ async def chat(payload: ChatRequest, request: Request):
             log.exception('Agent search failed')
             await queue.put({'type': 'error', 'message': str(exc)})
         finally:
+            if 'image_token' in locals():
+                candidate_image_provider.reset(image_token)
+            with LOCK:
+                for pending in MEDIA_REQUESTS.values():
+                    if pending['session_id'] == session['id']:
+                        pending['error'] = 'Search turn ended'
+                        pending['ready'].set()
             await queue.put({'type': 'done'})
             TASKS.pop(session['id'], None)
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeResults, searchWithinVideo } from '../src/api/retrievalAPI.js';
+import { normalizeResults, searchWithinVideo, rerankResults } from '../src/api/retrievalAPI.js';
 import { countMaskFrames } from '../src/utils/objectMasks.js';
 
 test('in-video semantic search uses the existing endpoint with exactly one video scope', async () => {
@@ -122,4 +122,32 @@ test('mask overlays can be supplied without bounding boxes', async () => {
     {id:0,label:'car',mask_url:'/api/object-masks/v3c/00001/3/0'},
   ]},'v3c');
   assert.equal(result.objects.length,1);
+});
+
+
+test('explicit rerank uploads local candidate bytes in result order', async (t) => {
+  const previousFetch = globalThis.fetch;
+  const previousReader = globalThis.FileReader;
+  t.after(() => { globalThis.fetch = previousFetch; globalThis.FileReader = previousReader; });
+  globalThis.FileReader = class {
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((bytes) => {
+        this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;
+        this.onload();
+      });
+    }
+  };
+  globalThis.fetch = async (url, options) => {
+    if (url.startsWith('http://local/')) return new Response(url, { headers: { 'Content-Type': 'image/jpeg' } });
+    assert.ok(url.endsWith('/api/rerank'));
+    const body = JSON.parse(options.body);
+    assert.equal(body.candidate_images.length, 2);
+    assert.deepEqual(body.candidate_images.map((value) => Buffer.from(value.split(',')[1], 'base64').toString()),
+      ['http://local/first.jpg', 'http://local/second.jpg']);
+    return Response.json({ results: body.results, rerank_status: 'completed' });
+  };
+  await rerankResults({ query: 'car', results: [
+    { video_id: '00001', frame_id: 3, image_url: 'http://local/first.jpg' },
+    { video_id: '00001', frame_id: 4, image_url: 'http://local/second.jpg' },
+  ] });
 });

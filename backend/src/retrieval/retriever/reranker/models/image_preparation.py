@@ -1,5 +1,6 @@
 """DALI batch preparation for every reranker image; HTTP needs encoded CPU bytes."""
 import base64
+from contextvars import ContextVar
 from concurrent.futures import ThreadPoolExecutor
 import io
 from functools import lru_cache
@@ -7,6 +8,9 @@ from pathlib import Path
 from threading import RLock
 
 import numpy as np
+
+# Set only for the active browser request; offline callers keep local paths.
+candidate_image_provider = ContextVar('candidate_image_provider', default=None)
 
 class RerankImages:
     def __init__(self, batch_size=4, device_id=1, max_side=1024, num_threads=2):
@@ -74,5 +78,5 @@ class RerankImages:
 
 @lru_cache(maxsize=4)
 def get_rerank_images(batch_size=4, device_id=1, max_side=1024, num_threads=2):
-    """Reuse the preflighted pipeline across dataset facades on one host."""
+    """Share one lazily initialized pipeline across dataset facades."""
     return RerankImages(batch_size, device_id, max_side, num_threads)

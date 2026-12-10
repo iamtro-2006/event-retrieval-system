@@ -148,3 +148,9 @@ Frontend chỉ tải PNG khi bật Object masks, vẽ đúng vùng segmentation 
 bbox thay thế. URL endpoint mask kiểu cũ cũng được quy đổi sang host local.
 Nếu base mask để trống, URL backend vẫn dùng được. PNG được fetch trước để hỗ trợ
 CORS/ngrok rồi hiển thị bằng blob URL; lỗi HTML/404 không bị coi là mask.
+
+Ảnh tham chiếu trong chat và ảnh candidate cho Rerank được frontend lấy qua cùng
+resolver media local của lưới kết quả rồi gửi bytes qua endpoint backend. Server
+không cần bản JPG/video của corpus. Với rerank trong agent, client phản hồi
+`media_request` bằng ảnh theo đúng thứ tự ID, không đổi nguồn media. Media host
+local cần cho phép CORS để trình duyệt đọc ảnh (mỗi ảnh tối đa 2 MiB).

@@ -1,19 +1,10 @@
-import { createMediaUrlResolver } from "./mediaUrls.js";
+import { resolveMediaUrl, readFrameImages } from "./mediaUrls.js";
 
 const RAW_API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, "");
 
-const resolveMediaUrl = createMediaUrlResolver({
-  apiBaseUrl: API_BASE_URL,
-  mediaBases: {
-    keyframes: import.meta.env?.VITE_KEYFRAMES_BASE_URL,
-    videos: import.meta.env?.VITE_VIDEOS_BASE_URL,
-    masks: import.meta.env?.VITE_MASKS_BASE_URL,
-    mapKeyframes: import.meta.env?.VITE_MAP_KEYFRAMES_BASE_URL,
-  },
-});
 
 const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
 
@@ -956,6 +947,7 @@ export async function rerankResults({
   const payload = {
     dataset,
     results,
+    candidate_images: await readFrameImages(dataset, results),
     query,
     search_mode: searchMode,
     top_candidate: topCandidate,

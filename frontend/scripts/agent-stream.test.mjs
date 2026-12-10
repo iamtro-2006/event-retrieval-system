@@ -118,3 +118,44 @@ test('stale queued snapshots cannot replace a completed pool or its results', as
   assert.deepEqual(state[0].results, [{ id: 'frame' }]);
   assert.deepEqual(planProgress(state), { completed: 1, running: state[1], queued: 0, failed: 0, total: 2 });
 });
+
+
+test("agent reference and rerank images travel from local media through endpoints", async (t) => {
+  const previousFetch = globalThis.fetch;
+  const previousReader = globalThis.FileReader;
+  t.after(() => { globalThis.fetch = previousFetch; globalThis.FileReader = previousReader; });
+  globalThis.FileReader = class {
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((bytes) => {
+        this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString("base64")}`;
+        this.onload();
+      });
+    }
+  };
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push(url);
+    if (url.includes("/keyframes/")) return new Response("local-image", { headers: { "Content-Type": "image/jpeg" } });
+    const body = JSON.parse(options.body);
+    if (url.endsWith("/api/agent/chat")) {
+      assert.deepEqual(body.context_frame_ids, ["00001_3"]);
+      assert.match(body.context_frame_images[0], /^data:image\/jpeg;base64,/);
+      return new Response([
+        { type: "media_request", session_id: "s", request_id: "r", frames: [
+          { video_id: "00002", frame_id: 7, image_rel_path: "00002/000007.jpg" }] },
+        { type: "delta", text: "Done" }, { type: "done" },
+      ].map((event) => JSON.stringify(event)).join("\n"));
+    }
+    assert.ok(url.endsWith("/api/agent/sessions/s/media"));
+    assert.equal(body.request_id, "r");
+    assert.equal(body.error, null);
+    assert.equal(Buffer.from(body.images[0].split(",")[1], "base64").toString(), "local-image");
+    return Response.json({ accepted: true });
+  };
+  const events = [];
+  await streamAgentChat({ dataset: "v3c", message: "rerank", context_frame_ids: ["00001_3"] },
+    { onEvent: (event) => events.push(event.type) });
+  assert.deepEqual(events, ["delta", "done"]);
+  assert.ok(requests[0].endsWith("/keyframes/V3C/00001/000003.jpg"));
+  assert.ok(requests[2].endsWith("/keyframes/V3C/00002/000007.jpg"));
+});

@@ -16,6 +16,33 @@ from src.retrieval.retriever.common.query_parser import parse_explicit_query
 
 
 class PlanContractTests(unittest.TestCase):
+    def test_rerank_endpoint_uses_uploaded_bytes_and_removes_temporary_files(self):
+        import base64
+        import io
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(buffer, format='JPEG')
+        value = 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode()
+        used = []
+        def rerank(query, rows):
+            for path in rows.keyframe_path:
+                self.assertEqual(Path(path).read_bytes(), buffer.getvalue())
+                used.append(path)
+            return rows.assign(rerank_score=.9, rerank_status='completed')
+        metadata = {'video_id': '00001', 'keyframe_id': 3, 'keyframe_path': '/missing/server.jpg'}
+        system = SimpleNamespace(reranker=object(), rerank_results=rerank,
+            orchestrator=SimpleNamespace(index=SimpleNamespace(metadata_row_for_ocr_hit=lambda *args: metadata)))
+        request = Request({'type': 'http', 'app': FastAPI()})
+        with patch.object(plans, 'get_dataset_resources', return_value=(system, {}, None)), \
+             patch.object(plans, '_run_or_503', side_effect=lambda function, **kwargs: function()), \
+             patch.dict('sys.modules', {'src.api.routers.search': SimpleNamespace(
+                 _records_from_df=lambda frame: frame.to_dict('records'))}):
+            result = plans.rerank_current_results(plans.RerankRequest(query='car',
+                results=[{'video_id': '00001', 'frame_id': 3}], candidate_images=[value]), request)
+        self.assertEqual(result['rerank_status'], 'completed')
+        self.assertEqual(metadata['keyframe_path'], '/missing/server.jpg')
+        self.assertFalse(Path(used[0]).exists())
+
     def test_all_modes_have_narrow_schemas_and_valid_examples(self):
         schema = plans.RealTools.specs()[1]['inputSchema']
         branches = {branch['properties']['mode']['const']: branch
@@ -158,6 +185,46 @@ class PlanContractTests(unittest.TestCase):
 
 
 class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agent_rerank_requests_client_images_without_server_media(self):
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        import base64
+        import io
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(buffer, format='JPEG')
+        value = 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode()
+        received = []
+
+        async def bridge(*args):
+            def request():
+                paths = candidate_image_provider.get()([
+                    {'video_id': '00001', 'keyframe_id': 3, 'keyframe_path': '/missing/000003.jpg'}])
+                received.extend(paths)
+                self.assertEqual(Path(paths[0]).read_bytes(), buffer.getvalue())
+            await asyncio.to_thread(request)
+            yield {'type': 'delta', 'text': 'Đã rerank ảnh client.'}
+
+        app = FastAPI()
+        request = Request({'type': 'http', 'app': app})
+        with tempfile.TemporaryDirectory() as temporary, patch.object(plans, 'ROOT', Path(temporary)), \
+             patch.object(plans, 'get_dataset_resources', return_value=(SimpleNamespace(), {}, SimpleNamespace())), \
+             patch('src.mock_codex.stream_codex', bridge):
+            response = await plans.chat(plans.ChatRequest(dataset='v3c', message='rerank'), request)
+            events = []
+            async for line in response.body_iterator:
+                event = json.loads(line)
+                events.append(event['type'])
+                if event['type'] == 'media_request':
+                    reply = plans.MediaReply(request_id=event['request_id'], images=[value])
+                    with self.assertRaises(Exception):
+                        plans.provide_candidate_images('another-session', reply)
+                    plans.provide_candidate_images(event['session_id'], reply)
+            self.assertNotIn('error', events)
+            self.assertIn('media_request', events)
+            self.assertEqual(events[-1], 'done')
+            self.assertFalse(Path(received[0]).exists())
+            self.assertFalse(plans.MEDIA_REQUESTS)
+
     async def test_first_pool_streams_before_second_plan_or_turn_completion(self):
         gate = asyncio.Event()
         calls = []

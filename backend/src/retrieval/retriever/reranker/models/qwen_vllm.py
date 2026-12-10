@@ -2,7 +2,7 @@
 import logging
 import httpx
 import numpy as np
-from .image_preparation import get_rerank_images
+from .image_preparation import get_rerank_images, candidate_image_provider
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +25,9 @@ class QwenReranker:
             if any(row.get('matched_sequence') for row in rows):
                 raise ValueError('Sequence reranking is not enabled')
             references = list(references or [])
-            encoded_images = self.images.prepare(references + [row['keyframe_path'] for row in rows])
+            provider = candidate_image_provider.get()
+            paths = provider(rows) if provider else [row['keyframe_path'] for row in rows]
+            encoded_images = self.images.prepare(references + list(paths))
             if references:
                 content = [{'type': 'image_url', 'image_url': {'url': encoded}}
                            for encoded in encoded_images[:len(references)]]

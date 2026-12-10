@@ -56,3 +56,45 @@ export function createMediaUrlResolver({ apiBaseUrl, mediaBases = {} }) {
     return `${cleanBase(apiBaseUrl)}/${cleanRelativePath(fallbackUrl)}`;
   };
 }
+
+export const resolveMediaUrl = createMediaUrlResolver({
+  apiBaseUrl: import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000",
+  mediaBases: {
+    keyframes: import.meta.env?.VITE_KEYFRAMES_BASE_URL,
+    videos: import.meta.env?.VITE_VIDEOS_BASE_URL,
+    masks: import.meta.env?.VITE_MASKS_BASE_URL,
+    mapKeyframes: import.meta.env?.VITE_MAP_KEYFRAMES_BASE_URL,
+  },
+});
+
+// Query and rerank images use the same source as the result grid.
+export async function readFrameImages(dataset, frames, { signal } = {}) {
+  const images = new Array(frames.length);
+  let next = 0;
+  async function worker() {
+    while (next < frames.length) {
+      const index = next++;
+      const frame = frames[index];
+      const video = String(frame.video_id);
+      const id = Number(frame.frame_id ?? frame.keyframe_id);
+      if (!/^[\w-]+$/.test(video) || !Number.isSafeInteger(id) || id < 0) {
+        throw new Error("Invalid reference frame");
+      }
+      const relative = frame.image_rel_path || `${video}/${String(id).padStart(6, "0")}.jpg`;
+      const fallback = frame.image_url || `/keyframes/${dataset.toUpperCase()}/${relative}`;
+      const url = resolveMediaUrl(dataset, "keyframes", frame.image_rel_path, fallback);
+      const response = await fetch(url, { signal, headers: { "ngrok-skip-browser-warning": "true" } });
+      if (!response.ok) throw new Error(`Cannot load local frame ${video}/${id} (${response.status})`);
+      const blob = await response.blob();
+      if (blob.size > 2 * 1024 * 1024) throw new Error(`Frame ${video}/${id} exceeds 2 MB`);
+      images[index] = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error(`Cannot read frame ${video}/${id}`));
+        reader.readAsDataURL(blob);
+      });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, frames.length) }, worker));
+  return images;
+}

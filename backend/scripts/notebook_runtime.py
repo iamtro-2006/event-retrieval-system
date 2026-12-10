@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -258,6 +259,153 @@ class NotebookRuntime:
         )
         return target
 
+    def copy_files(
+        self,
+        folder_id,
+        directory,
+        names,
+        *,
+        upload=False,
+        transfers=8,
+        total_bytes=0,
+        label="Drive",
+    ):
+        """One parallel rclone transfer, live byte/file stats, no readback check."""
+        from tqdm.auto import tqdm
+
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        names = list(names)
+        if not names:
+            return
+        if transfers < 1 or len(names) != len(set(names)):
+            raise ValueError("Transfers must be positive and filenames unique")
+        for name in names:
+            if Path(name).name != name or any(c in name for c in "\r\n\\"):
+                raise ValueError(f"Expected flat artifact filename: {name!r}")
+        with tempfile.TemporaryDirectory(
+            prefix="transfer-", dir=self.work
+        ) as temporary:
+            selected = Path(temporary) / "files.txt"
+            selected.write_text("\n".join(names) + "\n", encoding="utf-8")
+            source, target = str(directory), self.remote
+            if not upload:
+                source, target = target, source
+            command = [
+                *self.remote_args(folder_id),
+                "copy",
+                source,
+                target,
+                "--files-from-raw",
+                str(selected),
+                "--transfers",
+                str(transfers),
+                "--no-traverse",
+                "--ignore-times",
+                "--ignore-checksum",
+                "--retries",
+                "3",
+                "--retries-sleep",
+                "5s",
+                "--use-json-log",
+                "--stats",
+                "1s",
+                "--stats-log-level",
+                "NOTICE",
+            ]
+            log_path = self.logs / ("upload.log" if upload else "download.log")
+            with (
+                tqdm(
+                    total=total_bytes or None, desc=label, unit="B", unit_scale=True
+                ) as size,
+                tqdm(total=len(names), desc=f"{label} files", unit="file") as files,
+                log_path.open("a", encoding="utf-8") as log,
+            ):
+                process = subprocess.Popen(
+                    command,
+                    cwd=self.backend,
+                    env=self.env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                )
+                try:
+                    for line in process.stdout:
+                        with self._log_lock:
+                            log.write(line)
+                            log.flush()
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            print(line.rstrip(), flush=True)
+                            continue
+                        stats = event.get("stats")
+                        if stats:
+                            size.n = stats.get("bytes", size.n)
+                            files.n = min(len(names), stats.get("transfers", files.n))
+                            active = ", ".join(
+                                item.get("name", "")
+                                for item in stats.get("transferring", [])
+                            )
+                            size.set_postfix_str(active[:160], refresh=False)
+                            size.refresh()
+                            files.refresh()
+                        elif event.get("level") in ("error", "warning"):
+                            print(
+                                f"[{label}] {event.get('msg', line.rstrip())}",
+                                flush=True,
+                            )
+                    if process.wait():
+                        raise RuntimeError(
+                            f"{label} failed (exit {process.returncode}); see {log_path}"
+                        )
+                    files.n = len(names)
+                    if total_bytes:
+                        size.n = total_bytes
+                    files.refresh()
+                    size.refresh()
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                    process.stdout.close()
+
+    def download_selected(
+        self,
+        folder_id,
+        target,
+        videos,
+        suffix,
+        *,
+        entries=None,
+        transfers=8,
+        label="Download",
+    ):
+        """Reuse a single source listing across batches."""
+        entries = self.listing(folder_id) if entries is None else entries
+        wanted = {video + suffix for video in videos}
+        chosen = [entry for entry in entries if entry["Name"] in wanted]
+        missing = wanted - {entry["Name"] for entry in chosen}
+        if missing:
+            raise FileNotFoundError(
+                f"{label}: missing artifacts {sorted(missing)[:10]}"
+            )
+        names = [entry["Name"] for entry in chosen]
+        self.copy_files(
+            folder_id,
+            target,
+            names,
+            transfers=transfers,
+            total_bytes=sum(entry.get("Size", 0) for entry in chosen),
+            label=label,
+        )
+        return names
+
     def upload(self, folder_id, path, name=None):
         path = Path(path)
         name = name or path.name
@@ -317,7 +465,7 @@ class NotebookRuntime:
         return sorted(names)
 
 
-def unpack_keyframes(archive, target):
+def unpack_keyframes(archive, target, *, verify=True):
     """Canonical flat six-digit JPG source layout; extraction cannot escape target."""
     import re
 
@@ -325,7 +473,7 @@ def unpack_keyframes(archive, target):
     with zipfile.ZipFile(archive) as bundle:
         members = [m for m in bundle.infolist() if not m.is_dir()]
         names = [m.filename for m in members]
-        if not names or len(names) != len(set(names)) or bundle.testzip():
+        if not names or len(names) != len(set(names)) or (verify and bundle.testzip()):
             raise ValueError(f"Empty, duplicate or corrupt keyframe archive: {archive}")
         if any(
             not re.fullmatch(r"\d{6}\.jpg", m.filename)

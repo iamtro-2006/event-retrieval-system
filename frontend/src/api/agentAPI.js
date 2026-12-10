@@ -1,3 +1,5 @@
+import { readFrameImages } from "./mediaUrls.js";
+
 const BASE = (import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
 
@@ -9,6 +11,14 @@ export async function getAgentStatus(signal) {
 
 // A POST stream permits structured inputs and cancellation without exposing auth.
 export async function streamAgentChat(payload, { signal, onEvent }) {
+  if (payload.context_frame_ids?.length) {
+    const frames = payload.context_frame_ids.map((identifier) => {
+      const split = identifier.lastIndexOf("_");
+      return { video_id: identifier.slice(0, split), frame_id: Number(identifier.slice(split + 1)) };
+    });
+    if (frames.length + (payload.images?.length || 0) > 6) throw new Error("At most six reference images are supported");
+    payload = { ...payload, context_frame_images: await readFrameImages(payload.dataset, frames, { signal }) };
+  }
   const response = await fetch(`${BASE}/api/agent/chat`, {
     method: "POST", headers: { "Content-Type": "application/json", ...NGROK_HEADER },
     body: JSON.stringify(payload), signal,
@@ -28,9 +38,21 @@ export async function streamAgentChat(payload, { signal, onEvent }) {
   const decoder = new TextDecoder();
   let pending = "";
   let terminal = false;
-  function consume(line) {
+  async function consume(line) {
     if (!line.trim()) return;
     const event = JSON.parse(line);
+    if (event.type === "media_request") {
+      let images = [], error = null;
+      try {
+        images = await readFrameImages(payload.dataset, event.frames, { signal });
+      } catch (cause) { error = cause.message; }
+      const reply = await fetch(`${BASE}/api/agent/sessions/${encodeURIComponent(event.session_id)}/media`, {
+        method: "POST", headers: { "Content-Type": "application/json", ...NGROK_HEADER }, signal,
+        body: JSON.stringify({ request_id: event.request_id, images, error }),
+      });
+      if (!reply.ok) throw new Error("Could not provide local images for reranking");
+      return;
+    }
     onEvent(event);
     if (event.type === "error") throw new Error(event.message);
     if (event.type === "done") terminal = true;
@@ -42,10 +64,10 @@ export async function streamAgentChat(payload, { signal, onEvent }) {
       pending += decoder.decode(value, { stream: true });
       const lines = pending.split("\n");
       pending = lines.pop();
-      lines.forEach(consume);
+      for (const line of lines) await consume(line);
     }
     pending += decoder.decode();
-    consume(pending);
+    await consume(pending);
     if (!terminal) throw new Error("Chat connection ended early. Retry or start a new chat.");
   } finally {
     await reader.cancel().catch(() => {});

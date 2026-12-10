@@ -21,10 +21,10 @@ def video_ids(dataset, start, end):
     ]
 
 
-def unpack_objects(archive, data, dataset, video):
+def unpack_objects(archive, data, dataset, video, *, verify=True):
     data = Path(data).resolve()
     with zipfile.ZipFile(archive) as bundle:
-        if bundle.testzip():
+        if verify and bundle.testzip():
             raise ValueError("Corrupt object archive")
         for member in bundle.infolist():
             if member.is_dir():

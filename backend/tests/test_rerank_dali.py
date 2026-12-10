@@ -70,7 +70,7 @@ class RerankDaliTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(len(requests[0]['documents']), 5)
 
-    def test_pipeline_is_reused_and_notebook_requires_gpu1_preflight(self):
+    def test_pipeline_is_reused_and_host_does_not_require_corpus_images(self):
         self.assertIs(get_rerank_images(), get_rerank_images())
         self.assertEqual(get_rerank_images().batch_size, 4)
         backend = Path(__file__).resolve().parents[1]
@@ -78,11 +78,33 @@ class RerankDaliTests(unittest.TestCase):
         source = '\n'.join(''.join(cell['source']) for cell in nb['cells'] if cell['cell_type'] == 'code')
         self.assertIn('requirements-rerank-dali.txt', source)
         self.assertIn('"device_id": 1', source)
-        self.assertIn('rerank_images.prepare([probe_image])', source)
+        self.assertNotIn('probe_image', source)
+        self.assertIn('get_rerank_images(', source)
         self.assertNotIn('image_backend', source)
         self.assertNotIn('RERANK_IMAGE_BACKEND', source)
         self.assertIn('RERANK_BATCH_SIZE = 4', source)
         self.assertNotIn('max(host_config["reranking"]["batch_size"], 6)', source)
+
+    def test_client_candidate_images_replace_missing_server_files(self):
+        from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
+        model = QwenReranker('http://test')
+        model.client.close()
+        model.client = httpx.Client(transport=httpx.MockTransport(lambda request:
+            httpx.Response(200, json={'data': [{'index': 0, 'score': .9}]})))
+        self.addCleanup(model.client.close)
+        frame = pd.DataFrame([dict(video_id='00001', keyframe_id=1,
+                                   keyframe_path='/absent/server/image.jpg')])
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'client.jpg'
+            image.write_bytes(b'client-image')
+            token = candidate_image_provider.set(lambda rows: [image])
+            try:
+                with patch.object(model.images, '_resize', side_effect=lambda buffers: buffers):
+                    output = model.rerank('car', frame)
+            finally:
+                candidate_image_provider.reset(token)
+        self.assertEqual(output.rerank_status.tolist(), ['completed'])
+        self.assertEqual(output.keyframe_path.tolist(), frame.keyframe_path.tolist())
 
     def test_six_references_and_nine_candidates_are_submitted_together(self):
         model = QwenReranker('http://test')
