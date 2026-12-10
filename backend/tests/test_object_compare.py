@@ -46,9 +46,10 @@ class ObjectComparisonTests(unittest.TestCase):
             path = root / "detic/modeling/backbone/timm.py"
             path.parent.mkdir(parents=True)
             path.write_text(
-                "def create():\n"
+                "def convnext_tiny_21k(pretrained=False, **kwargs):\n"
+                "    model_args = dict(**kwargs)\n"
                 '    cfg = {"url": "original-checkpoint"}\n'
-                '    return build_model_with_cfg(ConvNeXt, "convnext_tiny", False, default_cfg=cfg,)\n',
+                '    return build_model_with_cfg(ConvNeXt, "convnext_tiny", pretrained, default_cfg=cfg, **model_args)\n',
                 encoding="utf-8",
             )
             state["patch_detic_timm"](root)
@@ -56,14 +57,29 @@ class ObjectComparisonTests(unittest.TestCase):
             state["patch_detic_timm"](root)
             self.assertEqual(path.read_text(encoding="utf-8"), updated)
 
-            def builder(model, variant, pretrained, *, pretrained_cfg):
-                return model(**{}), pretrained_cfg
+            def builder(model, variant, pretrained, *, pretrained_cfg, **kwargs):
+                return model(**kwargs), pretrained_cfg
 
             model = object()
-            namespace = {"build_model_with_cfg": builder, "ConvNeXt": lambda: model}
+            constructor_kwargs = []
+
+            def constructor(**kwargs):
+                constructor_kwargs.append(kwargs)
+                return model
+
+            namespace = {"build_model_with_cfg": builder, "ConvNeXt": constructor}
             exec(compile(updated, str(path), "exec"), namespace)
             self.assertEqual(
-                namespace["create"](), (model, {"url": "original-checkpoint"})
+                namespace["convnext_tiny_21k"](
+                    pretrained=False,
+                    pretrained_cfg=None,
+                    features_only=True,
+                    out_indices=(1, 2, 3),
+                ),
+                (model, {"url": "original-checkpoint"}),
+            )
+            self.assertEqual(
+                constructor_kwargs, [{"features_only": True, "out_indices": (1, 2, 3)}]
             )
 
     def test_notebook_updates_swin_dataset_workers_to_convnext_checkpoint(self):

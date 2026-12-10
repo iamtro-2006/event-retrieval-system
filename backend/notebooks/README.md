@@ -11,7 +11,8 @@ Detectron2 và GPU inference cần kiểm tra trong Kaggle; test CPU chỉ xác 
 schema, mask/report, threshold và notebook compile.
 
 Notebook compare sửa lời gọi builder ConvNeXt của Detic từ `default_cfg` sang
-`pretrained_cfg` để khớp `timm==0.6.13`. Tắt tải pretrained backbone riêng vì
+`pretrained_cfg` để khớp `timm==0.6.13`, đồng thời lấy `pretrained_cfg` khỏi
+`kwargs` mà factory của timm truyền vào để tránh truyền trùng tham số. Tắt tải pretrained backbone riêng vì
 checkpoint Detic đã chứa weights backbone; đây vẫn là checkpoint LVIS+COCO+IN21K.
 
 Kết quả gồm bbox/mask cạnh nhau, thời gian sau warm-up, `summary.csv`, `targets.csv`

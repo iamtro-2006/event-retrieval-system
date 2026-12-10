@@ -219,6 +219,12 @@ def patch_detic_timm(detic):
     if old not in source and new not in source:
         raise ValueError("Unexpected Detic ConvNeXt builder; cannot apply timm compatibility fix")
     source = source.replace(old, new)
+    signature = "def convnext_tiny_21k(pretrained=False, **kwargs):"
+    consume = '    kwargs.pop("pretrained_cfg", None)'
+    if consume not in source:
+        if source.count(signature) != 1:
+            raise ValueError("Unexpected ConvNeXt factory signature")
+        source = source.replace(signature, signature + chr(10) + consume)
     compile(source, str(path), "exec")
     path.write_text(source, encoding="utf-8")
     print("Detic ConvNeXt: timm pretrained_cfg compatibility ready", flush=True)
