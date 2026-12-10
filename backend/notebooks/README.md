@@ -10,6 +10,10 @@ manifest nguồn, vocabulary 618 nhãn và worker portable. Notebook không clon
 Detectron2 và GPU inference cần kiểm tra trong Kaggle; test CPU chỉ xác nhận
 schema, mask/report, threshold và notebook compile.
 
+Notebook compare sửa lời gọi builder ConvNeXt của Detic từ `default_cfg` sang
+`pretrained_cfg` để khớp `timm==0.6.13`. Tắt tải pretrained backbone riêng vì
+checkpoint Detic đã chứa weights backbone; đây vẫn là checkpoint LVIS+COCO+IN21K.
+
 Kết quả gồm bbox/mask cạnh nhau, thời gian sau warm-up, `summary.csv`, `targets.csv`
 và report HTML. Hai ngưỡng hiển thị chỉnh riêng, tái sử dụng prediction đã lưu từ
 ngưỡng 0.05. Đây là kiểm tra định tính, chưa có ground truth để tính AP. Cùng cạnh

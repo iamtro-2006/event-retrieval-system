@@ -19,6 +19,53 @@ from scripts.compare_objects import (
 
 
 class ObjectComparisonTests(unittest.TestCase):
+    def test_convnext_builder_patch_consumes_pretrained_config(self):
+        backend = Path(__file__).resolve().parents[1]
+        notebook = json.loads(
+            (backend / "notebooks/12_compare_object.ipynb").read_text(encoding="utf-8")
+        )
+        source = next(
+            "".join(cell["source"])
+            for cell in notebook["cells"]
+            if "def patch_detic_timm" in "".join(cell["source"])
+        )
+        function = next(
+            node
+            for node in ast.parse(source).body
+            if isinstance(node, ast.FunctionDef) and node.name == "patch_detic_timm"
+        )
+        state = {}
+        exec(
+            compile(
+                ast.Module(body=[function], type_ignores=[]), "<patch-timm>", "exec"
+            ),
+            state,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "detic/modeling/backbone/timm.py"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                "def create():\n"
+                '    cfg = {"url": "original-checkpoint"}\n'
+                '    return build_model_with_cfg(ConvNeXt, "convnext_tiny", False, default_cfg=cfg,)\n',
+                encoding="utf-8",
+            )
+            state["patch_detic_timm"](root)
+            updated = path.read_text(encoding="utf-8")
+            state["patch_detic_timm"](root)
+            self.assertEqual(path.read_text(encoding="utf-8"), updated)
+
+            def builder(model, variant, pretrained, *, pretrained_cfg):
+                return model(**{}), pretrained_cfg
+
+            model = object()
+            namespace = {"build_model_with_cfg": builder, "ConvNeXt": lambda: model}
+            exec(compile(updated, str(path), "exec"), namespace)
+            self.assertEqual(
+                namespace["create"](), (model, {"url": "original-checkpoint"})
+            )
+
     def test_notebook_updates_swin_dataset_workers_to_convnext_checkpoint(self):
         backend = Path(__file__).resolve().parents[1]
         notebook = json.loads(
@@ -52,12 +99,16 @@ class ObjectComparisonTests(unittest.TestCase):
             ):
                 old = current.replace(convnext, config)
                 old = old.replace("        cfg.MODEL.DYNAMIC_CLASSIFIER = False\n", "")
+                old = old.replace("        cfg.MODEL.TIMM.PRETRAINED = False\n", "")
                 template.write_text(old, encoding="utf-8")
                 state["prepare_worker"](template, target)
                 updated = target.read_text(encoding="utf-8")
                 self.assertIn(convnext, updated)
                 self.assertNotIn(config, updated)
-                self.assertEqual(updated.count("cfg.MODEL.DYNAMIC_CLASSIFIER = False"), 1)
+                self.assertEqual(
+                    updated.count("cfg.MODEL.DYNAMIC_CLASSIFIER = False"), 1
+                )
+                self.assertEqual(updated.count("cfg.MODEL.TIMM.PRETRAINED = False"), 1)
                 compile(updated, str(target), "exec")
             # The updated dataset worker is accepted without adding duplicate settings.
             template.write_text(current, encoding="utf-8")

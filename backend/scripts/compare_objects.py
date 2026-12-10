@@ -225,6 +225,8 @@ def run_model(args):
         cfg.MODEL.ROI_HEADS.ONE_CLASS_PER_PROPOSAL = True
         cfg.MODEL.MASK_ON = True
         cfg.FP16 = False
+        # The complete Detic checkpoint supplies the backbone weights too.
+        cfg.MODEL.TIMM.PRETRAINED = False
         cfg.TEST.DETECTIONS_PER_IMAGE = args.max_detections
         # Same longest-edge budget as YOLOE; aspect ratio is preserved.
         cfg.INPUT.MIN_SIZE_TEST = args.size

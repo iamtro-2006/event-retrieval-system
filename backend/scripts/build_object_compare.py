@@ -115,6 +115,11 @@ def prepare_worker(template, target):
         raise ValueError("Worker không khớp phiên bản notebook")
     for old in old_configs:
         source = source.replace(old, new)
+    if "cfg.MODEL.TIMM.PRETRAINED = False" not in source:
+        source = source.replace(
+            "        cfg.FP16 = False",
+            "        cfg.FP16 = False" + chr(10) + "        cfg.MODEL.TIMM.PRETRAINED = False",
+        )
     if "cfg.MODEL.DYNAMIC_CLASSIFIER = False" not in source:
         if source.count("cfg.freeze()") != 1:
             raise ValueError("Không tìm thấy cấu hình Detic cần cập nhật")
@@ -205,6 +210,20 @@ DETIC = WORK / "Detic"
 checkout("https://github.com/facebookresearch/detectron2.git", DETECTRON, DETECTRON_COMMIT)
 checkout("https://github.com/facebookresearch/Detic.git", DETIC, DETIC_COMMIT)
 run(["git", "submodule", "update", "--init", "--recursive"], cwd=DETIC)
+
+def patch_detic_timm(detic):
+    # Pinned timm 0.6.13 renamed the model builder's default_cfg argument.
+    path = detic / "detic/modeling/backbone/timm.py"
+    source = path.read_text(encoding="utf-8")
+    old, new = "default_cfg=cfg,", "pretrained_cfg=cfg,"
+    if old not in source and new not in source:
+        raise ValueError("Unexpected Detic ConvNeXt builder; cannot apply timm compatibility fix")
+    source = source.replace(old, new)
+    compile(source, str(path), "exec")
+    path.write_text(source, encoding="utf-8")
+    print("Detic ConvNeXt: timm pretrained_cfg compatibility ready", flush=True)
+
+patch_detic_timm(DETIC)
 run([
     sys.executable, "-m", "pip", "install", "--no-build-isolation",
     "-c", CONSTRAINTS, "-e", DETECTRON,
