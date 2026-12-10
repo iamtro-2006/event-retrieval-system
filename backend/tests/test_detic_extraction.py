@@ -224,9 +224,16 @@ class DeticTests(unittest.TestCase):
             with patch(
                 "scripts.extract_objects.backend_identity", return_value=self.identity
             ), patch("sys.argv", argv):
-                main()
+                loaded = main()
                 main()
             self.assertEqual(len(FakeBackend.predictions), 2)
+            (root / "objects/V3C/00001/000001.json").unlink()
+            with patch(
+                "scripts.extract_objects.backend_identity", return_value=self.identity
+            ):
+                self.assertIs(main(argv[1:], extractor=loaded), loaded)
+            self.assertEqual(len(FakeBackend.predictions), 3)
+            self.assertEqual(FakeBackend.encoded, 1)
             document = validate(
                 json.loads((root / "objects/V3C/00001/000000.json").read_text())
             )

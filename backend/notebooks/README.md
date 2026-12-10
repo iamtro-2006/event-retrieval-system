@@ -60,11 +60,28 @@ lỗi backend, đặt `ENV["MPLBACKEND"] = "Agg"` rồi chạy lại `scripts.se
 không cần cài lại toàn bộ thư viện.
 
 Cell tải input của notebook 04 dùng `DOWNLOAD_WORKERS=3`: tải và giải nén ZIP
-keyframe song song cho hết range, rồi mới tải map song song và validate từng video.
+keyframe song song trong batch, rồi mới tải map song song và validate từng video.
 Mỗi phase có progress riêng, cập nhật khi một video hoàn tất.
 
 Cell chuẩn bị model và extraction của notebook 04 in nối tiếp toàn bộ log ngay
 trong output, giữ progress bar và file log đầy đủ; không giới hạn 16 dòng/panel.
+
+Notebook 04 dùng `scripts/object_notebook.py`, mặc định `BATCH_SIZE=10` và
+`GPU_IDS=None` để tự dùng tối đa hai GPU hiện có. Mỗi GPU có process Detic riêng,
+chỉ nhìn thấy GPU được gán, giữ model xuyên suốt batch; worker rảnh nhận video
+tiếp theo. `GPU_IDS=[0]` chạy một GPU. Không chia một ảnh lên hai GPU, không đổi
+threshold/precision/schema. CLIP cache được chuẩn bị tuần tự lúc khởi động để hai
+worker không cùng ghi cache. Progress/log có nhãn GPU; log đầy đủ ở
+`WORK/logs/object-gpu-<id>.log`.
+
+Mỗi batch chạy tải keyframe → tải map/validate → extraction → đóng ZIP/upload/verify.
+`CLEANUP_AFTER_UPLOAD=True` chỉ xóa keyframe/map/object/mask và ZIP local của video
+đã upload/verify thành công, rồi mới sang batch tiếp theo. Dữ liệu batch nằm riêng
+ở `WORK/batch_data`, không dọn `repo/data`; weights/source/CLIP cache/log được giữ.
+Lỗi download/extraction/upload giữ dữ liệu chưa xác minh để chạy lại. Batch đã dọn
+sẽ được tải và xử lý lại nếu chạy lại toàn bộ cell; chưa có skip theo receipt Drive.
+Hai GPU có thể tăng throughput extraction; download/upload và CPU xử lý màu vẫn
+giới hạn tốc độ tổng. Test CPU mô phỏng hai process, không thay cho đo trên Kaggle.
 
 Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
 qua DALI trên GPU 1. Có preflight bằng một keyframe thật trước khi host; lỗi DALI
@@ -324,7 +341,7 @@ API và tiến trình vLLM do cell khởi động. Kiểm thử local helpers b�
 chạy Drive/GPU thật trên Kaggle.
 
 
-Notebook 04 cài `requirements-objects.txt` trực tiếp vào Python Kaggle, không tạo venv hay cài thêm bộ Torch/CUDA. Detectron2 được build với Torch/Torchvision hiện có; constraints giữ nguyên hai phiên bản này khi cài dependency. Workspace `/kaggle/working/ers/04-objects-detic` chứa source, model, data và log. Các cell tải → chuẩn bị weights/vocabulary → extraction → upload không chạy chồng nhau. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
+Notebook 04 cài `requirements-objects.txt` trực tiếp vào Python Kaggle, không tạo venv hay cài thêm bộ Torch/CUDA. Detectron2 được build với Torch/Torchvision hiện có; constraints giữ nguyên hai phiên bản này khi cài dependency. Workspace `/kaggle/working/ers/04-objects-detic` chứa source, model, data và log. Worker chuẩn bị weights/vocabulary lúc khởi động, rồi giữ model trên mỗi GPU; từng batch tải → extraction → upload/verify → cleanup trước khi tải batch tiếp theo. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
 
 ### Gói hierarchical có sẵn index
 

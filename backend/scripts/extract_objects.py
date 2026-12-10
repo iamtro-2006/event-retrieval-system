@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import time
+import tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -31,7 +32,7 @@ class ProgressLogHandler(logging.Handler):
         progress_output.log_message(self.format(record))
 
 
-def main():
+def main(argv=None, *, extractor=None):
     os.environ["MPLBACKEND"] = "Agg"
     p = argparse.ArgumentParser()
     p.add_argument("--data-root", type=Path, required=True)
@@ -59,7 +60,7 @@ def main():
     p.add_argument("--max-detections", type=int)
     p.add_argument("--confidence", type=float)
     p.add_argument("--progress-json", action="store_true")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     progress_output.NOTEBOOK_EVENTS = args.progress_json
     logging.basicConfig(
         level=logging.INFO,
@@ -121,13 +122,14 @@ def main():
         )
 
     if args.prepare_only:
-        create_extractor()
+        extractor = create_extractor() if extractor is None else extractor
         log.info(
             "PREPARATION DONE | checkpoint and vocabulary ready; no images processed"
         )
-        return
+        return extractor
     # Resolve/download missing weights before recording their immutable fingerprint.
-    extractor = create_extractor() if not checkpoint.is_file() else None
+    if extractor is None and not checkpoint.is_file():
+        extractor = create_extractor()
     log.info(
         "START | dataset=%s range=%s-%s vocabulary=%d | output=%s",
         args.dataset,
@@ -152,7 +154,16 @@ def main():
         raise ValueError(
             "Existing extraction uses another configuration; use a separate data root"
         )
-    target.write_text(json.dumps(manifest), encoding="utf-8")
+    # GPU workers share the manifest but own disjoint video folders.
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=folder, suffix=".partial", delete=False
+    ) as stream:
+        temporary_manifest = Path(stream.name)
+        json.dump(manifest, stream)
+    try:
+        temporary_manifest.replace(target)
+    finally:
+        temporary_manifest.unlink(missing_ok=True)
     total_created = total_cached = total_objects = 0
     for number in progress(
         range(args.start, args.end + 1), desc="Object videos", unit="video", position=0
@@ -296,6 +307,7 @@ def main():
         total_objects,
         time.perf_counter() - started,
     )
+    return extractor
 
 
 if __name__ == "__main__":
