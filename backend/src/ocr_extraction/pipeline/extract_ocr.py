@@ -109,6 +109,7 @@ class ExtractOCRPipeline:
                 use_textline_orientation=model_cfg.get("use_textline_orientation", False),
                 device=model_cfg.get("device", "cpu"),
                 logger=self.logger,
+                frame_batch_size=int(model_cfg.get("frame_batch_size", 1)),
             )
 
             if self.engine == "paddle_vietocr" and self.recognizer == "vietocr":
@@ -189,10 +190,18 @@ class ExtractOCRPipeline:
 
             paths, imgs = zip(*batch)
 
-            results = self.model.predict(list(imgs))
-            
-            if results is None:
-                continue
+            # A detector tensor requires matching image sizes. Keep original frame order.
+            results = []
+            first = 0
+            while first < len(imgs):
+                end = first + 1
+                while end < len(imgs) and imgs[end].shape == imgs[first].shape:
+                    end += 1
+                predictions = list(self.model.predict(list(imgs[first:end])))
+                if len(predictions) != end - first:
+                    raise RuntimeError(f"{video_dir.name}: missing PaddleOCR predictions")
+                results.extend(predictions)
+                first = end
 
             for path, img, res in zip(paths, imgs, results):
                 keyframe_id = Path(path).stem

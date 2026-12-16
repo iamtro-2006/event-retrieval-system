@@ -14,6 +14,7 @@ def load_ocr_model(
     use_textline_orientation: bool = False,
     device: str = "cpu",
     logger: logging.Logger | None = None,
+    frame_batch_size: int = 1,
 ) -> PaddleOCR:
     """Initialize a PaddleOCR (PP-OCR) pipeline instance.
 
@@ -34,7 +35,20 @@ def load_ocr_model(
             device,
         )
 
+    options = {}
+    if frame_batch_size > 1:
+        from paddlex.inference import load_pipeline_config
+
+        config = load_pipeline_config("OCR")
+        config["batch_size"] = frame_batch_size
+        config["SubModules"]["TextDetection"]["batch_size"] = frame_batch_size
+        options["paddlex_config"] = config
+        options["text_recognition_batch_size"] = frame_batch_size
+        if logger:
+            logger.info("PaddleX pipeline and text detector batch size: %d", frame_batch_size)
+
     model = PaddleOCR(
+        **options,
         ocr_version=ocr_version,
         text_detection_model_name=text_detection_model_name,
         text_recognition_model_name=text_recognition_model_name,
