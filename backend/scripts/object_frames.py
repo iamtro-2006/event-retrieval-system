@@ -69,7 +69,7 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
             (root / relative).parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(mask.astype(np.uint8) * 255).save(root / relative)
             primary, colors = extract_colors(
-                rgb, mask, cfg["color_clusters"], cfg["maximum_color_pixels"]
+                rgb, mask, cfg["maximum_colors"], cfg["maximum_color_pixels"]
             )
             objects.append(
                 dict(
@@ -157,7 +157,7 @@ def process_video_frames(
     create_extractor,
     inference_batch_size,
 ):
-    """No mask dedupe, KMeans or final writes until all video inference is done."""
+    """No mask dedupe, color histogram or final writes until all video inference is done."""
     if inference_batch_size < 1:
         raise ValueError("inference_batch_size must be positive")
     remaining = []

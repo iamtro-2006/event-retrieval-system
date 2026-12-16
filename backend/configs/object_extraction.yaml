@@ -8,5 +8,5 @@ max_detections: 300
 confidence_threshold: 0.355
 minimum_mask_pixels: 16
 duplicate_mask_iou: 0.9
-color_clusters: 3
+maximum_colors: 3
 maximum_color_pixels: 4096

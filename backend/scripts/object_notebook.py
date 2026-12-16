@@ -250,6 +250,7 @@ def run_batches(
     object_root,
     batch_size=10,
     download_workers=3,
+    upload_workers=5,
     cleanup=True,
 ):
     from tqdm.notebook import tqdm
@@ -257,8 +258,8 @@ def run_batches(
     from scripts.keyframe_artifacts import validate_keyframe_artifacts
     from scripts.notebook_runtime import unpack_keyframes
 
-    if batch_size < 1 or download_workers < 1:
-        raise ValueError("Batch size and download workers must be positive")
+    if min(batch_size, download_workers, upload_workers) < 1:
+        raise ValueError("Batch size and worker counts must be positive")
     data = Path(data)
 
     def keyframes(video):
@@ -275,8 +276,16 @@ def run_batches(
         )
         validate_keyframe_artifacts(data, dataset, video)
 
-    def parallel(task, batch, description):
-        with ThreadPoolExecutor(max_workers=download_workers) as executor:
+    def upload(video):
+        output = runtime.artifacts / f"{video}.zip"
+        package_objects(data, dataset, video, output)
+        runtime.upload(object_root, output, verify=False)
+        if cleanup:
+            clean_video(data, dataset, video)
+            output.unlink()
+
+    def parallel(task, batch, description, *, limit=download_workers, progress=None):
+        with ThreadPoolExecutor(max_workers=limit) as executor:
             futures = [executor.submit(task, video) for video in batch]
             for future in tqdm(
                 as_completed(futures),
@@ -285,8 +294,10 @@ def run_batches(
                 unit="video",
             ):
                 future.result()
+                if progress is not None:
+                    progress.update(1)
 
-    with tqdm(total=len(videos), desc="Uploaded + verified", unit="video") as total:
+    with tqdm(total=len(videos), desc="Uploaded", unit="video") as total:
         for start in range(0, len(videos), batch_size):
             batch = videos[start : start + batch_size]
             print(
@@ -299,17 +310,10 @@ def run_batches(
             parallel(maps, batch, "Download maps + validate")
             workers.run(batch)
             runtime.stage = "upload"
-            for video in tqdm(batch, desc="Package + upload + verify", unit="video"):
-                output = runtime.artifacts / f"{video}.zip"
-                package_objects(data, dataset, video, output)
-                runtime.upload(object_root, output, output.name)
-                if cleanup:
-                    clean_video(data, dataset, video)
-                    output.unlink()
-                total.update(1)
+            parallel(upload, batch, "Package + upload", limit=upload_workers, progress=total)
             print(
                 (
-                    "Batch complete; verified local cache cleaned."
+                    "Batch complete; local cache cleaned."
                     if cleanup
                     else "Batch complete; local cache retained."
                 ),

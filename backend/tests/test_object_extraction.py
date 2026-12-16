@@ -6,6 +6,25 @@ from src.object_extraction.colors import extract_colors
 
 
 class ObjectTests(unittest.TestCase):
+    def test_histogram_keeps_disconnected_regions_and_normalizes_top_three(self):
+        image = np.full((12, 12, 3), 255, dtype=np.uint8)
+        mask = np.zeros((12, 12), dtype=bool)
+        for row, size, rgb in [
+            (0, 8, [210, 40, 40]),
+            (3, 8, [35, 90, 200]),
+            (6, 4, [128, 128, 128]),
+            (11, 2, [0, 0, 0]),
+        ]:
+            mask[row, -size:] = True
+            image[row, -size:] = rgb
+        primary, colors = extract_colors(image, mask)
+        self.assertEqual(primary, "blue")
+        self.assertEqual(colors, [
+            {"name": "blue", "ratio": 0.4},
+            {"name": "red", "ratio": 0.4},
+            {"name": "gray", "ratio": 0.2},
+        ])
+
     def test_count_is_per_instance_and_zero_is_explicit(self):
         objects = [{'id': i, 'label': 'car', 'primary_color': c, 'score': .9, 'bbox': [0,0,10,10],
                     'mask':f'masks/V3C/00001/000003/{i}.png', 'colors':[{'name':c,'ratio':1.}]}

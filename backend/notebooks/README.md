@@ -79,11 +79,12 @@ threshold/precision/schema. CLIP cache được chuẩn bị tuần tự lúc kh
 worker không cùng ghi cache. Progress/log có nhãn GPU; log đầy đủ ở
 `WORK/logs/object-gpu-<id>.log`.
 
-Mỗi batch chạy tải keyframe → tải map/validate → extraction → đóng ZIP/upload/verify.
-`CLEANUP_AFTER_UPLOAD=True` chỉ xóa keyframe/map/object/mask và ZIP local của video
-đã upload/verify thành công, rồi mới sang batch tiếp theo. Dữ liệu batch nằm riêng
-ở `WORK/batch_data`, không dọn `repo/data`; weights/source/CLIP cache/log được giữ.
-Lỗi download/extraction/upload giữ dữ liệu chưa xác minh để chạy lại. Batch đã dọn
+Mỗi batch tải keyframe, tải và kiểm tra map, rồi chạy extraction.
+Sau đó tối đa `UPLOAD_WORKERS=5` worker đóng gói và upload ZIP song song.
+Notebook 04 bỏ bước `rclone check` sau upload. Khi `CLEANUP_AFTER_UPLOAD=True`,
+worker chỉ xóa cache và ZIP của video khi `rclone copyto` thành công.
+Dữ liệu lỗi được giữ lại trong `WORK/batch_data_histogram`, tách khỏi cache K-Means cũ.
+Weights, source, CLIP cache và log vẫn được giữ. Batch đã dọn
 sẽ được tải và xử lý lại nếu chạy lại toàn bộ cell; chưa có skip theo receipt Drive.
 Hai GPU có thể tăng throughput extraction; download/upload và CPU xử lý màu vẫn
 giới hạn tốc độ tổng. Test CPU mô phỏng hai process, không thay cho đo trên Kaggle.
@@ -92,10 +93,13 @@ giới hạn tốc độ tổng. Test CPU mô phỏng hai process, không thay c
 là số frame trong một forward trên mỗi GPU. Adapter gọi trực tiếp model bên dưới
 DefaultPredictor với danh sách input, giữ preprocessing và kích thước mask gốc.
 Trong từng video, GPU detect hết các frame còn thiếu trước, theo microbatch 4;
-sau đó CPU mới lọc mask trùng → KMeans màu → ghi PNG/JSON. Không còn chờ CPU
+sau đó CPU lọc mask trùng bằng IoU, tính histogram màu và ghi PNG/JSON.
+Mỗi mask dùng tối đa 4.096 pixel trong vùng foreground, gán theo màu Lab gần nhất
+trong 11 màu rồi chuẩn hóa tỷ lệ của tối đa 3 màu phổ biến nhất. Màu chính và
+counts theo màu có thể khác bản K-Means. Mức nén PNG giữ nguyên. Không còn chờ CPU
 writer giữa các microbatch. Raw box/score/class/mask được lưu tạm ở
-`WORK/batch_data/object_spool/<DATASET>/<video>/`. Mask boolean được bit-pack
-không mất dữ liệu (không nén PNG/KMeans ở pha GPU), giảm khoảng 8 lần phần mask
+`WORK/batch_data_histogram/object_spool/<DATASET>/<video>/`. Mask boolean được bit-pack
+không mất dữ liệu (không nén PNG/tính màu ở pha GPU), giảm khoảng 8 lần phần mask
 trên đĩa; chỉ giữ một microbatch raw trong RAM. Pha CPU đọc một frame mỗi lượt,
 giải bit-pack, xử lý rồi xóa file tạm sau khi JSON/mask cuối đã được ghi thành công.
 Các file tạm không nằm trong ZIP object đầu ra. Bước GPU vẫn cần chuyển kết quả

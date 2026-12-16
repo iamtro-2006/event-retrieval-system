@@ -1,4 +1,4 @@
-"""CPU checks for bounded batches, GPU worker routing and verified cleanup."""
+"""CPU checks for bounded batches, GPU worker routing and parallel uploads."""
 
 from contextlib import redirect_stdout
 import io
@@ -130,10 +130,15 @@ class ObjectNotebookTests(unittest.TestCase):
             events.append(("package", video))
             output.touch()
 
-        def upload(source, output, name):
+        overlap = threading.Barrier(2, timeout=5)
+
+        def upload(source, output, *, verify):
+            self.assertFalse(verify)
+            if output.stem in {"00001", "00002"}:
+                overlap.wait()
             events.append(("upload", output.stem))
             if upload_fails:
-                raise RuntimeError("upload or verification failed")
+                raise RuntimeError("upload failed")
 
         runtime.download, runtime.upload = download, upload
         workers = SimpleNamespace(run=extract)
@@ -193,7 +198,7 @@ class ObjectNotebookTests(unittest.TestCase):
     def test_failed_upload_keeps_inputs_outputs_and_zip(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            with self.assertRaisesRegex(RuntimeError, "verification failed"):
+            with self.assertRaisesRegex(RuntimeError, "upload failed"):
                 self.run_batches(root, upload_fails=True)
             self.assertTrue((root / "batch_data/keyframes/V3C/00001").is_dir())
             self.assertTrue((root / "batch_data/objects/V3C/00001").is_dir())

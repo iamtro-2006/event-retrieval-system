@@ -406,7 +406,7 @@ class NotebookRuntime:
         )
         return names
 
-    def upload(self, folder_id, path, name=None):
+    def upload(self, folder_id, path, name=None, *, verify=True):
         path = Path(path)
         name = name or path.name
         if name != path.name:
@@ -423,6 +423,8 @@ class NotebookRuntime:
                 "3",
             ]
         )
+        if not verify:
+            return
         self.run(
             [
                 *self.remote_args(folder_id),

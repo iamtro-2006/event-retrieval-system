@@ -319,19 +319,25 @@ class DeticExtractor:
                 raise ValueError(f"Invalid Detic class ID: {index}")
             if not np.isfinite(score) or not np.isfinite(box).all():
                 raise ValueError("Nonfinite Detic prediction")
-            if score < self.threshold or mask.sum() < self.minimum_mask_pixels:
+            if score < self.threshold:
+                continue
+            area = np.count_nonzero(mask)
+            if area < self.minimum_mask_pixels:
                 continue
             same_class = kept.setdefault(class_id, [])
-            if any(
-                (mask & prior).sum() / max(1, (mask | prior).sum())
-                >= self.duplicate_mask_iou
-                for prior in same_class
-            ):
-                continue
-            same_class.append(mask)
-            yield dict(
-                label=self.labels[class_id],
-                score=float(score),
-                bbox=box.astype(float).tolist(),
-                mask=mask,
-            )
+            for prior, prior_area in same_class:
+                # Even complete containment cannot exceed the smaller/larger ratio.
+                if min(area, prior_area) / max(1, area, prior_area) < self.duplicate_mask_iou:
+                    continue
+                intersection = np.count_nonzero(mask & prior)
+                union = area + prior_area - intersection
+                if intersection / max(1, union) >= self.duplicate_mask_iou:
+                    break
+            else:
+                same_class.append((mask, area))
+                yield dict(
+                    label=self.labels[class_id],
+                    score=float(score),
+                    bbox=box.astype(float).tolist(),
+                    mask=mask,
+                )

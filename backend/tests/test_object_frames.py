@@ -48,6 +48,21 @@ class Bar:
 
 
 class ObjectFrameTests(unittest.TestCase):
+    def test_duplicate_iou_boundary_and_class_isolation(self):
+        extractor = SimpleNamespace(
+            labels=["person", "shirt"], threshold=0.355, minimum_mask_pixels=16,
+            duplicate_mask_iou=0.9, max_detections=300,
+        )
+        masks = np.ones((4, 10, 10), dtype=bool)
+        masks[1, 0] = False
+        masks[2, 0] = False
+        masks[2, 1, 0] = False
+        results = list(DeticExtractor.filter_arrays(
+            extractor, np.tile([0, 0, 10, 10], (4, 1)),
+            [0.99, 0.95, 0.91, 0.87], [0, 0, 0, 1], masks, (10, 10),
+        ))
+        self.assertEqual([d["score"] for d in results], [0.99, 0.91, 0.87])
+
     def fixture(self, root, count):
         folder = root / "keyframes/V3C/00001"
         folder.mkdir(parents=True)
@@ -73,7 +88,7 @@ class ObjectFrameTests(unittest.TestCase):
                 "V3C",
                 "00001",
                 records,
-                {"color_clusters": 3, "maximum_color_pixels": 4096},
+                {"maximum_colors": 3, "maximum_color_pixels": 4096},
                 ["person"],
                 extractor,
                 create,
