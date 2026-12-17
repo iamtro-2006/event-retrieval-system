@@ -164,7 +164,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.plan?.mode, plan.id);
   }
 
-  async function send(text, { files = [], frameIds = [], searchMode = "semantic", colorCells = [] } = {}) {
+  async function send(text, { files = [], frameIds = [], searchMode = "semantic", colorCells = [], objectPins = [] } = {}) {
     const message = text.trim() || (files.length ? "Phân tích ảnh đính kèm và tìm các frame liên quan." : "");
     if (!message || active.current || !enabled) return;
     const controller = new AbortController();
@@ -187,13 +187,14 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       setMessages((items) => [...items.slice(-30), { id: `${id}-user`, role: "user", text: message,
         imageCount: images.length, frameCount: frameIds.length },
         { id, role: "assistant", text: "", status: 'running', tools: [], workers: [], steps: [] }]);
-      onAccepted();
+      if (!objectPins.length) onAccepted();
       await streamAgentChat({ message, dataset, provider, model: provider === "codex" ? model || null : null,
         session_id: session.current, ...(provider === 'demo'
           ? { parent_pool_id: selectedPoolId, top_k: topK, max_workers: workers }
           : { selected_pool_id: selectedPoolId }), top_k_limit: topK, video_ids: videoIds,
         reasoning_effort: reasoningEffort || null,
-        images, context_frame_ids: frameIds, search_mode: searchMode, color_cells: colorCells }, {
+        images, context_frame_ids: frameIds, search_mode: searchMode, color_cells: colorCells,
+        ...(objectPins.length ? { object_pins: objectPins } : {}) }, {
         signal: controller.signal,
         onEvent(event) {
           if (active.current !== controller || controller.signal.aborted || !mounted.current) return;
@@ -203,6 +204,22 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           }
           else if (event.type === "plans") {
             setPlans(old => mergePlans(old, event.plans));
+            if (objectPins.length) {
+              updateAssistant((item) => {
+                const index = item.tools.findLastIndex(tool => tool.name === "register_plans");
+                if (index < 0) return item;
+                const tools = item.tools.map((tool, i) => {
+                  if (i !== index) return tool;
+                  const plans = event.plans.map(({ plan }, n) => ({
+                    ...tool.args?.plans?.[n],
+                    label: plan.label,
+                    object_conditions: plan.object_conditions,
+                  }));
+                  return { ...tool, args: { plans } };
+                });
+                return { ...item, tools };
+              });
+            }
             setPhase('Plans ready · starting search');
           }
           else if (event.type === 'plan_status') {

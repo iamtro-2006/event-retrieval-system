@@ -1,4 +1,4 @@
-import { Plus, Search, Mic, Zap, X, ImagePlus, Palette, ChevronDown, Check, Square, ArrowUp } from "lucide-react";
+import { Plus, Search, Mic, Zap, X, ImagePlus, Palette, ChevronDown, Check, Square, ArrowUp, MapPin } from "lucide-react";
 import { useEffect, useRef, useState, useCallback } from "react";
 import AgentReasoningPicker from "./AgentReasoningPicker";
 import "./SearchBar.css";
@@ -92,6 +92,7 @@ export default function SearchBar({
   onQueryChange,
   onInsertClauseImages,
   onOpenColorSearch,
+  onOpenObjectSearch,
   onRemoveClauseImage,
   onSearch,
 }) {
@@ -323,7 +324,7 @@ export default function SearchBar({
           <input ref={fileInputRef} className="query-image-input" type="file" accept="image/*" multiple
             onChange={(event) => { insertFiles(event.target.files); event.target.value = ""; }} />
           <div className="search-add-menu-host">
-            <button type="button" className="search-icon-button" aria-label="Add image or color canvas"
+            <button type="button" className="search-icon-button" aria-label="Add image or search canvas"
               aria-expanded={addMenuOpen} title="Add query input" onClick={() => setAddMenuOpen((value) => !value)}>
               <Plus size={20} />
             </button>
@@ -333,6 +334,9 @@ export default function SearchBar({
               </button>
               <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); onOpenColorSearch?.(); }}>
                 <Palette size={16} /><span>Colour canvas</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); onOpenObjectSearch(); }}>
+                <MapPin size={16} /><span>Object location</span>
               </button>
             </div>}
           </div>

@@ -18,7 +18,7 @@
 .sequence-frames-scroll { width:100%; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--border-card) transparent; }
 .sequence-browser .is-contained .temporal-frame-row { padding:10px !important; }
 .sequence-browser-preview { height:calc(100% - var(--search-dock-height, 184px)); overflow-y:auto; min-width:0; overscroll-behavior:contain; padding:1px 2px 8px; }
-.sequence-browser-left .sequence-browser-list { padding-bottom:var(--search-dock-height, 184px); mask-image:linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - var(--search-dock-height, 184px) - 6px), transparent calc(100% - var(--search-dock-height, 184px) + 38px)); }
+.sequence-browser-left .sequence-browser-list { padding-bottom:var(--search-dock-height, 184px); mask-image:var(--result-fade); }
 .sequence-browser-preview .video-embedded-host { height:100%; min-height:600px; }
 .sequence-browser-preview .video-playback-embedded { display:flex; flex-direction:column; width:100%; height:100%; max-height:none; margin:0; border:1px solid var(--border-card); border-radius:14px; background:var(--bg-surface); overflow:hidden; }
 .sequence-browser-preview .video-modal-header { position:static; flex-shrink:0; padding:12px; }

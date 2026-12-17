@@ -1,3 +1,4 @@
+import KeyframeImage from "./KeyframeImage";
 import { memo, useMemo } from "react";
 import { Images, ListPlus, Play, Search, Send } from "lucide-react";
 import HighlightedSnippet from "./HighlightedSnippet";
@@ -40,6 +41,8 @@ const TemporalSequence = memo(function TemporalSequence({
   onSimilaritySearch,
   onSurroundingImages,
   query,
+  sectionRef,
+  deferred = false,
   contained = false,
   onActivate,
   active = false,
@@ -53,11 +56,20 @@ const TemporalSequence = memo(function TemporalSequence({
   // `matched_texts`.
   const hasSharedSegmentText = Array.isArray(result?.matched_texts) && result.matched_texts.length > 0;
   const frameResults = useMemo(
-    () => sequence.map((frame, idx) => makeFrameResult(result, frame, idx)),
-    [result, sequence]
+    () => deferred ? [] : sequence.map((frame, idx) => makeFrameResult(result, frame, idx)),
+    [result, sequence, deferred]
   );
 
   if (!sequence.length) return null;
+  if (deferred) {
+    return (
+      <section ref={sectionRef} className="temporal-sequence-block sequence-placeholder" aria-hidden="true">
+        <div className="temporal-frame-row">
+          {sequence.map((_, i) => <span key={i} />)}
+        </div>
+      </section>
+    );
+  }
   const segmentId = result.segment_id ?? result.raw?.segment_id;
   const isSegment = ["shot", "asr", "caption"].includes(result.search_mode);
   const segmentKind = result.search_mode === "shot" ? "Shot" : result.search_mode === "asr" ? "ASR" : "Segment";
@@ -66,7 +78,7 @@ const TemporalSequence = memo(function TemporalSequence({
   const endTime = Number(result.temporal?.end_time ?? result.timestamp ?? 0).toFixed(2);
 
   return (
-    <section className={`temporal-sequence-block temporal-events-${Math.min(sequence.length, 6)}${contained ? ' is-contained' : ''}${active ? ' is-previewing' : ''}`} style={{ "--sequence-event-total": sequence.length, "--stagger-index": index }}>
+    <section ref={sectionRef} className={`temporal-sequence-block temporal-events-${Math.min(sequence.length, 6)}${contained ? ' is-contained' : ''}${active ? ' is-previewing' : ''}`} style={{ "--sequence-event-total": sequence.length, "--stagger-index": index }}>
       <div className="temporal-sequence-toolbar temporal-sequence-header">
         <div title={segmentId || result.video_id}>
           {contained && <button type="button" className="sequence-rank-button" onClick={onActivate} aria-pressed={active} aria-label={`Preview sequence ${index + 1}`}>#{index + 1}</button>}
@@ -102,7 +114,7 @@ const TemporalSequence = memo(function TemporalSequence({
               >
                 <div className="temporal-frame-thumb">
                   <VideoVotes videoId={frameResult.video_id} />
-                  <img src={frameResult.image_url} alt={`Event ${idx + 1}`} loading="lazy" decoding="async" />
+                  <KeyframeImage src={frameResult.image_url} alt={`Event ${idx + 1}`} loading="lazy" decoding="async" />
                   <ObjectOverlay result={frameResult} />
                   <span className="temporal-query-badge">{isSegment ? "F" : "E"}{idx + 1}</span>
                   <button

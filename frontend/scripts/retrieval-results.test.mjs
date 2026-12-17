@@ -164,3 +164,107 @@ test('frame uploads retain the bypass header for ngrok media hosts', async (t) =
   assert.equal(images.length, 1);
   assert.equal(images[0].type, 'image/jpeg');
 });
+
+test('HF sends available images before the URL batch ends and releases failed requests', async () => {
+  const { getImage } = await import('../src/api/mediaUrls.js');
+  const original = globalThis.fetch;
+  const encoder = new TextEncoder();
+  let stream;
+  let calls = 0;
+  globalThis.fetch = async url => {
+    if (url.endsWith('/api/mock/keyframes')) {
+      return new Response(new ReadableStream({ start(c) {
+        stream = c;
+        c.enqueue(encoder.encode('[1,"https://cdn.test/a"]\n[0,'));
+      }}));
+    }
+    calls++;
+    return new Response('webp', { headers: { 'Content-Type': 'image/webp' } });
+  };
+  try {
+    const first = getImage('/first.webp');
+    const second = getImage('/second.webp');
+    assert.equal(getImage('/second.webp'), second);
+    assert.equal((await second).size, 4);
+    stream.enqueue(encoder.encode('null]\n'));
+    stream.close();
+    assert.equal(await first, null);
+    assert.equal((await getImage('/second.webp')).size, 4);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('HF fills free GET slots without waiting for the slowest image', async () => {
+  const { getImage } = await import('../src/api/mediaUrls.js');
+  const original = globalThis.fetch;
+  let active = 0, peak = 0, batches = 0, done = 0, release;
+  const slow = new Promise(resolve => { release = resolve; });
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith('/api/mock/keyframes')) {
+      batches++;
+      return Response.json(JSON.parse(options.body).map(path => 'https://cdn.test/' + path));
+    }
+    peak = Math.max(peak, ++active);
+    if (url.endsWith('/0.webp')) await slow;
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    done++;
+    return new Response('webp', { headers: { 'Content-Type': 'image/webp' } });
+  };
+  try {
+    const jobs = Array.from({length: 200}, (_, i) => getImage('/' + i + '.webp'));
+    await Promise.all(jobs.slice(1));
+    assert.equal(done, 199);
+    assert.equal(peak, 128);
+    assert.equal(batches, 2);
+    release();
+    await jobs[0];
+  } finally { release(); globalThis.fetch = original; }
+});
+
+test('HF host sends only indexed candidates and preserves displayed URLs', async (t) => {
+  const { setMediaSource, resolveMediaUrl } = await import('../src/api/mediaUrls.js');
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; setMediaSource({}); });
+  setMediaSource({ media_source: 'hf' });
+  const image_url = resolveMediaUrl('v3c', 'keyframes', '00001/000003.jpg');
+  assert.ok(image_url.endsWith('/api/media/keyframes/V3C/00001/000003.webp'));
+  globalThis.fetch = async (url, { body }) => {
+    assert.ok(url.endsWith('/api/rerank'));
+    assert.deepEqual([...body.keys()], ['payload']);
+    const { results } = JSON.parse(body.get('payload'));
+    assert.deepEqual(results, [{ video_id: '00001', frame_id: 3 }]);
+    return Response.json({ results, rerank_status: 'completed' });
+  };
+  const result = await rerankResults({ query: 'car', results: [{ video_id: '00001', frame_id: 3, image_url }] });
+  assert.equal(result.results[0].image_url, image_url);
+});
+
+test('HF starts streaming keyframe URLs before rendering the grid', async (t) => {
+  const { setMediaSource, getImage } = await import('../src/api/mediaUrls.js');
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; setMediaSource({}); });
+  setMediaSource({ media_source: 'hf' });
+  const calls = [];
+  let stream;
+  globalThis.fetch = async (url, options) => {
+    calls.push(url);
+    if (url.endsWith('/api/media/keyframes')) {
+      return new Response(new ReadableStream({ start(controller) { stream = controller; } }),
+        { headers: { 'Content-Type': 'application/x-ndjson' } });
+    }
+    return new Response('webp', {headers: {'Content-Type': 'image/webp'}});
+  };
+  const rows = normalizeResults([21,22].map(frame_id => ({
+    frame_id, video_id: '00001', image_rel_path: '00001/0000' + frame_id + '.jpg'
+  })), 'v3c');
+  assert.equal(calls.length, 1);
+  const send = i => stream.enqueue(new TextEncoder().encode(JSON.stringify([i, 'https://cdn.test/'+i])+'\n'));
+  send(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.includes('https://cdn.test/1'));
+  send(0);
+  stream.close();
+  await Promise.all(rows.map(row => getImage(row.image_url)));
+  assert.equal(calls.length, 3);
+});

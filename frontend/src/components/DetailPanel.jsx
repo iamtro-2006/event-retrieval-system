@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import KeyframeImage from "./KeyframeImage";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Info,
@@ -17,26 +18,71 @@ import { buildSurroundingFrames } from "../utils/surroundingFrames";
 import VideoModal from "./VideoModal";
 import RefineButton from './RefineButton';
 import ObjectOverlay from './ObjectOverlay';
-import { getFrameInfo, getFrameIdxAtTimestamp } from "../api/retrievalAPI";
+import { usesHfHost } from "../api/mediaUrls";
+import { getFrameInfo, getFrameIdxAtTimestamp, getSurroundingFrames } from "../api/retrievalAPI";
 
 export default function DetailPanel({ result, dataset, onClose, onSubmit, videoSearchOptions }) {
   const [videoOpen, setVideoOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(result);
   const [timelineLoadingId, setTimelineLoadingId] = useState(null);
   const centerRef = useRef(null);
+  const [neighbors, setNeighbors] = useState(null);
+  const video = activeResult?.video_id;
+  const frameId = Number(activeResult?.frame_id ?? activeResult?.keyframe_id);
+  const indexed = usesHfHost() && Boolean(video) && Number.isSafeInteger(frameId);
+  const radius = 10;
+  const rows = neighbors?.video === video && neighbors?.dataset === dataset ? neighbors.rows : null;
+  const center = rows?.findIndex(row => Number(row.frame_id) === frameId) ?? -1;
+  const needsWindow = indexed && (center < 0 ||
+    (center < 3 && neighbors.moreLeft) ||
+    (rows.length - center <= 3 && neighbors.moreRight));
 
   useEffect(() => {
-    centerRef.current?.scrollIntoView({
-      behavior: "smooth",
-      inline: "center",
-      block: "nearest",
-    });
-  }, [activeResult?.id, activeResult?.frame_id]);
+    if (!needsWindow) return;
+    const controller = new AbortController();
+    getSurroundingFrames(dataset, video, frameId, radius, { signal: controller.signal })
+      .then(frames => {
+        if (controller.signal.aborted) return;
+        const i = frames.findIndex(row => Number(row.frame_id) === frameId);
+        if (i < 0) throw new Error("Selected keyframe missing");
+        setNeighbors({ video, dataset, rows: frames,
+          moreLeft: i === radius, moreRight: frames.length - i - 1 === radius });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && center < 0) setNeighbors({ video, dataset, rows: [] });
+      });
+    return () => controller.abort();
+  }, [needsWindow, dataset, video, frameId]);
 
   const surroundingFrames = useMemo(() => {
     if (!activeResult) return [];
-    return buildSurroundingFrames(activeResult, 5);
-  }, [activeResult]);
+    if (!indexed || rows?.length === 0) return buildSurroundingFrames(activeResult, 5);
+    if (center < 0) return buildSurroundingFrames(activeResult, 0);
+    return rows.map((row, i) => ({
+      result: row,
+      frameId: row.frame_id,
+      frameName: row.frame_name || String(row.frame_id).padStart(6, "0"),
+      imageUrl: row.image_url,
+      offset: i - center,
+      isCurrent: i === center,
+    }));
+  }, [activeResult, indexed, rows, center]);
+
+  useLayoutEffect(() => {
+    const selected = centerRef.current;
+    if (!selected) return;
+    const strip = selected.parentElement;
+    const centerSelected = () => {
+      const bounds = strip.getBoundingClientRect();
+      const rect = selected.getBoundingClientRect();
+      const delta = rect.left + rect.width / 2 - bounds.left - strip.clientWidth / 2;
+      if (Math.abs(delta) > 0.5) strip.scrollLeft += delta;
+    };
+    centerSelected();
+    const observer = new ResizeObserver(centerSelected);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [surroundingFrames]);
 
   if (!activeResult) return null;
 
@@ -85,14 +131,14 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
   async function handleTimelineClick(frame) {
     const clickedKeyframeId = Number(frame.keyframeId ?? frame.frameId ?? 0);
 
-    if (!Number.isFinite(clickedKeyframeId)) {
+    if (frame.isCurrent || !Number.isFinite(clickedKeyframeId)) {
       return;
     }
 
-    setTimelineLoadingId(clickedKeyframeId);
+    if (!frame.result) setTimelineLoadingId(clickedKeyframeId);
 
     try {
-      const nextResult = await getFrameInfo(
+      const nextResult = frame.result ?? await getFrameInfo(
         dataset,
         activeResult.video_id,
         clickedKeyframeId
@@ -133,7 +179,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
         </div>
 
         <div className="detail-preview">
-          <img
+          <KeyframeImage
             src={activeResult.image_url}
             alt={activeResult.path ?? "selected frame"}
             onError={(e) => {
@@ -157,7 +203,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
 
             return (
               <button
-                key={`${frame.frameId}-${frame.offset}`}
+                key={frame.result ? frame.frameId : `${frame.frameId}-${frame.offset}`}
                 ref={frame.isCurrent ? centerRef : null}
                 type="button"
                 className={
@@ -169,7 +215,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
                 disabled={isLoading}
                 onClick={() => handleTimelineClick(frame)}
               >
-                <img src={frame.imageUrl} alt={frame.frameName} />
+                <KeyframeImage src={frame.imageUrl} alt={frame.frameName} />
 
                 {frame.isCurrent && (
                   <span className="timeline-center-star">

@@ -1,4 +1,4 @@
-import { resolveMediaUrl, readFrameImages } from "./mediaUrls.js";
+import { resolveMediaUrl, readFrameImages, preloadKeyframes, setMediaSource, usesHfHost } from "./mediaUrls.js";
 
 const RAW_API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
@@ -168,7 +168,9 @@ export async function getBackendConfig() {
     throw new Error("Cannot load backend config");
   }
 
-  return response.json();
+  const config = await response.json();
+  setMediaSource(config);
+  return config;
 }
 
 export async function getAvailableModels(dataset = "v3c") {
@@ -617,7 +619,7 @@ export function normalizeResults(results, fallbackDataset = "") {
     return [];
   }
 
-  return results.map((item, index) => {
+  const normalized = results.map((item, index) => {
     const frameId = Number(item.frame_id ?? 0);
     const similarity = Number(item.similarity ?? 0);
     const raw = item.raw || {};
@@ -721,6 +723,9 @@ export function normalizeResults(results, fallbackDataset = "") {
       synthetic_timing: Boolean(item.synthetic_timing),
     };
   });
+  // Start the signed URL stream before React commits the result grid.
+  if (usesHfHost() && normalized.length > 1) preloadKeyframes(normalized, false);
+  return normalized;
 }
 
 function normalizeMatchedSequence(sequence, parentCollection = "") {
@@ -789,7 +794,7 @@ function safeNumber(value, fallback = 0) {
   return Number.isFinite(numberValue) ? numberValue : fallback;
 }
 
-export async function getSurroundingFrames(dataset, videoId, keyframeId, radius = 10, { allFrames = false } = {}) {
+export async function getSurroundingFrames(dataset, videoId, keyframeId, radius = 10, { allFrames = false, signal } = {}) {
   const params = new URLSearchParams({
     dataset,
     video_id: videoId,
@@ -799,7 +804,7 @@ export async function getSurroundingFrames(dataset, videoId, keyframeId, radius 
   });
 
   const response = await fetch(apiUrl(`/api/surrounding-frames?${params}`), {
-    headers: NGROK_HEADER,
+    headers: NGROK_HEADER, signal,
   });
 
   if (!response.ok) {
@@ -953,7 +958,15 @@ export async function rerankResults({
     top_k: topK,
   };
 
-  const images = await readFrameImages(dataset, results);
+  const mockHF = import.meta.env?.MODE === "mock" && results.every(
+    row => (row.media_source ?? row.raw?.media_source) === "hf"
+  );
+  const remote = usesHfHost();
+  if (remote) {
+    payload.results = results.map(({ video_id, frame_id, retrieval_score, similarity }) =>
+      ({ video_id, frame_id, retrieval_score: retrieval_score ?? similarity }));
+  }
+  const images = (remote || mockHF) ? [] : await readFrameImages(dataset, results);
   const form = new FormData();
   form.append("payload", JSON.stringify(payload));
   images.forEach((image, index) => form.append("images", image, `candidate-${index}`));
@@ -963,8 +976,11 @@ export async function rerankResults({
 
   const response = await fetch(apiUrl("/api/rerank"), {
     method: "POST",
-    headers: NGROK_HEADER,
-    body: form,
+    headers: mockHF ? { ...NGROK_HEADER, "Content-Type": "application/json" } : NGROK_HEADER,
+    body: mockHF ? JSON.stringify({
+      ...payload,
+      results: results.map(({ video_id, frame_id }) => ({ dataset, video_id, frame_id })),
+    }) : form,
   });
 
   const t1 = performance.now();
@@ -975,7 +991,10 @@ export async function rerankResults({
   }
 
   const data = await response.json();
-  const normalizedResults = normalizeResults(data.results ?? [], dataset);
+  const originals = new Map(results.map(row => [`${row.video_id}/${row.frame_id}`, row]));
+  const normalizedResults = remote ? data.results.map(row => ({
+    ...originals.get(`${row.video_id}/${row.frame_id}`), ...row,
+  })) : normalizeResults(data.results ?? [], dataset);
 
   console.table({
     mode: "rerank",

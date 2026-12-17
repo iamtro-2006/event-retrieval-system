@@ -1,3 +1,4 @@
+import KeyframeImage from "./KeyframeImage";
 import { useMemo, useRef, useState } from "react";
 import { GripVertical, Send, Trash2, X } from "lucide-react";
 import { getVideoPreview } from "../api/retrievalAPI";
@@ -95,7 +96,7 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
           <button type="button" className="queue-preview-button" onClick={() => openVideoPreview(item)}
             aria-label={`Preview ${item.video_id} from frame ${item.frame_id}`}
             title="Preview video from this frame" disabled={previewLoadingId === item.queue_id}>
-            <img src={item.image_url} alt={`${item.video_id} frame ${item.frame_id}`} />
+            <KeyframeImage src={item.image_url} alt={`${item.video_id} frame ${item.frame_id}`} />
           </button>
           <div><strong>{item.video_id}</strong><span>Frame {item.frame_id}</span><span>{Number(item.timestamp || 0).toFixed(3)}s · {Math.round(Number(item.timestamp || 0) * 1000)}ms</span></div>
           <button type="button" onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove frame"><Trash2 size={16} /></button>

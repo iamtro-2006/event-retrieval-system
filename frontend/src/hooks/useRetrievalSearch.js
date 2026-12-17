@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useVideoFilter } from "../components/VideoFilter";
 import { searchRetrieval, searchFusion, searchMultimodalRetrieval, similaritySearch, searchColorRetrieval, cancelRetrievalRequest } from "../api/retrievalAPI";
 
-export function useRetrievalSearch({ onCommit } = {}) {
+export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
   const { activeIds } = useVideoFilter();
   const requestIdRef = useRef(0);
 
@@ -61,7 +61,9 @@ export function useRetrievalSearch({ onCommit } = {}) {
         return;
       }
 
-      onCommit?.(data);
+      const staged = await beforeCommit?.(data.results ?? []);
+      if (requestId !== requestIdRef.current) return;
+      onCommit?.(data, staged);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries(data.subQueries ?? []);
@@ -125,7 +127,9 @@ export function useRetrievalSearch({ onCommit } = {}) {
         return;
       }
 
-      onCommit?.(data);
+      const staged = await beforeCommit?.(data.results ?? []);
+      if (requestId !== requestIdRef.current) return;
+      onCommit?.(data, staged);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);
@@ -157,7 +161,9 @@ export function useRetrievalSearch({ onCommit } = {}) {
     try {
       const data = await searchMultimodalRetrieval({ ...options, videoIds: activeIds });
       if (requestId !== requestIdRef.current) return;
-      onCommit?.(data);
+      const staged = await beforeCommit?.(data.results ?? []);
+      if (requestId !== requestIdRef.current) return;
+      onCommit?.(data, staged);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries(data.subQueries ?? []);
@@ -200,7 +206,9 @@ export function useRetrievalSearch({ onCommit } = {}) {
         return;
       }
 
-      onCommit?.(data);
+      const staged = await beforeCommit?.(data.results ?? []);
+      if (requestId !== requestIdRef.current) return;
+      onCommit?.(data, staged);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);
@@ -228,7 +236,9 @@ export function useRetrievalSearch({ onCommit } = {}) {
     try {
       const data = await searchColorRetrieval({ dataset, cells, topK, videoIds: activeIds });
       if (requestId !== requestIdRef.current) return;
-      onCommit?.(data);
+      const staged = await beforeCommit?.(data.results ?? []);
+      if (requestId !== requestIdRef.current) return;
+      onCommit?.(data, staged);
       setResults(data.results ?? []);
       setLatency(data.latencyMs ?? null);
       setSubQueries([]);

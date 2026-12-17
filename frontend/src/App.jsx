@@ -1,6 +1,8 @@
+import { getImage, isHF, referenceImage, preloadKeyframes, prepareKeyframes, usesHfHost } from "./api/mediaUrls";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,7 +17,6 @@ import SearchBar from "./components/SearchBar";
 import ResultToolbar from "./components/ResultToolbar";
 import { DEFAULT_RESULT_VIEWS, resultViewFamily, updateResultView } from './utils/resultView';
 import { ResultActionsContext } from "./components/resultActions";
-import { countMaskFrames } from "./utils/objectMasks";
 import ResultGrid from "./components/ResultGrid";
 import DraggableQueueButton from './components/DraggableQueueButton';
 import SearchDock from './components/SearchDock';
@@ -28,7 +29,7 @@ import SimilarityFramesModal from "./components/SimilarityFramesModal";
 import VideoModal from "./components/VideoModal";
 import PreviewVideoModal from "./components/PreviewVideoModal";
 import SubmissionQueueModal from "./components/SubmissionQueueModal";
-import ColorSearchModal from "./components/ColorSearch";
+import ColorSearchModal, { ObjectLocationCanvas } from "./components/ColorSearch";
 import { EMPTY_COLOR_GRID, selectedColorCells } from "./utils/colorGrid";
 import { useRetrievalSearch } from "./hooks/useRetrievalSearch";
 import {
@@ -121,6 +122,135 @@ function createImageAttachment(file) {
   };
 }
 
+const PRELOAD_TIMEOUT_MS = 1500;
+const PRELOAD_RATIO = 0.9;
+
+// Keep the previous grid mounted while the first screen downloads.
+async function stageResults(rows) {
+  const urls = new Set();
+  for (const row of rows) {
+    for (const frame of [row, ...(row.matched_sequence || [])]) {
+      if (isHF(frame.image_url)) urls.add(frame.image_url);
+      if (urls.size >= 32) break;
+    }
+    if (urls.size >= 32) break;
+  }
+  if (!urls.size) return false;
+
+  await new Promise(resolve => {
+    let remaining = Math.ceil(urls.size * PRELOAD_RATIO);
+    const timer = setTimeout(resolve, PRELOAD_TIMEOUT_MS);
+    for (const url of urls) {
+      getImage(url).then(blob => {
+        if (blob && --remaining === 0) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    }
+  });
+  return true;
+}
+
+// Wait for the first viewport only. Later scrolls and mask loads never block it.
+function useResultPreload(listRef, revision, mode, grouped, staged) {
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !revision) return;
+
+    const alreadyWaited = staged.current;
+    staged.current = false;
+    let finished = false;
+    let observer;
+    let raf;
+    let target = 0;
+    const waiting = new Set();
+    const cards = new Set();
+    const stop = () => {
+      finished = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+      list.removeEventListener("load", check, true);
+      list.removeAttribute("aria-busy");
+      list.inert = false;
+    };
+    function reveal() {
+      stop();
+      // Animate the group or entry, never the virtual row that owns scroll positioning.
+      const rows = [...cards].filter(card => card.isConnected)
+        .map(card => ({ card, top: Math.round(card.getBoundingClientRect().top) }))
+        .sort((a, b) => a.top - b.top);
+      let previous = -Infinity;
+      let row = -1;
+      for (const { card, top } of rows) {
+        if (top > previous + 2) {
+          previous = top;
+          row++;
+        }
+        card.style.setProperty("--reveal-delay", Math.min(row, 6) * 85 + "ms");
+        card.classList.add("result-reveal");
+      }
+    }
+    function check({ target: img }) {
+      if (!waiting.has(img) || !img.complete || !img.naturalWidth) return;
+      const source = img.currentSrc;
+      img.decode().then(() => {
+        if (finished || img.currentSrc !== source || !waiting.delete(img)) return;
+        if (waiting.size <= target) reveal();
+      }).catch(() => {
+        // A source swap will fire load again. Broken frames use the deadline.
+      });
+    }
+
+    list.setAttribute("aria-busy", "true");
+    list.inert = true;
+    const timer = setTimeout(reveal, alreadyWaited ? 120 : PRELOAD_TIMEOUT_MS);
+    function observeViewport() {
+      // Grouped shots and virtual rows mount after their own visibility check.
+      // Retry inside the original deadline, without restarting the timer.
+      const images = list.querySelectorAll(".thumbnail-box img[data-keyframe], .temporal-frame-thumb img[data-keyframe]");
+      if (!images.length) {
+        raf = requestAnimationFrame(observeViewport);
+        return;
+      }
+      observer = new IntersectionObserver(entries => {
+        if (finished) return;
+        observer.disconnect();
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio <= 0) continue;
+          waiting.add(entry.target);
+          const card = entry.target.closest(".video-strip-group, .sequence-browser-entry")
+            ?? entry.target.closest(".result-card, .temporal-sequence-block");
+          if (card) cards.add(card);
+        }
+        if (!waiting.size) {
+          raf = requestAnimationFrame(observeViewport);
+          return;
+        }
+        if (alreadyWaited) return reveal();
+        target = waiting.size - Math.ceil(waiting.size * PRELOAD_RATIO);
+        list.addEventListener("load", check, true);
+        for (const img of waiting) {
+          if (img.dataset.keyframe) void getImage(img.dataset.keyframe);
+          img.loading = "eager";
+          img.fetchPriority = "high";
+          check({ target: img });
+        }
+      }, { root: list });
+      for (const img of images) observer.observe(img);
+    }
+    raf = requestAnimationFrame(observeViewport);
+    return () => {
+      stop();
+      for (const card of cards) {
+        card.classList.remove("result-reveal");
+        card.style.removeProperty("--reveal-delay");
+      }
+    };
+  }, [listRef, revision, mode, grouped]);
+}
+
 export default function App() {
   return <VideoFilterProvider><RetrievalApp /></VideoFilterProvider>;
 }
@@ -144,6 +274,8 @@ function RetrievalApp() {
   const [theme, setTheme] = useState("dark");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [colorModalOpen, setColorModalOpen] = useState(false);
+  const [objectCanvasOpen, setObjectCanvasOpen] = useState(false);
+  const [objectPins, setObjectPins] = useState([]);
   const [colorGrid, setColorGrid] = useState(() => [...EMPTY_COLOR_GRID]);
   const [model, setModel] = useState("");
   const [availableModels, setAvailableModels] = useState([]);
@@ -169,7 +301,6 @@ function RetrievalApp() {
   });
   const columns = 8;
   const [resultViews, setResultViews] = useState(DEFAULT_RESULT_VIEWS);
-  const [masksVisible, setMasksVisible] = useState(false);
   const [selected, setSelected] = useState(null);
   const [mockServer, setMockServer] = useState(false);
   const [agentAvailable, setAgentAvailable] = useState(false);
@@ -228,15 +359,17 @@ function RetrievalApp() {
   const [reranking, setReranking] = useState(false);
   const [rerankResultsData, setRerankResultsData] = useState(null);
 
-  const handleResultsCommit = useCallback(() => {
+  const stagedResults = useRef(false);
+  const handleResultsCommit = useCallback((data, staged) => {
+    stagedResults.current = Boolean(staged);
     rerankRunRef.current += 1;
     setReranking(false);
     setSelected(null);
     setRerankResultsData(null);
     setGodModeResults([]);
     requestAnimationFrame(() => {
-      resultListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      resultListRef.current?.scrollTo({ top: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
     });
   }, []);
 
@@ -256,7 +389,7 @@ function RetrievalApp() {
     applyExternalResults,
     cancel: cancelSearch,
     reset,
-  } = useRetrievalSearch({ onCommit: handleResultsCommit });
+  } = useRetrievalSearch({ onCommit: handleResultsCommit, beforeCommit: stageResults });
   const loading = retrievalLoading || agentBusy;
   const normalizedAgentPoolsRef = useRef(new Map());
 
@@ -333,8 +466,16 @@ function RetrievalApp() {
   }, [activeIds, results]);
   const groupOrder = useMemo(() => [...new Set(results.map((item) => item.video_id).filter(Boolean))], [results]);
   const visibleResults = filteredResults;
+  const preloadRevision = useMemo(
+    () => visibleResults.map(row => row.image_url || row.matched_sequence?.[0]?.image_url || row.id).join("|"),
+    [visibleResults]
+  );
+  useEffect(() => {
+    if (usesHfHost() || import.meta.env.MODE === "mock") preloadKeyframes(visibleResults);
+  }, [visibleResults]);
   const viewFamily = resultViewFamily(resultSearchMode, visibleResults);
   const grouped = resultViews[viewFamily];
+  useResultPreload(resultListRef, preloadRevision, resultSearchMode, grouped, stagedResults);
   const hasResults = results.length > 0;
   const visibleResultCount = activeIds.length ? visibleResults.length : count;
   const selectedId = selected?.id ?? null;
@@ -464,11 +605,6 @@ function RetrievalApp() {
     window.addEventListener("keydown", handleSearchModeShortcut);
     return () => window.removeEventListener("keydown", handleSearchModeShortcut);
   }, [handleModeChange]);
-
-  const scrollResultsToTop = useCallback(() => {
-    resultListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
 
   const handleInlineClauseChange = useCallback((clauseIndex, value) => {
     const pieces = String(value ?? "").split(/\b(AND|THEN)\b/);
@@ -601,6 +737,7 @@ function RetrievalApp() {
       onInlineClauseChange: handleInlineClauseChange,
       onInsertClauseImages: handleInsertClauseImages,
       onOpenColorSearch: () => setColorModalOpen(true),
+      onOpenObjectSearch: () => setObjectCanvasOpen(true),
       onRemoveClauseImage: handleRemoveClauseImage,
       onDurationLimitChange: setDurationLimit,
       onReasoningToggle: (value) => {
@@ -620,6 +757,7 @@ function RetrievalApp() {
       try {
         await checkBackendHealth();
         const config = await getBackendConfig();
+        if (config.mock && config.media_source === "hf") void prepareKeyframes();
 
         if (!alive) return;
         setMockServer(Boolean(config.mock));
@@ -696,18 +834,14 @@ function RetrievalApp() {
   const handleColorSearch = useCallback(async () => {
     const cells = selectedColorCells(colorGrid);
     if (!cells.length || loading || !backendReady) return;
-    scrollResultsToTop();
-    setGodModeResults([]);
     setMode("color");
-    setSelected(null);
-    setRerankResultsData(null);
     try {
       await searchByColor({ dataset: settings.dataset, cells, topK: settings.topK });
       setColorModalOpen(false);
     } catch (err) {
       pushToast("warning", "Color search failed", getErrorMessage(err));
     }
-  }, [backendReady, colorGrid, loading, pushToast, scrollResultsToTop, searchByColor, settings.dataset, settings.topK]);
+  }, [backendReady, colorGrid, loading, pushToast, searchByColor, settings.dataset, settings.topK]);
 
   // ── Stable UI handlers ───────────────────────────────
   const handleToggleTheme = useCallback(() => {
@@ -741,6 +875,8 @@ function RetrievalApp() {
   // ── Main actions ─────────────────────────────────────
   const handleReset = useCallback(() => {
     normalizedAgentPoolsRef.current.clear();
+    setObjectPins([]);
+    setObjectCanvasOpen(false);
     setAgentEpoch((value) => value + 1);
     setAgentBusy(false);
     setAgentContextIds([]);
@@ -897,10 +1033,11 @@ function RetrievalApp() {
         searchMode: resultSearchMode, topK: visibleResults.length,
       });
       if (runId !== rerankRunRef.current) return;
-      setRerankResultsData(data.results);
       if (data.rerankStatus === "fallback") {
         pushToast("warning", "Rerank unavailable", "The original order has been preserved.");
+        return;
       }
+      setRerankResultsData(data.results);
     } catch (err) {
       if (runId === rerankRunRef.current) pushToast("warning", "Rerank failed", getErrorMessage(err));
     } finally {
@@ -1199,10 +1336,9 @@ function RetrievalApp() {
 
   const handleRefine = useCallback(async result => {
     try {
-      const response = await fetch(result.image_url);
-      if (!response.ok) throw new Error('Could not load reference image');
-      const blob = await response.blob();
-      const name = result.frame_name || `${result.video_id}-${result.frame_id}.jpg`;
+      const blob = await referenceImage(result.image_url);
+      const original = result.frame_name || `${result.video_id}-${result.frame_id}.jpg`;
+      const name = blob.type === "image/webp" ? original.replace(/\.[^.]+$/, "") + ".webp" : original;
       if (!handleInsertClauseImages(0, 0, [new File([blob], name, { type: blob.type || 'image/jpeg' })])) return;
       if (!reasoningEnabled) setMode('text');
       closeAllModals();
@@ -1211,10 +1347,9 @@ function RetrievalApp() {
       focusMainComposer();
     } catch (error) { pushToast('warning', 'Cannot attach keyframe', error.message); }
   }, [closeAllModals, handleInsertClauseImages, pushToast, reasoningEnabled]);
-  const resultActions = useMemo(() => ({ onRefine: handleRefine, masksVisible,
+  const resultActions = useMemo(() => ({ onRefine: handleRefine,
     onSimilaritySearch: handleSimilaritySearch, onSurroundingImages: handleOpenSurroundingImages }),
-    [handleRefine, masksVisible, handleSimilaritySearch, handleOpenSurroundingImages]);
-  const maskFrameCount = countMaskFrames(visibleResults);
+    [handleRefine, handleSimilaritySearch, handleOpenSurroundingImages]);
   const videoSearchOptions = { modelKey: model, searchTopK: Math.max(1, Math.floor(Number(settings.topK) / 2)),
     candidateMultiplier: settings.candidateMultiplier, useTranslate: settings.useTranslate };
 
@@ -1240,7 +1375,7 @@ function RetrievalApp() {
   return (
     <ResultActionsContext.Provider value={resultActions}>
     <div className={rootClassName}>
-      <div className={`ambient-bg ${loading && !isHeavyDataset ? "ambient-searching" : ""}`} />
+      <div className="ambient-bg" />
 
       <div className={`app-root ${sidebarExpanded || agentPanelOpen ? "sidebar-is-expanded" : ""}`}>
         {mockServer && <div className="mock-server-banner"><strong>MOCK SERVER</strong><span>Random {settings.dataset.toUpperCase()} images · simulated ranking</span></div>}
@@ -1295,9 +1430,6 @@ function RetrievalApp() {
                       reranking={reranking}
                       canRerank={Boolean(lastQuery && visibleResults.length && !visibleResults.some(item => item.matched_sequence?.length))}
                       rerankDisabled={loading}
-                      hasMasks={maskFrameCount > 0}
-                      masksVisible={masksVisible}
-                      onMasksToggle={() => setMasksVisible(value => !value)}
                       collapsed={resultsHeaderCollapsed}
                     />
                   {!resultsHeaderCollapsed && <>
@@ -1393,6 +1525,17 @@ function RetrievalApp() {
           loading={loading} onClose={() => setColorModalOpen(false)} onSearch={() => {
             setMode("color"); setColorModalOpen(false); focusMainComposer();
           }} />
+
+        {objectCanvasOpen && <ObjectLocationCanvas pins={objectPins} onChange={setObjectPins}
+          onClose={() => setObjectCanvasOpen(false)} available={agentAvailable && backendReady}
+          loading={loading}
+          onSearch={(pins) => {
+            const descriptions = pins.map(({ text }, i) => (i + 1) + ". " + text).join("\n");
+            setObjectCanvasOpen(false);
+            agentControllerRef.current?.send("Object Location Search\n" + descriptions, {
+              searchMode: "object_location", objectPins: pins,
+            });
+          }} />}
 
         <SettingsPanel
           open={settingsOpen}

@@ -1,9 +1,26 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import ResultCard from "./ResultCard";
 import TemporalSequence from "./TemporalSequence";
 import DeferredResultGroup from './DeferredResultGroup';
 import { groupByVideoSorted } from "../utils/groupByVideo";
+
+// Keep the same grid tracks and snap points for sequences outside the carousel.
+function CarouselSequence({ result, index, ...props }) {
+  const slot = useRef(null);
+  const [nearby, setNearby] = useState(index < 2);
+  useEffect(() => {
+    const node = slot.current;
+    const viewport = node.closest(".video-group-viewport");
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && node.contains(document.activeElement)) return;
+      setNearby(entry.isIntersecting);
+    }, { root: viewport, rootMargin: "0px 360px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return <TemporalSequence sectionRef={slot} deferred={!nearby} result={result} index={index} {...props} />;
+}
 
 export default function GroupedResults({
   results,
@@ -83,7 +100,7 @@ export default function GroupedResults({
                   <div className={`video-group-items ${hasTemporal ? "temporal-sequences-grid grouped-temporal-sequences-grid" : "grouped-frame-carousel"}`}
                     style={cardGridStyle}>
                     {items.map((result, index) => result.matched_sequence?.length ? (
-                      <TemporalSequence key={result.id} result={result} index={index}
+                      <CarouselSequence key={result.id} result={result} index={index}
                         selectedId={selectedId} onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay}
                         onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} query={query} />
                     ) : (

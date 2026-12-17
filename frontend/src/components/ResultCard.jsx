@@ -1,3 +1,4 @@
+import KeyframeImage from "./KeyframeImage";
 import ObjectOverlay from './ObjectOverlay';
 import RefineButton from './RefineButton';
 import { memo, useCallback } from "react";
@@ -65,7 +66,7 @@ const ResultCard = memo(function ResultCard({
       onClick={() => onSelect?.(result)}
     >
       <div className="thumbnail-box">
-        <img
+        <KeyframeImage
           src={result.image_url}
           alt={label}
           loading="lazy"
@@ -102,7 +103,7 @@ const ResultCard = memo(function ResultCard({
               onClick={(e) => { e.stopPropagation(); openVideoAt(item.timestamp_sec); }}
               title={item.sub_query}
             >
-              <img
+              <KeyframeImage
                 src={item.image_url}
                 alt={`Q${idx + 1}`}
                 className="temporal-step-img"

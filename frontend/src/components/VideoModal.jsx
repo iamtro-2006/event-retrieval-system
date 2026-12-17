@@ -7,6 +7,7 @@ import SequenceMatchTimeline from './SequenceMatchTimeline';
 import RefineButton from './RefineButton';
 import VideoSemanticSearch from './VideoSemanticSearch';
 import { attachVideoSource, playbackErrorMessage } from '../utils/videoPlayback';
+import { usesHfHost } from "../api/mediaUrls";
 import "./VideoModal.css";
 
 export default function VideoModal({ open, result, dataset, ...props }) {
@@ -65,7 +66,27 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
   const durationMs = mediaDurationMs ?? Math.max(initialMs + 1000, (strip.keyframes.at(-1)?.timestamp || 0) * 1000 + 1000);
   const fps = Number(activeFrame?.fps ?? result.fps ?? result.raw?.fps);
   const frameIdx = fps > 0 ? Math.round(currentMs / 1000 * fps) : activeFrame?.frame_idx ?? result.frame_idx ?? result.raw?.frame_idx;
-  const videoUrl = result.video_url && result.video_url !== "#" ? result.video_url : "";
+  const source = result.video_url && result.video_url !== "#" ? result.video_url : "";
+  const [signedUrl, setSignedUrl] = useState("");
+  const remote = usesHfHost() && source.includes("/api/media/videos/");
+  const videoUrl = remote ? signedUrl : source;
+
+  useEffect(() => {
+    if (!remote) return;
+    const controller = new AbortController();
+    fetch(source + "?signed=true", {
+      signal: controller.signal,
+      headers: { "ngrok-skip-browser-warning": "true" },
+    }).then(response => {
+      if (!response.ok) throw new Error("Cannot resolve video");
+      return response.json();
+    }).then(({ url }) => {
+      if (!controller.signal.aborted) setSignedUrl(url);
+    }).catch(err => {
+      if (!controller.signal.aborted) setPlaybackError(err.message);
+    });
+    return () => controller.abort();
+  }, [remote, source]);
 
   useEffect(() => attachVideoSource(videoRef.current, videoUrl), [videoUrl]);
 
@@ -121,7 +142,8 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
           {(currentMs / 1000).toFixed(3)}s · {currentMs} ms
         </p></div>
         <div className="video-modal-header-actions">
-          {activeFrame && <RefineButton result={{ ...result, ...activeFrame, video_id: videoId, frame_id: Number(activeFrame.keyframe_id) }} />}
+          {activeFrame && <RefineButton result={{ ...result, ...activeFrame, video_id: videoId, frame_id: Number(activeFrame.keyframe_id),
+            frame_name: activeFrame.frame_name || `${activeFrame.keyframe_id.padStart(6, "0")}.jpg` }} />}
           {!embedded && <button type="button" aria-label="Close video" onClick={onClose}><X size={18} /></button>}
         </div>
       </div>

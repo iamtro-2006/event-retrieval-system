@@ -1,3 +1,4 @@
+import KeyframeImage from "./KeyframeImage";
 import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Star } from "lucide-react";
@@ -54,7 +55,7 @@ export default function VideoKeyframeStrip({ keyframes, activeIndex, onSeek, mat
           aria-current={active ? "true" : undefined} tabIndex={active ? 0 : -1}
           title={`Keyframe ${label} · ${frame.timestamp.toFixed(3)}s`}
           onClick={() => seekFrame(index)}>
-          {frame.image_url && frame.image_url !== "#" ? <img src={frame.image_url} alt={`Keyframe ${label}`} loading="lazy" decoding="async" />
+          {frame.image_url && frame.image_url !== "#" ? <KeyframeImage src={frame.image_url} alt={`Keyframe ${label}`} loading="lazy" decoding="async" />
             : <div className="video-keyframe-no-image">No image</div>}
           {active && <Star className="video-keyframe-star" size={15} fill="currentColor" aria-hidden="true" />}
           <span className="video-keyframe-id">{label}</span>

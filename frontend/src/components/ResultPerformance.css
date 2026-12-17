@@ -11,14 +11,12 @@
 .video-semantic-results { display:flex; flex-direction:column; overflow:hidden; }
 .video-semantic-results .virtual-result-grid { padding:0 0 10px; }
 .sequence-browser-left .sequence-browser-list.virtual-rows { display:block; }
-.sequence-browser .virtual-row .temporal-sequence-block { animation:none; }
 .surround-modal-backdrop, .video-modal-backdrop { backdrop-filter:none; -webkit-backdrop-filter:none; background:var(--bg-overlay); }
 .virtual-row .result-card, .video-frame-row .result-card { box-shadow:none; }
-.grouped-results .video-strip-group { animation:none; }
 .video-group-viewport.is-frame-carousel { overflow-x:auto; overflow-y:hidden; max-height:none; scrollbar-width:none; overscroll-behavior-x:contain; }
 .video-group-viewport.is-frame-carousel::-webkit-scrollbar { display:none; }
 .video-group-items.grouped-frame-carousel { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:calc((100% - (var(--frame-cols, 8) - 1) * 8px) / var(--frame-cols, 8)); }
-.grouped-frame-carousel .result-card { animation:none; content-visibility:visible; contain-intrinsic-size:none; }
+.grouped-frame-carousel .result-card { content-visibility:visible; contain-intrinsic-size:none; }
 .temporal-frame-card { box-shadow:none; }
 
 /* White surfaces and restrained blue accents remain readable without glow. */
@@ -41,3 +39,28 @@
 .theme-light .sequence-heat-region.is-selected { border-color:#1d4ed8; box-shadow:0 0 0 1px #1d4ed8; }
 .theme-light .switch-control:not(.checked) { background:#cbd5e1; }
 .theme-light .bottom-search-zone .search-inner { background:#fff; border-color:#b9c8db; box-shadow:0 8px 28px #17263c12; }
+
+/* Only the visible rows animate once, after the initial images are ready. */
+.result-list[aria-busy="true"] { opacity: 0; }
+.result-list .result-card,
+.result-list .temporal-sequence-block,
+.result-list .video-strip-group { animation: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .result-list:not([aria-busy]) .result-reveal {
+    animation: reveal-cascade 420ms var(--spring) var(--reveal-delay, 0ms) backwards;
+  }
+}
+
+/* Preserve snap geometry and avoid moving the hit target under the pointer. */
+.grouped-temporal-sequences-grid .sequence-placeholder {
+  align-self: stretch !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+.result-list .temporal-sequence-block:hover,
+.result-list .temporal-frame-card:not(:active),
+.result-list .temporal-frame-card:hover .temporal-frame-thumb img {
+  transform: none !important;
+  will-change: auto;
+}
