@@ -228,6 +228,7 @@ def clean_video(data, dataset, video):
         for kind in ("keyframes", "objects", "masks", "object_spool")
     ]
     paths.append(root / "map_data/map_keyframe" / dataset / f"{video}.csv")
+    paths.append(root / "masks" / dataset / f"{video}.npz")
     resolved = [path.resolve() for path in paths]
     if any(path == root or not path.is_relative_to(root) for path in resolved):
         raise ValueError("Cache cleanup cannot escape the batch root")
@@ -248,6 +249,7 @@ def run_batches(
     keyframe_root,
     map_root,
     object_root,
+    mask_root=None,
     batch_size=10,
     download_workers=3,
     upload_workers=5,
@@ -261,6 +263,8 @@ def run_batches(
     if min(batch_size, download_workers, upload_workers) < 1:
         raise ValueError("Batch size and worker counts must be positive")
     data = Path(data)
+    if mask_root and mask_root == object_root:
+        raise ValueError("Choose separate object and mask folders")
 
     def keyframes(video):
         archive = runtime.downloads / f"{video}.zip"
@@ -278,7 +282,16 @@ def run_batches(
 
     def upload(video):
         output = runtime.artifacts / f"{video}.zip"
-        package_objects(data, dataset, video, output)
+        if mask_root:
+            masks = data / "masks" / dataset / f"{video}.npz"
+            if not masks.is_file():
+                raise FileNotFoundError(masks)
+            output = data / "objects" / dataset / f"{video}.json"
+            if not output.is_file():
+                raise FileNotFoundError(output)
+            runtime.upload(mask_root, masks, verify=False)
+        else:
+            package_objects(data, dataset, video, output)
         runtime.upload(object_root, output, verify=False)
         if cleanup:
             clean_video(data, dataset, video)
@@ -310,7 +323,7 @@ def run_batches(
             parallel(maps, batch, "Download maps + validate")
             workers.run(batch)
             runtime.stage = "upload"
-            parallel(upload, batch, "Package + upload", limit=upload_workers, progress=total)
+            parallel(upload, batch, "Upload NPZ + JSON" if mask_root else "Package + upload", limit=upload_workers, progress=total)
             print(
                 (
                     "Batch complete; local cache cleaned."
@@ -319,6 +332,75 @@ def run_batches(
                 ),
                 flush=True,
             )
+
+
+def convert_batches(runtime, videos, source, destinations, convert, *,
+                    batch_size=50, downloads=8, workers=2, uploads=5, skip_existing=True):
+    """Transfer only one batch at a time. Publish mask before its JSON references."""
+    from tempfile import TemporaryDirectory
+    from tqdm.auto import tqdm
+
+    if min(batch_size, downloads, workers, uploads) < 1:
+        raise ValueError("Batch size and worker counts must be positive")
+    if not source or not destinations or len(set([source, *destinations])) != len(destinations) + 1:
+        raise ValueError("Source and destination Drive folders must be distinct")
+    pending = list(videos)
+    if skip_existing:
+        for dest, suffix in zip(destinations, [".json", ".npz"] if len(destinations) == 2 else [".zip"], strict=True):
+            names = {e["Name"] for e in runtime.listing(dest) if e["Size"] > 0}
+            if dest == destinations[0]:
+                complete = set(videos)
+            complete &= {v for v in videos if v + suffix in names}
+        pending = [v for v in pending if v not in complete]
+    print(f"Selected {len(videos)} | skipped {len(videos) - len(pending)} | pending {len(pending)}")
+    failed = []
+    log = runtime.logs / "conversion-errors.jsonl"
+
+    def run(stage, items, fn, limit):
+        runtime.stage = stage
+        ok = {}
+        with ThreadPoolExecutor(max_workers=limit) as pool:
+            jobs = {pool.submit(fn, v): v for v in items}
+            for job in tqdm(as_completed(jobs), total=len(jobs), desc=stage, unit="video"):
+                video = jobs[job]
+                try:
+                    ok[video] = job.result()
+                except Exception as exc:
+                    failed.append(video)
+                    with log.open("a", encoding="utf-8") as stream:
+                        print(json.dumps(dict(video=video, stage=stage, error=str(exc))), file=stream)
+                    tqdm.write(f"{video} | {stage} failed | see {log}")
+        return ok
+
+    with tqdm(total=len(pending), desc="Processed", unit="video") as progress:
+        for start in range(0, len(pending), batch_size):
+            batch = pending[start:start + batch_size]
+            print(f"Batch {start // batch_size + 1} | {batch[0]}–{batch[-1]}", flush=True)
+            with TemporaryDirectory(dir=runtime.work, prefix="convert-") as temp:
+                output = Path(temp)
+                def download(v):
+                    return runtime.download(source, v + ".zip", output / "input" / (v + ".zip"))
+
+                def process(v):
+                    files = convert(inputs[v], output, v)
+                    if len(files) != len(destinations):
+                        raise ValueError("Incorrect number of output files")
+                    inputs[v].unlink()
+                    return files
+
+                def upload(v):
+                    for dest, path in reversed(list(zip(destinations, results[v]))):
+                        runtime.upload(dest, path, verify=False)
+
+                inputs = run("Download ZIP", batch, download, downloads)
+                results = run("Convert", inputs, process, workers)
+                run("Upload", results, upload, uploads)
+            progress.update(len(batch))
+            progress.set_postfix(failed=len(failed))
+    print(f"Uploaded {len(pending) - len(failed)} | failed {len(failed)}")
+    if failed:
+        print(f"Retry by rerunning this cell. Log: {log}")
+    return failed
 
 
 if __name__ == "__main__":

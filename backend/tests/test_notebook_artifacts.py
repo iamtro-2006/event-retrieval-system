@@ -2,7 +2,7 @@
 
 import ast
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -24,6 +24,63 @@ def cells(name):
 
 
 class NotebookArtifactTests(unittest.TestCase):
+    def test_checkpoint_groups_keep_gaps_and_reject_overlap(self):
+        from scripts.backend_bundle import checkpoint_groups
+        groups = checkpoint_groups("v3c", ["000009-000010.zip", "000003-000005.zip", "000001-000002.zip"])
+        self.assertEqual([len(g) for g in groups], [2, 1])
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            checkpoint_groups("lhe", ["LHE01-LHE10.zip", "LHE10-LHE25.zip"])
+
+    def test_media_skips_existing_masks_and_does_not_fetch_disabled_sources(self):
+        import shutil
+        from tqdm.auto import tqdm
+        source = next(s for s in cells("08_build_backend.ipynb") if "def unpack_webp" in s)
+        jobs = []
+        def download(dataset, request):
+            jobs.append(request)
+            (ns["DATA"] / "masks/V3C").mkdir(parents=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            ns = dict(MODE="data", DATASET="v3c", UPPER="V3C", VIDEOS=["00001", "00002"],
+                      SKIP_EXISTING=True, UPLOAD_MASKS=True, UPLOAD_VIDEOS=False, UPLOAD_KEYFRAMES=False,
+                      BATCH_SIZE=50, RUN=Path(tmp), Path=Path, tempfile=tempfile, tqdm=tqdm,
+                      bucket_json=lambda *a: {"masks/V3C/00001.npz": [53, "x"]},
+                      HF_ROOT="hf://buckets/test/test", hf_sync=lambda *a: None,
+                      select_operations=lambda *a: (0, 0), download_range=download, shutil=shutil)
+            exec(source, ns)
+            self.assertEqual(jobs, [{"mask": {"00002"}}])
+
+    def test_bucket_masks_roundtrip_non_byte_aligned_frames(self):
+        from PIL import Image
+        from io import BytesIO
+        from scripts.drive_artifacts import PackedMasks
+        from src.retrieval.objects import ObjectStore, video_documents, location_score
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = ObjectStore.__new__(ObjectStore)
+            store.root, store.dataset = root, "v3c"
+            packed = PackedMasks(root, "V3C", "00001")
+            for frame in (0, 1):
+                pixels = np.zeros((3, 5), dtype=bool)
+                pixels[frame, 4] = True
+                idx = packed.append(frame, 7, pixels)
+                obj = dict(id=7, mask_index=idx, label="car", primary_color="red",
+                           colors=[dict(name="red", ratio=1)], score=0.95, bbox=[4, 0, 5, 2])
+                packed.add_frame(dict(dataset="V3C", video_id="00001", keyframe_id=frame,
+                                      image_size=dict(width=5, height=3), objects=[obj],
+                                      counts=[dict(label="car", total=1, colors={"red": 1})]))
+            path, _ = packed.save()
+            mapping = root / "map_data/map_keyframe/V3C/00001.csv"
+            mapping.parent.mkdir(parents=True)
+            mapping.write_text("keyframe_id,frame_idx,timestamp_sec\n0,17,0.68\n1,30,1.20\n")
+            docs = list(video_documents(root, "v3c", path))
+            self.assertEqual(docs[1]["frame_idx"], 30)
+            self.assertIsNotNone(location_score(docs[0], [dict(label="car", location=dict(x1=.8,y1=0,x2=1,y2=1))]))
+            for frame in (0, 1):
+                data = store.mask_path("00001", frame, 7)
+                with Image.open(BytesIO(data)) as image:
+                    self.assertEqual(image.getpixel((4, frame)), 255)
+                    self.assertEqual(image.getpixel((4, 1-frame)), 0)
+
     def test_every_notebook_compiles(self):
         for path in (BACKEND / "notebooks").rglob("*.ipynb"):
             for source in cells(path.relative_to(BACKEND / "notebooks")):

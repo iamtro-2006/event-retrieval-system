@@ -6,13 +6,14 @@ build gì thêm ở đây (giống pattern `get_retrieval_system` trong
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
 from src.api.legacy.paths import LegacyPaths
-from src.retrieval.index.faiss_index import FaissIndex
-from src.retrieval.system import RetrievalSystem
+if TYPE_CHECKING:
+    from src.retrieval.index.faiss_index import FaissIndex
+    from src.retrieval.system import RetrievalSystem
 
 
 def get_legacy_system(request: Request) -> RetrievalSystem:

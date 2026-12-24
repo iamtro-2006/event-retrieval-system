@@ -132,15 +132,30 @@ def restore_snapshot(data, es_home, manifest, client=None):
     if client is None:
         with httpx.Client(base_url="http://127.0.0.1:9200", timeout=3600) as owned:
             return restore_snapshot(data, es_home, manifest, owned)
+    if manifest.get("repositories"):
+        for dataset, snapshot in manifest["repositories"].items():
+            if dataset not in ("v3c", "lhe", "mvk") or set(snapshot["indices"]) != {f"ocr_{dataset}", f"objects_{dataset}"}:
+                raise ValueError("Unexpected Elasticsearch dataset")
+            restore_snapshot(data, es_home, {
+                "bundle_id": manifest["bundle_id"], "elasticsearch": snapshot,
+                "repository_dataset": dataset,
+            }, client)
+        return
+    repository_path = Path(data) / "elasticsearch_snapshot"
+    if manifest.get("repository_dataset") in ("v3c", "lhe", "mvk"):
+        repository_path /= manifest["repository_dataset"]
     spec = manifest["elasticsearch"]
     if request(client, "GET", "/")["version"]["number"] != spec["version"]:
         raise RuntimeError(
             "Install the exact Elasticsearch version recorded in the bundle"
         )
     marker = Path(es_home) / "bundle-loaded.json"
-    existing = [
-        name for name in spec["indices"] if client.head("/" + name).status_code == 200
-    ]
+    existing = []
+    for name in spec["indices"]:
+        response = client.head("/" + name)
+        if response.status_code != 404:
+            response.raise_for_status()
+            existing.append(name)
     if existing:
         if (
             not marker.is_file()
@@ -158,7 +173,7 @@ def restore_snapshot(data, es_home, manifest, client=None):
             json={
                 "type": "fs",
                 "settings": {
-                    "location": str((Path(data) / "elasticsearch_snapshot").resolve()),
+                    "location": str(repository_path.resolve()),
                     "readonly": True,
                 },
             },
@@ -177,7 +192,20 @@ def restore_snapshot(data, es_home, manifest, client=None):
         )
         if result.get("snapshot", {}).get("shards", {}).get("failed", 0):
             raise RuntimeError("Elasticsearch snapshot restore failed")
+    # The HTTP listener can be ready while local primary shards are recovering.
+    names = ",".join(spec["indices"])
+    print(f"Waiting for Elasticsearch primary shards: {names}", flush=True)
+    health = client.get(
+        f"/_cluster/health/{names}",
+        params={"wait_for_status": "yellow", "timeout": "120s"},
+        timeout=130,
+    )
+    if health.status_code == 408 or (health.is_success and health.json().get("timed_out")):
+        shards = client.get(f"/_cat/shards/{names}", params={"format": "json"}, timeout=5)
+        raise RuntimeError(f"Elasticsearch recovery timed out after 120s: {shards.text[:1500]}")
+    health.raise_for_status()
     for name, expected in spec["indices"].items():
-        if request(client, "GET", f"/{name}/_count")["count"] != expected:
+        counts = request(client, "GET", f"/{name}/_count")
+        if counts.get("_shards", {}).get("failed") or counts["count"] != expected:
             raise RuntimeError(f"Prebuilt Elasticsearch document count differs: {name}")
     marker.write_text(json.dumps(manifest["bundle_id"]), encoding="utf-8")

@@ -34,8 +34,8 @@ def load_config(dataset: str) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build an isolated OCR index for V3C or LHE")
-    parser.add_argument("--dataset", choices=["v3c", "lhe"], required=True)
+    parser = argparse.ArgumentParser(description="Build an isolated OCR index for V3C, LHE or MVK")
+    parser.add_argument("--dataset", choices=["v3c", "lhe", "mvk"], required=True)
     parser.add_argument(
         "--recreate",
         action="store_true",

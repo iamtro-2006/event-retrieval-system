@@ -31,6 +31,19 @@ datasets:
       semantic_models:
         qwen3-vl-embedding-2b:
           index_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/LHE_vllm
+    mvk:
+      label: MVK
+      root: ../data
+      keyframes_root: ../data/keyframes
+      videos_root: ../data/videos
+      map_keyframes_root: ../data/map_data/map_keyframe
+      database_root: ../data/database
+      color_index_path: ../data/database/color_5x5_mvk.npz
+      ocr_index: ocr_mvk
+      asr_index: asr_mvk
+      semantic_models:
+        qwen3-vl-embedding-2b:
+          index_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/MVK_vllm
 
 # Shared model settings and fallback paths for direct tooling. The API replaces
 # index paths with each dataset's semantic_models.<model_key>.index_dir.
@@ -142,10 +155,9 @@ debug:
 reranking:
   enabled: false
   url: http://127.0.0.1:8003
-  # DALI GPU microbatch; HTTP sends the entire candidate pool in one request.
   batch_size: 4
   timeout: 120
   image_preparation:
-    device_id: 1
-    max_side: 1024
-    num_threads: 2
+    max_side: 448
+    num_threads: 4
+    jpeg_quality: 95

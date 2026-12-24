@@ -21,7 +21,7 @@ def main():
     )
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dataset', choices=['v3c', 'lhe'], required=True)
+    parser.add_argument('--dataset', choices=['v3c', 'lhe', 'mvk'], required=True)
     parser.add_argument('--data-root', type=Path, default=Path('../data'))
     parser.add_argument('--model', default=MODEL_ID)
     parser.add_argument('--batch-size', type=int, default=8)

@@ -184,6 +184,21 @@ class ShotMapTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_timeline([0, 0, 1], mapping)
 
+    def test_timeline_allows_half_second_but_rejects_larger_drift(self):
+        from scripts.embed_shots import validate_timeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mapping = Path(tmp) / "00001.csv"
+            mapping.write_text("frame_idx,timestamp_sec\n1,1.5\n")
+            validate_timeline([0, 1, 2], mapping)
+            mapping.write_text("frame_idx,timestamp_sec\n1,1.500001\n")
+            with self.assertRaises(ValueError):
+                validate_timeline([0, 1, 2], mapping)
+            for invalid in ("3,2", "1,nan"):
+                mapping.write_text("frame_idx,timestamp_sec\n" + invalid + "\n")
+                with self.assertRaises(ValueError):
+                    validate_timeline([0, 1, 2], mapping)
+
     def test_shots_without_caption_json_keep_boundary_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

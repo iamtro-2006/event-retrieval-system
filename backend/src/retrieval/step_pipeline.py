@@ -53,9 +53,9 @@ def filter_rows(rows, step, system):
         known = repository.existing_frame_keys(keys)
     else:
         allowed = system.objects.eligible(step.object_conditions, keys)
-        labels = sorted({condition.label for condition in step.object_conditions})
         known = system.objects.eligible(
-            [dict(label=label, minimum=0) for label in labels], keys
+            [dict(label=c.label, alternative_labels=getattr(c, 'alternative_labels', []), minimum=0)
+             for c in step.object_conditions], keys
         )
     selected = []
     for row in rows:

@@ -58,6 +58,7 @@ def main(argv=None, *, extractor=None):
     p.add_argument("--confidence", type=float)
     p.add_argument("--inference-batch-size", type=int, default=1)
     p.add_argument("--progress-json", action="store_true")
+    p.add_argument("--packed-masks", action="store_true")
     args = p.parse_args(argv)
     if args.inference_batch_size < 1:
         p.error("inference-batch-size must be positive")
@@ -188,6 +189,7 @@ def main(argv=None, *, extractor=None):
             extractor,
             create_extractor,
             args.inference_batch_size,
+            packed_masks=args.packed_masks,
         )
         total_created += created
         total_cached += cached

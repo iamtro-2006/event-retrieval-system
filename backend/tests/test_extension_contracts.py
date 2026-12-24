@@ -151,6 +151,30 @@ class ExtensionTests(unittest.TestCase):
                 bundle.writestr('00001/objects/../../../escape.json','{}')
             with self.assertRaises(ValueError): unpack_objects(path,Path(tmp)/'data','V3C','00001')
 
+    def test_regional_counts_require_distinct_instances_and_limit_masks(self):
+        store = object.__new__(ObjectStore)
+        store.es = SimpleNamespace(client=object(), index_name='objects_v3c')
+        size = dict(width=100, height=50)
+        objects = [dict(label='car', bbox=[x-2, 20, x+2, 30]) for x in (15, 85)]
+        doc = dict(video_id='00001', keyframe_id=1, image_size=size, objects=objects)
+        left = dict(label='car', minimum=1, maximum=1, location=dict(x1=.15, y1=.5, x2=.3, y2=.7))
+        right = dict(left, location=dict(x1=.7, y1=.3, x2=.85, y2=.5))
+        with patch.object(store, 'available', return_value=True), patch(
+                'src.retrieval.objects.scan', return_value=[{'_source': doc}]) as scan:
+            self.assertEqual(store.eligible([left, left]), set())
+            self.assertEqual(store.eligible([left, right]), {('00001', 1)})
+            filters = scan.call_args.kwargs['query']['query']['bool']['filter']
+            bounds = filters[1]['nested']['query']['bool']['filter'][1]['range']['counts.total']
+            self.assertEqual(bounds, {'gte': 1})
+            self.assertEqual(matching_instances(objects, [left], size), objects[:1])
+            substitute = dict(left, label='taxi', alternative_labels=['car'])
+            self.assertEqual(store.eligible([substitute]), {('00001', 1)})
+            filters = scan.call_args.kwargs['query']['query']['bool']['filter']
+            self.assertEqual(filters[0], {'terms': {'processed_labels': ['taxi', 'car']}})
+            nested = filters[1]['nested']['query']['bool']['filter']
+            self.assertEqual(nested[0], {'terms': {'counts.label': ['taxi', 'car']}})
+            self.assertEqual(matching_instances(objects, [substitute], size), objects[:1])
+
     def test_zero_count_requires_processed_label_and_excludes_positive_summary(self):
         store = object.__new__(ObjectStore)
         store.es = SimpleNamespace(client=object(), index_name='objects_v3c')

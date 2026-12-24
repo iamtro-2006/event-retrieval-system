@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -92,7 +93,7 @@ def validate_sources(root, ranges, sources, *, include_media=True):
     root = Path(root)
     if (
         not ranges
-        or set(ranges) - {"v3c", "lhe"}
+        or set(ranges) - {"v3c", "lhe", "mvk"}
         or "shot" not in sources
         or set(sources) - {"asr", "shot"}
     ):
@@ -257,6 +258,8 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
             **indexing["index"],
             **indexing["datasets"]["available"][dataset]["index"],
         }
+        if not build_color and not verify:
+            index_cfg["keyframe_format"] = "webp"
         build_faiss_artifacts(
             root / VECTOR_ROOT / "keyframe",
             root / "keyframes",
@@ -298,7 +301,7 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
         validate_indexes(root, ranges, sources)
 
 
-def validate_indexes(root, ranges, sources):
+def validate_indexes(root, ranges, sources, *, color=True):
     from src.retrieval.hierarchical import SegmentIndex
     from src.retrieval.segment_data import load_indexable_segments
 
@@ -335,14 +338,16 @@ def validate_indexes(root, ranges, sources):
                         root.parent / "backend" / raw
                     ).resolve().is_relative_to(root.resolve()):
                         raise ValueError("Bundle metadata path escapes data root")
-            with np.load(
-                root / "database" / f"color_5x5_{dataset}.npz", allow_pickle=False
-            ) as color:
-                if color["colors"].shape != (index.ntotal, 25):
-                    raise ValueError("Color index does not align with visual metadata")
+            if color:
+                with np.load(root / "database" / f"color_5x5_{dataset}.npz", allow_pickle=False) as grid:
+                    if grid["colors"].shape != (index.ntotal, 25):
+                        raise ValueError("Color index does not align with visual metadata")
         finally:
             cache._mmap.close()
+        del index
         for source in sources:
+            if not color and source == "asr" and not load_indexable_segments(root, dataset, source):
+                continue
             segment = SegmentIndex(root, dataset, source)
             try:
                 if source == "shot":
@@ -370,13 +375,17 @@ def validate_indexes(root, ranges, sources):
                     )
             finally:
                 segment.vectors._mmap.close()
+                del segment
 
 
 def package_bundle(
-    root, output, ranges, sources, elasticsearch, *, include_media=True, verify=True
+    root, output, ranges, sources, elasticsearch, *, include_media=True, verify=True, checkpoint=False
 ):
     root, output = Path(root).resolve(), Path(output).resolve()
-    if verify:
+    if checkpoint:
+        include_media = False
+        validate_checkpoint(root, ranges, sources)
+    elif verify:
         validate_sources(root, ranges, sources, include_media=include_media)
         validate_indexes(root, ranges, sources)
     if elasticsearch["version"] != ES_VERSION or set(elasticsearch["indices"]) != {
@@ -407,6 +416,8 @@ def package_bundle(
             include_media or p.relative_to(root).parts[0] not in {"keyframes", "videos"}
         )
     ]
+    if checkpoint:
+        paths = [p for p in paths if _checkpoint_file(p.relative_to(root))]
     if not any(p.relative_to(root).parts[0] == "elasticsearch_snapshot" for p in paths):
         raise FileNotFoundError("Missing prebuilt Elasticsearch snapshot repository")
     from src.retrieval.context_scoring import (
@@ -422,7 +433,7 @@ def package_bundle(
             "missing_context": MISSING_CONTEXT_SCORE,
             "context_temperature": DEFAULT_CONTEXT_TEMPERATURE,
         },
-        "format": 1,
+        "format": 2 if checkpoint else 1,
         "media_included": include_media,
         "faiss_version": faiss.__version__,
         "bundle_id": uuid.uuid4().hex,
@@ -485,6 +496,9 @@ def verify_bundle(root):
             raise ValueError(
                 f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
             )
+    if manifest["format"] == 2:
+        validate_checkpoint(root, manifest["ranges"], manifest["sources"])
+        return manifest
     validate_sources(
         root,
         manifest["ranges"],
@@ -498,12 +512,12 @@ def verify_bundle(root):
 def load_manifest(root):
     manifest = json.loads((Path(root) / MANIFEST).read_text(encoding="utf-8"))
     if (
-        manifest.get("format") != 1
+        manifest.get("format") not in (1, 2)
         or not re.fullmatch("[0-9a-f]{32}", manifest.get("bundle_id", ""))
         or manifest["elasticsearch"]["version"] != ES_VERSION
         or manifest["elasticsearch"]["name"] != "retrieval"
         or not manifest["ranges"]
-        or set(manifest["ranges"]) - {"v3c", "lhe"}
+        or set(manifest["ranges"]) - {"v3c", "lhe", "mvk"}
         or "shot" not in manifest["sources"]
         or set(manifest["sources"]) - {"shot", "asr"}
     ):
@@ -516,3 +530,159 @@ def load_manifest(root):
     if set(manifest["elasticsearch"]["indices"]) != expected or not manifest["files"]:
         raise ValueError("Bundle lacks required Elasticsearch indexes/files")
     return manifest
+
+
+def _checkpoint_file(path):
+    if path.parts[0] == "embeddings":
+        return path.name == "extraction.meta" and path.parts[:3] == (*Path(VECTOR_ROOT).parts, "shot")
+    return path.parts[0] in {"database", "asr", "ocr", "objects", "map_data", "elasticsearch_snapshot"}
+
+
+def validate_checkpoint(root, ranges, sources):
+    """Check the portable runtime layout without requiring original vectors or pixels."""
+    for dataset, bounds in ranges.items():
+        expected = set(video_ids(dataset, *bounds))
+        with (visual_folder(root, dataset) / "metadata.csv").open(encoding="utf-8-sig") as stream:
+            actual = {r["video_id"] for r in csv.DictReader(stream)}
+        if actual != expected:
+            raise ValueError(f"Visual coverage differs: {sorted(actual ^ expected)[:10]}")
+        for kind in ("asr", "ocr", "objects", "map_data/map_keyframe", "map_data/map_shot"):
+            ext = "*.csv" if kind.startswith("map_data") else "*.json"
+            present = {p.stem for p in (root / kind / dataset.upper()).glob(ext)}
+            if present != expected:
+                raise ValueError(f"{kind} coverage differs: {sorted(expected ^ present)[:10]}")
+    validate_indexes(root, ranges, sources, color=False)
+
+
+def checkpoint_name(dataset, start, end):
+    video_ids(dataset, start, end)
+    if dataset.lower() in ("v3c", "mvk"):
+        return f"{start:06d}-{end:06d}.zip"
+    if dataset.lower() == "lhe":
+        return f"LHE{start:02d}-LHE{end:02d}.zip"
+    raise ValueError(dataset)
+
+
+def checkpoint_groups(dataset, names):
+    """Only adjacent, disjoint intervals can be published as a single range."""
+    pattern = r"(\d{6})-(\d{6})\.zip" if dataset.lower() in ("v3c", "mvk") else r"LHE(\d{2})-LHE(\d{2})\.zip"
+    groups = []
+    for name in sorted(names):
+        match = re.fullmatch(pattern, name)
+        if not match:
+            continue
+        start, end = map(int, match.groups())
+        checkpoint_name(dataset, start, end)
+        if groups and start <= groups[-1][-1][1]:
+            raise ValueError(f"Overlapping checkpoints: {groups[-1][-1][2]}, {name}")
+        if not groups or start != groups[-1][-1][1] + 1:
+            groups.append([])
+        groups[-1].append((start, end, name))
+    return groups
+
+
+def merge_checkpoint_indexes(parts, root, dataset):
+    """Rebuild maps from CSV and concatenate caches in the exact metadata order."""
+    from src.retrieval.segment_data import build_maps, fingerprint, load_indexable_segments
+    upper = dataset.upper()
+    if len(parts) < 2:
+        raise ValueError("Expected at least two checkpoints")
+    for part in parts:
+        for prefix in ("asr", "ocr", "objects", "map_data", VECTOR_ROOT):
+            for src in (part / prefix).rglob("*"):
+                if not src.is_file() or src.name == "manifest.json":
+                    continue
+                target = root / src.relative_to(part)
+                if target.exists():
+                    raise ValueError(f"Duplicate input {target}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, target)
+    build_maps(root, dataset)
+    for kind in ("keyframe", "shot", "asr"):
+        visual = kind == "keyframe"
+        def folder(base):
+            return visual_folder(base, dataset) if visual else base / INDEX_ROOT / kind / upper
+        inputs = [folder(part) for part in parts if (folder(part) / "vectors_fp32.npy").is_file()]
+        if not inputs:
+            if kind == "asr" and not load_indexable_segments(root, dataset, kind):
+                continue
+            raise ValueError(f"No {kind} cache")
+        output = folder(root)
+        output.mkdir(parents=True, exist_ok=True)
+        filename = f"{kind}.faiss"
+        index = faiss.read_index(str(inputs[0] / filename))
+        index.reset()
+        sizes = [len(np.load(f / "vectors_fp32.npy", mmap_mode="r")) for f in inputs]
+        cache = np.lib.format.open_memmap(output / "vectors_fp32.npy", mode="w+",
+                                          dtype="float32", shape=(sum(sizes), 1024))
+        offset = 0
+        meta = None
+        header = None
+        for folder_in, size in zip(inputs, sizes):
+            vectors = np.load(folder_in / "vectors_fp32.npy", mmap_mode="r")
+            for start in tqdm(range(0, size, 4096), desc=f"Merge {kind}"):
+                batch = vectors[start:start + 4096]
+                index.add(batch)
+                cache[offset:offset + len(batch)] = batch
+                offset += len(batch)
+            if visual:
+                with (folder_in / "metadata.csv").open(encoding="utf-8-sig", newline="") as src, \
+                     (output / "metadata.csv").open("a", encoding="utf-8", newline="") as dst:
+                    first = src.readline()
+                    if header is None:
+                        header = first
+                        dst.write(header)
+                    if first != header:
+                        raise ValueError("Incompatible visual metadata")
+                    shutil.copyfileobj(src, dst)
+            else:
+                incoming = json.loads((folder_in / "metadata.json").read_text(encoding="utf-8"))
+                if meta is None:
+                    meta = incoming
+                else:
+                    if any(meta[k] != incoming[k] for k in ("model", "engine")):
+                        raise ValueError("Incompatible embedding models")
+                    meta["records"].extend(incoming["records"])
+                    if kind == "shot":
+                        meta["shot_profiles"].update(incoming["shot_profiles"])
+        if meta:
+            meta["source_hash"] = fingerprint(load_indexable_segments(root, dataset, kind))
+            (output / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        cache.flush()
+        faiss.write_index(index, str(output / filename))
+        del index, cache, vectors, batch
+
+
+def join_host_checkpoints(roots, destination):
+    """Link separate dataset checkpoints for one API, keeping ES repositories separate."""
+    import os
+    target = Path(destination)
+    target.mkdir(parents=True, exist_ok=False)
+    combined = None
+    for root in roots:
+        manifest = load_manifest(root)
+        if manifest["format"] != 2 or len(manifest["ranges"]) != 1:
+            raise ValueError("Expected one dataset per checkpoint")
+        dataset = next(iter(manifest["ranges"]))
+        if combined is None:
+            combined = copy.deepcopy(manifest)
+            combined.update(bundle_id=uuid.uuid4().hex, ranges={}, files={}, repositories={})
+            combined["elasticsearch"]["indices"] = {}
+        if dataset in combined["ranges"] or any(
+            manifest[k] != combined[k] for k in ("sources", "runtime_scoring", "faiss_version")
+        ):
+            raise ValueError("Overlapping or incompatible dataset checkpoints")
+        combined["ranges"].update(manifest["ranges"])
+        combined["elasticsearch"]["indices"].update(manifest["elasticsearch"]["indices"])
+        combined["repositories"][dataset] = manifest["elasticsearch"]
+        for relative, info in manifest["files"].items():
+            src = (root / relative).resolve()
+            if not src.is_relative_to(root.resolve()) or ".." in Path(relative).parts or Path(relative).is_absolute():
+                raise ValueError("Unsafe checkpoint member")
+            name = relative.replace("elasticsearch_snapshot/", f"elasticsearch_snapshot/{dataset}/", 1)
+            dst = target / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.link(src, dst)
+            combined["files"][name] = info
+    (target / MANIFEST).write_text(json.dumps(combined), encoding="utf-8")
+    return combined

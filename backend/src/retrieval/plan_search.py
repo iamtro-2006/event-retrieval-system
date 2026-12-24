@@ -8,9 +8,14 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
     if scope.empty:
         return pd.DataFrame()
     video_ids = sorted(scope.videos) if scope.videos is not None else None
+    location_scores = {}
     if getattr(plan, 'object_conditions', None):
         from dataclasses import replace
-        allowed = system.objects.eligible(plan.object_conditions)
+        if any(getattr(c, 'location', None) for c in plan.object_conditions):
+            keys = sorted(scope.frames) if scope.frames is not None else None
+            allowed = system.objects.eligible(plan.object_conditions, keys, scores=location_scores)
+        else:
+            allowed = system.objects.eligible(plan.object_conditions)
         allowed = frozenset(k for k in allowed if (scope.videos is None or k[0] in scope.videos)
                             and (scope.frames is None or k in scope.frames))
         if not allowed:
@@ -26,10 +31,13 @@ def search_plan(plan, system, paths, scope, session=None, image_paths=None):
             return run_steps(plan, system, scope, session, image_paths)
         if plan.mode == 'object':
             rows = []
-            for key in sorted(scope.frames):
+            for key in sorted(scope.frames, key=lambda k: (-location_scores.get(k, 1.), k)):
                 row = system.orchestrator.index.metadata_row_for_ocr_hit(key[0], str(key[1]))
                 if row is not None:
-                    rows.append(dict(row, retrieval_score=1., score=1., search_mode='object'))
+                    score = location_scores.get(key, 1.)
+                    rows.append(dict(row, retrieval_score=score, score=score, search_mode='object'))
+                    if len(rows) == plan.top_k:
+                        break
             df = pd.DataFrame(rows[:plan.top_k])
             if len(df):
                 df['rank'] = df['display_rank'] = range(1, len(df) + 1)

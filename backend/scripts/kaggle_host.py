@@ -48,6 +48,7 @@ async def serve(config):
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         force=True,
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     children = []
     backend = Path(config["backend"]).resolve()
     os.chdir(backend)
@@ -127,7 +128,7 @@ async def serve(config):
             model = launch(
                 "visual-encoder",
                 config["vllm_command"],
-                {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+                {**os.environ, "CUDA_VISIBLE_DEVICES": str(config.get("embedding_gpu", 0))},
             )
             await ready(
                 config.get("vllm_ready_url", "http://127.0.0.1:8002/v1/models"),
@@ -138,14 +139,14 @@ async def serve(config):
             reranker = launch(
                 "reranker",
                 config["reranker_command"],
-                {**os.environ, "CUDA_VISIBLE_DEVICES": "1"},
+                {**os.environ, "CUDA_VISIBLE_DEVICES": str(config.get("rerank_gpu", 1))},
             )
             await ready("http://127.0.0.1:8003/v1/models", reranker, 600)
         if config.get("ngrok_token"):
-            from pyngrok import ngrok
+            from pyngrok import conf, ngrok
 
-            ngrok.set_auth_token(config["ngrok_token"])
-            tunnel = ngrok.connect(config.get("port", 8000), "http")
+            tunnel = ngrok.connect(config.get("port", 8000), "http",
+                                   pyngrok_config=conf.PyngrokConfig(auth_token=config["ngrok_token"]))
             log.info(
                 "API URL: %s (do not share beyond your trusted client)",
                 tunnel.public_url,

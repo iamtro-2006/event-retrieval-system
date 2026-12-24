@@ -1,3 +1,0 @@
-# Required Linux/CUDA 12 image preparation when enabling the reranking branch.
-# Install into the API/notebook kernel; never into the embedding environment.
-nvidia-dali-cuda120==2.4.0

@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 from src.api.schemas.retrieval_steps import (
     ObjectCondition,
+    ObjectLocation,
     RetrievalStep,
     SpatialColorCell,
     validate_steps,
@@ -78,7 +79,7 @@ def store_client_image(value, folder):
 
 
 def read_uploaded_image(upload):
-    """Retain compressed image bytes in RAM; DALI handles pixel decoding."""
+    """Retain compressed image bytes in RAM; OpenCV handles rerank image decoding."""
     import io
     from PIL import Image
 
@@ -97,7 +98,7 @@ def read_uploaded_image(upload):
 
 class RerankRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    dataset: Literal['v3c', 'lhe'] = 'v3c'
+    dataset: Literal['v3c', 'lhe', 'mvk'] = 'v3c'
     query: str = Field(min_length=1, max_length=4000)
     results: list[dict] = Field(min_length=1, max_length=500)
     search_mode: str = 'semantic'
@@ -107,7 +108,7 @@ class RerankRequest(BaseModel):
 
 @router.post('/api/rerank')
 def rerank_current_results(
-    request: Request, payload: str = Form(...), images: list[UploadFile] = File(...)
+    request: Request, payload: str = Form(...), images: list[UploadFile] | None = File(None)
 ):
     """Explicit reranking only; resolve server metadata rather than client media paths."""
     import pandas as pd
@@ -117,7 +118,11 @@ def rerank_current_results(
         payload = RerankRequest.model_validate_json(payload)
     except ValidationError as exc:
         raise HTTPException(422, json.loads(exc.json())) from exc
-    if len(images) != len(payload.results):
+    remote = getattr(request.app.state, "hf_media", None) is not None
+    images = images or []
+    if remote and images:
+        raise HTTPException(422, "HF rerank accepts indexed frame IDs only")
+    if not remote and len(images) != len(payload.results):
         raise HTTPException(422, "Upload one image per candidate, in result order")
 
     if not payload.query.strip():
@@ -160,7 +165,7 @@ def rerank_current_results(
         candidate_image_provider,
     )
 
-    token = candidate_image_provider.set(lambda candidates: buffers)
+    token = candidate_image_provider.set(None if remote else lambda candidates: buffers)
     try:
         ranked = _run_or_503(
             lambda: system.rerank_results(payload.query, pd.DataFrame(rows)),
@@ -385,7 +390,7 @@ class SearchPlan(BaseModel):
 
 
 class ExecuteRequest(SearchPlan):
-    dataset: Literal['v3c', 'lhe']
+    dataset: Literal['v3c', 'lhe', 'mvk']
 
     @model_validator(mode='before')
     @classmethod
@@ -520,9 +525,13 @@ def hierarchical(payload: HierarchicalRequest, request: Request):
     return execute_manual(payload, request)
 
 
+class ObjectPin(ObjectLocation):
+    text: str = Field(min_length=1, max_length=300, pattern=r'\S')
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    dataset: Literal['v3c', 'lhe']
+    dataset: Literal['v3c', 'lhe', 'mvk']
     message: str = Field(min_length=1, max_length=10000)
     session_id: str | None = None
     selected_pool_id: str | None = Field(default=None,
@@ -537,6 +546,7 @@ class ChatRequest(BaseModel):
     context_frame_images: list[str] | None = Field(default=None, max_length=6)
     search_mode: str = 'semantic'
     color_cells: list[SpatialColorCell] = Field(default_factory=list, max_length=25)
+    object_pins: list[ObjectPin] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='before')
     @classmethod
@@ -649,6 +659,7 @@ class RealTools:
         self.image_paths, self.calls = image_paths, 0
         self.top_k_limit = 500
         self.plan_executor = executor
+        self.object_pins = []
 
     @staticmethod
     def specs():
@@ -706,6 +717,7 @@ class RealTools:
                     'modes': [mode for mode, available in mode_availability.items() if available],
                     'mode_availability': mode_availability,
                     'mask_overlays': hasattr(self.system, 'objects'), 'images_attached': len(self.image_paths), 'selected_frame_references': getattr(self, 'frame_references', []),
+                    'object_pins': [pin.model_dump() for pin in self.object_pins],
                     'color_cells': getattr(self, 'color_cells', []), 'preferred_mode': getattr(self, 'preferred_search_mode', 'semantic'),
                     'top_k_limit': self.top_k_limit,
                     'plans': [{k: p.get(k) for k in ('id','plan','status','error')} for p in self.session['plans']]}, []
@@ -720,6 +732,13 @@ class RealTools:
                 raise ValueError('Session plan limit reached; start a new session')
             prepared = []
             for plan in batch.plans:
+                if self.object_pins:
+                    if plan.mode not in ('object', 'semantic') or len(plan.object_conditions) != len(self.object_pins):
+                        raise ValueError('Use object or semantic with one object_condition per canvas pin, in order.')
+                    if plan.label == 'Search':
+                        plan.label = 'Object Location Search'
+                    for condition, pin in zip(plan.object_conditions, self.object_pins):
+                        condition.location = ObjectLocation(x1=pin.x1, y1=pin.y1, x2=pin.x2, y2=pin.y2)
                 resolve_scope(plan, self.session, self.video_ids)
                 for step in plan.steps:
                     if step.pool_id:
@@ -946,6 +965,7 @@ async def chat(payload: ChatRequest, request: Request):
                 server_top_k_limit = int(config.get('search', {}).get('max_top_k', 500))
                 tools.top_k_limit = min(payload.top_k_limit, server_top_k_limit, 500)
                 tools.color_cells = [cell.model_dump() for cell in payload.color_cells]
+                tools.object_pins = payload.object_pins
                 tools.preferred_search_mode = payload.search_mode
                 tools.frame_references = []
                 if payload.context_frame_images is not None and len(payload.context_frame_images) != len(payload.context_frame_ids):
@@ -978,6 +998,19 @@ async def chat(payload: ChatRequest, request: Request):
                     'Use it as parent only if the user asks to refine, continue, or give feedback on that pool; '
                     'otherwise create independent search plans. '
                     f'Attached search images: {len(images)}.')
+                if payload.object_pins:
+                    text += (
+                        '\nObject Location Search. Read list_capabilities.object_pins in order. '
+                        'Treat pin text as descriptions of one frame. Register one plan with exactly '
+                    'one object_condition per pin in order. Server binds coordinates. '
+                    'For each object proactively consider other indexed names a detector may use '
+                    'for that same target. Put up to two plausible substitutes from object_search.labels '
+                    'in alternative_labels (OR) within that condition. Explain the labels chosen. '
+                    'Respect exact-only requests. Never add unrelated classes to fill a quota. '
+                        'Use mode object for label, primary color and local counts. Use semantic '
+                        'with the same conditions and a whole-frame visual query for other attributes '
+                        'or actions. Explain any unsupported details. Do not drop pins.'
+                    )
                 from src.retrieval.retriever.reranker.models.image_preparation import candidate_image_provider
                 def request_candidate_images(rows):
                     identifier = uuid.uuid4().hex

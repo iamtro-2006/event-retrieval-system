@@ -1,5 +1,158 @@
 # Notebooks
 
+## 08 · Drive → Hugging Face
+
+Dùng HF_TOKEN có quyền ghi. Đặt DATASET và khoảng ID bao gồm cả hai đầu. Cấu hình Drive qua rclone.conf và DRIVE_FOLDER_IDS. Colab dùng Drive API mặc định. Khai báo ID cho LHE khi chưa có trong drive_sources.json.
+
+- data chỉ lấy các nhóm UPLOAD_KEYFRAMES, UPLOAD_MASKS, UPLOAD_VIDEOS được bật. Dùng ZIP WebP từ resized_keyframe, NPZ từ mask. Mốc _complete/keyframes được ghi sau khi batch upload thành công. Nếu xóa ảnh thủ công, chạy lại với SKIP_EXISTING=False cho khoảng cần bù.
+- build tạo backend/V3C/000001-000005.zip hoặc backend/LHE/LHE01-LHE25.zip. Tải map keyframe, map shot, OCR, ASR, object JSON và ba nhóm embedding từ Drive. Không tải media, không build color 5×5. Mỗi máy chọn một khoảng riêng.
+- merge chỉ gộp các khoảng liên tiếp cùng dataset. Dừng khi có overlap. Không chạy đồng thời với máy đang ghi checkpoint trong dataset đó. Sau khi tải lại và đối chiếu SHA-256, xóa chính xác các ZIP thành phần. Chừa đĩa cho nguồn, các index giải nén và hai bản ZIP gộp.
+
+## 11 · Host checkpoint
+
+CHECKPOINTS nhận một đường dẫn HF hoặc ZIP local cho mỗi dataset. Host dùng HF_TOKEN đọc, restore snapshot ES riêng cho từng dataset và tải mask NPZ khi cần. Để VITE_MASKS_BASE_URL trống khi dùng endpoint mask của API. Keyframe WebP và video vẫn cần media server truy cập được từ trình duyệt.
+
+## Keyframe embedding trên HPC UIT
+
+Từ thư mục gốc project trên HPC, dùng `sbatch backend/scripts/run_keyframes.slurm`
+khi chưa có job keyframe cùng khoảng chạy. Script dùng lại venv, model cache và
+config Drive của job shot. Mỗi job có cổng vLLM, thư mục tạm và GPU riêng.
+
+- V3C `08001–28450`, 24 giờ, H200 MIG 35 GB, tối đa 16 request ảnh đồng thời.
+- Mỗi batch tải 50 ZIP keyframe (4 luồng), đọc JPG trực tiếp trong ZIP,
+  embed từng ảnh, đóng gói `<video>/<frame>.npy` float32 chuẩn hóa 1024 chiều,
+  sau đó upload 4 ZIP song song vào `keyframe_embeddings`.
+- Log Slurm ở `logs/keyframe-8001-28450_<job_id>.out` và `.err`.
+  WORK là `/datastore/$USER/jobs/keyframe-embedding/v3c-8001-28450`.
+  Log model ở `WORK/vllm-keyframes.log`.
+- Sau khi rclone upload thành công, ghi ID vào `WORK/uploaded.txt` rồi dọn
+  cache video đó. Khi submit lại thủ công với cùng WORK, bỏ qua ID đã ghi
+  và dùng lại ZIP đã đóng gói xong. Hết 24 giờ không tự submit tiếp.
+
+## Shot embedding trên HPC UIT: một job Slurm
+
+[`scripts/run_shots.slurm`](../scripts/run_shots.slurm) gọi lại batch runner của
+notebook 03 qua `python -m scripts.shot_notebook`. Cấu hình nằm trong Bash:
+V3C **00810–07475 inclusive (6666 video)**, **8 frame/shot**, **4 shot request đồng
+thời** tới một model vLLM; 20 video/batch, 3 video tải song song, 4 file upload
+song song. Đây là request
+concurrency, không phải một tensor gồm bốn shot; vLLM tự lập lịch GPU.
+Không gọi `sbatch`/`srun` lồng nhau, không nạp lại model theo batch. Chờ tải/upload
+vẫn giữ allocation. Terminal runner giữ `CUDA_VISIBLE_DEVICES` do Slurm cấp,
+hiện progress/log terminal và lưu log đầy đủ ở WORK. Notebook Kaggle không đổi.
+
+Đã upload 560 video `00250–00809`. Giữ WORK cũ để dùng lại vector `00810–00819`.
+Nếu chênh timestamp vượt **0,5 giây**, job giữ cache, bỏ qua upload video đó
+và ghi vào `WORK/logs/failed_videos_<job_id>_<timestamp>.csv`.
+Job vẫn dừng khi gặp frame index không hợp lệ,
+timestamp không hữu hạn và timeline không tăng. Không sửa timestamp trong CSV.
+
+Tải video + scenes + map_keyframe → embed → đóng gói → upload ZIP song song
+cho hết batch → upload CSV map_shot song song → dọn batch. Hai nhóm upload có
+phase barrier: chỉ bắt đầu map sau khi mọi ZIP thành công; lỗi ở bất kỳ nhóm
+nào đều giữ cache và không sang batch tiếp theo. Không tải JPG keyframe,
+không chạy `rclone check` trên HPC.
+Cleanup chỉ sau mọi lệnh upload của batch thành công; lỗi giữ cache. Có kiểm tra
+vector/map local trước khi đóng gói. Nguồn/destination lấy từ
+`configs/drive_sources.json`, remote mặc định `iamtro:`.
+
+Gói source local được chuẩn bị ở `.cache/hpc-upload/shot-hpc-code.zip`; chỉ chứa
+code/config công khai, không chứa token, venv, model hay data. File
+`.cache/hpc-upload/rclone.conf` là bản export riêng `[iamtro]`, tách khỏi ZIP,
+không chứa các remote `v3c`/`tan` của máy cá nhân. Cả hai nằm ngoài Git.
+
+**Windows / PowerShell** (bắt đầu ở `D:\event-retrieval-system`):
+
+```powershell
+ssh -i "$env:USERPROFILE\.ssh\id_ed25519" phuocnth@hpc.uit.edu.vn 'mkdir -p /datastore/$USER/projects /datastore/$USER/jobs/shot-embedding'
+scp -i "$env:USERPROFILE\.ssh\id_ed25519" .\.cache\hpc-upload\shot-hpc-code.zip phuocnth@hpc.uit.edu.vn:/datastore/phuocnth/projects/
+scp -i "$env:USERPROFILE\.ssh\id_ed25519" .\.cache\hpc-upload\rclone.conf phuocnth@hpc.uit.edu.vn:/datastore/phuocnth/jobs/shot-embedding/rclone.conf
+ssh -i "$env:USERPROFILE\.ssh\id_ed25519" phuocnth@hpc.uit.edu.vn
+```
+
+**HPC / Bash**, giải nén gói mới lần đầu; nếu đã có project cùng tên, giữ bản cũ
+và dùng thư mục triển khai khác thay vì ghi đè file đang dùng:
+
+```bash
+chmod 600 /datastore/$USER/jobs/shot-embedding/rclone.conf
+python3 -m zipfile -e /datastore/$USER/projects/shot-hpc-code.zip /datastore/$USER/projects
+```
+
+Sau khi đưa source lên `/datastore/$USER/projects/event-retrieval-system`,
+chạy trên HPC từ gốc repo (không chạy những lệnh Bash này trong PowerShell local):
+
+```bash
+cd /datastore/$USER/projects/event-retrieval-system
+mkdir -p logs
+squeue -u "$USER"
+sinfo -o "%P %G %l"
+bash backend/scripts/run_shots.slurm setup
+```
+
+Setup chỉ cài dependencies một lần vào `/datastore/$USER/venvs/shot-embedding`
+bằng Python 3.12 có sẵn; không chạy inference hoặc kiểm CUDA trên login node.
+Không dùng venv chung. Nếu thiếu FFmpeg/FFprobe, setup lấy BtbN Linux build
+(nguồn được ffmpeg.org liên kết) và cài riêng vào venv. `rclone` có thể dùng bản
+trong PATH hoặc được runner tải tự động vào WORK.
+Setup tải/cache `Qwen/Qwen3-VL-Embedding-2B` bằng Hugging Face trước khi xin GPU;
+có cache rồi sẽ dùng lại. Model nằm dưới
+`/datastore/$USER/models/huggingface/hub/models--Qwen--Qwen3-VL-Embedding-2B/`.
+Không cài lại setup mỗi job. Nếu login node hạn chế network/package install,
+dùng cơ chế staging/install do quản trị HPC cho phép, không chạy inference ở đó.
+
+Upload config riêng vào `/datastore/$USER/jobs/shot-embedding/rclone.conf`, chmod 600; không đưa
+config/token vào ZIP source hoặc Git. Đặt `RCLONE_CONFIG` nếu dùng đường dẫn khác.
+
+Runner đọc `WORK/run-config.json` một lần lúc khởi động nếu file tồn tại; file chỉ
+được chứa `batch_size` và `upload_workers`, ưu tiên hơn hai CLI arguments tương
+ứng. Cách này cập nhật transport cho job còn pending mà không cần hủy/submit lại
+(Slurm giữ bản sao script Bash cũ). Range, frame count và GPU không được đổi qua
+file này. Cấu hình transport được giữ khi chạy tiếp:
+
+```json
+{"batch_size": 20, "upload_workers": 4}
+```
+
+| Nội dung | Đường dẫn trên HPC |
+| --- | --- |
+| Source | `/datastore/phuocnth/projects/event-retrieval-system` |
+| Python/venv riêng | `/datastore/phuocnth/venvs/shot-embedding/bin/python` |
+| Hugging Face cache | `/datastore/phuocnth/models/huggingface` |
+| Rclone config của job | `/datastore/phuocnth/jobs/shot-embedding/rclone.conf` |
+| WORK | `/datastore/phuocnth/jobs/shot-embedding/v3c-250-7475` |
+| Input/output tạm | `WORK/batch_data` |
+| ZIP chờ upload | `WORK/artifacts/shot/<video>.zip` |
+| Log vLLM | `WORK/vllm-shots.log` |
+| Log download/embed/upload | `WORK/logs/` |
+| Slurm stdout/stderr | `PROJECT/logs/shot-810-7475_<job_id>.out` / `.err` |
+
+Đầu ra Drive: ZIP ở folder `1XfWVwllcYMfMc4Eq2HGvfBDrtmZGU6Zp`, CSV map_shot
+ở `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` theo catalog hiện tại. Mỗi shot vẫn cho
+một vector 1024 chiều. Video/scenes/map/vector/ZIP local được dọn theo batch sau
+upload, model cache và log giữ lại. Không có API backend/frontend nào được host.
+
+Trước khi submit, xác nhận GPU resource từ cluster. Script cố ý không đoán tên
+GRES: truyền `--gres` khi submit. README HPC gốc dùng `gpu:2g.35gb:1` (một MIG
+slice, không phải nguyên H200); chỉ dùng nếu cluster xác nhận slice đó phù hợp.
+Muốn nguyên H200 phải lấy đúng GRES từ quản trị/cấu hình node. Script kiểm tên
+device H200 và CUDA bên trong compute job, dừng nếu cấp sai loại GPU.
+
+```bash
+# Điền đúng chuỗi đã xác nhận, ví dụ gpu:2g.35gb:1 nếu chọn MIG slice đó.
+GPU_RESOURCE='THAY_BANG_GRES_DA_XAC_NHAN'
+sbatch --gres="$GPU_RESOURCE" backend/scripts/run_shots.slurm
+```
+
+Chỉ submit một lần, ghi lại ID; xem `squeue -j ID`,
+`tail -f logs/shot-250-7475_ID.out`, và file `.err` tương ứng.
+Script mặc định 4 CPU, 48G RAM, tối đa 3 ngày theo yêu cầu hiện tại; chưa đo thời
+gian cho 7226 video. Chọn time limit phù hợp giới hạn partition trước khi submit.
+Hết giờ/cancel sẽ mất allocation. `sacct -j ID` kiểm tra kết thúc thực tế.
+Nếu rerun nguyên range, các batch đã upload và dọn trước đó sẽ được tính lại;
+chưa có receipt để tự skip batch trên Drive. Muốn tiếp tục, đặt START_VIDEO_ID
+ở batch chưa hoàn tất dựa vào log; cache còn lại resume theo provenance cũ.
+Không hủy các job khác của tài khoản dùng chung.
+
 ## So sánh object trên bộ ảnh nhỏ
 
 [`12_compare_object.ipynb`](12_compare_object.ipynb) chạy YOLOE-26x-seg và Detic
@@ -71,6 +224,14 @@ Mỗi phase có progress riêng, cập nhật khi một video hoàn tất.
 Cell chuẩn bị model và extraction của notebook 04 in nối tiếp toàn bộ log ngay
 trong output, giữ progress bar và file log đầy đủ; không giới hạn 16 dòng/panel.
 
+### Drive · Object, mask và WebP
+
+[04_extract_object](04_extract_object.ipynb) ghi một JSON cho mỗi video vào `object/00001.json` và một NPZ vào `mask/00001.npz`. JSON dùng ID keyframe sáu chữ số làm khóa ngoài cùng như OCR, kể cả khi không có object. Mỗi frame lưu image_size, objects và counts. Frame trống có hai danh sách rỗng. JSON dùng thụt lề 2 khoảng trắng. Khi build index, lấy thời gian từ map keyframe. Giữ bbox pixel gốc. `mask_index` là chỉ số toàn video. Upload NPZ trước JSON.
+
+[04_split_object](04_split_object.ipynb) chuyển ZIP cũ trong `objects/` sang hai đầu ra trên, giữ nguyên nguồn. [01_compress_keyframe](01_compress_keyframe.ipynb) tạo `resized_keyframe/00001.zip` với WebP Q75 method 2, giữ kích thước JPG. Cả hai dùng CPU, batch 50, kiểm kê tên file trước khi chạy và bỏ qua video đã có đủ file đầu ra khác rỗng. Đặt SKIP_EXISTING=False để chuyển lại range đã chọn. Không chạy hai producer ghi cùng ID đồng thời.
+
+Để ID mặc định, notebook tự tìm hoặc tạo thư mục con ở Drive root của dataset. Dùng rclone có quyền ghi. Notebook 08 dùng OBJECT_JSON_ID cho build, MASK_NPZ_ID và RESIZED_KEYFRAME_ID cho data.
+
 Notebook 04 dùng `scripts/object_notebook.py`, mặc định `BATCH_SIZE=10` và
 `GPU_IDS=None` để tự dùng tối đa hai GPU hiện có. Mỗi GPU có process Detic riêng,
 chỉ nhìn thấy GPU được gán, giữ model xuyên suốt batch; worker rảnh nhận video
@@ -83,7 +244,7 @@ Mỗi batch tải keyframe, tải và kiểm tra map, rồi chạy extraction.
 Sau đó tối đa `UPLOAD_WORKERS=5` worker đóng gói và upload ZIP song song.
 Notebook 04 bỏ bước `rclone check` sau upload. Khi `CLEANUP_AFTER_UPLOAD=True`,
 worker chỉ xóa cache và ZIP của video khi `rclone copyto` thành công.
-Dữ liệu lỗi được giữ lại trong `WORK/batch_data_histogram`, tách khỏi cache K-Means cũ.
+Dữ liệu lỗi được giữ lại trong `WORK/batch_data_npz`.
 Weights, source, CLIP cache và log vẫn được giữ. Batch đã dọn
 sẽ được tải và xử lý lại nếu chạy lại toàn bộ cell; chưa có skip theo receipt Drive.
 Hai GPU có thể tăng throughput extraction; download/upload và CPU xử lý màu vẫn
@@ -93,12 +254,12 @@ giới hạn tốc độ tổng. Test CPU mô phỏng hai process, không thay c
 là số frame trong một forward trên mỗi GPU. Adapter gọi trực tiếp model bên dưới
 DefaultPredictor với danh sách input, giữ preprocessing và kích thước mask gốc.
 Trong từng video, GPU detect hết các frame còn thiếu trước, theo microbatch 4;
-sau đó CPU lọc mask trùng bằng IoU, tính histogram màu và ghi PNG/JSON.
+sau đó CPU lọc mask trùng bằng IoU, tính histogram màu, ghi JSON và tích lũy bit mask trong RAM cho một video trước khi nén NPZ.
 Mỗi mask dùng tối đa 4.096 pixel trong vùng foreground, gán theo màu Lab gần nhất
 trong 11 màu rồi chuẩn hóa tỷ lệ của tối đa 3 màu phổ biến nhất. Màu chính và
-counts theo màu có thể khác bản K-Means. Mức nén PNG giữ nguyên. Không còn chờ CPU
+counts theo màu có thể khác bản K-Means. Không còn chờ CPU
 writer giữa các microbatch. Raw box/score/class/mask được lưu tạm ở
-`WORK/batch_data_histogram/object_spool/<DATASET>/<video>/`. Mask boolean được bit-pack
+`WORK/batch_data_npz/object_spool/<DATASET>/<video>/`. Mask boolean được bit-pack
 không mất dữ liệu (không nén PNG/tính màu ở pha GPU), giảm khoảng 8 lần phần mask
 trên đĩa; chỉ giữ một microbatch raw trong RAM. Pha CPU đọc một frame mỗi lượt,
 giải bit-pack, xử lý rồi xóa file tạm sau khi JSON/mask cuối đã được ghi thành công.
@@ -106,20 +267,11 @@ Các file tạm không nằm trong ZIP object đầu ra. Bước GPU vẫn cần
 về CPU và ghi spool; tốc độ còn phụ thuộc I/O. Worker báo xong video sau cả hai pha,
 GPU đó chờ trong pha CPU của video trước khi nhận video mới.
 Log có `DETECT VIDEO START/COMPLETE`, `RAW SPOOL`, `CPU POSTPROCESS COMPLETE`,
-`filter`, `colors+write`. Lỗi giữ input và raw spool chưa xử lý; lần chạy lại bỏ qua
-frame có JSON/mask hợp lệ và detect lại các frame chưa hoàn tất, không tái dùng raw
-spool cũ. OOM dừng và giữ cache để giảm `INFERENCE_BATCH_SIZE`; không tự giảm
+`filter`, `colors+write`. Khi chạy lại, chế độ NPZ xử lý cả video để đảm bảo đúng thứ tự mask.
+OOM dừng và giữ cache để giảm `INFERENCE_BATCH_SIZE`; không tự giảm
 ảnh/threshold hoặc bỏ mask. Chưa đo VRAM/tốc độ trên GPU Kaggle thật.
 
-Notebook 11 cài DALI trong kernel API và bắt buộc mọi ảnh rerank/ảnh tham chiếu đi
-qua DALI trên GPU 1. Pipeline khởi tạo khi nhận ảnh từ client, không yêu cầu
-JPG nguồn trên server lúc startup; lỗi DALI giữ thứ tự candidate cũ. `RERANK_IMAGE_MAX_SIDE=1024` giới hạn cạnh dài,
-giữ tỷ lệ và không phóng lớn ảnh nhỏ. vLLM reranker dùng 85% VRAM để chừa chỗ cho
-DALI; embedding GPU 0 không đổi. `RERANK_BATCH_SIZE=4` giới hạn microbatch DALI
-và `--max-num-seqs` của vLLM. Toàn bộ candidate được gửi trong một request `/score`,
-không chia thành các request tuần tự. Ảnh tham chiếu và candidate được chuẩn bị chung,
-khử trùng đường dẫn và xử lý GPU từng batch; không cắt bỏ ảnh. Không cần build lại bundle/index. Hiệu suất thực
-tế cần kiểm tra trên hai T4 của Kaggle.
+Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh HF qua HTTP/2 với tối đa 128 yêu cầu đồng thời. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
 
 Worker xuất tiến trình để `notebook_progress.py` vẽ `tqdm.notebook`: tái sử dụng
 bar theo slot, một panel log giới hạn chiều cao cho mỗi stage, giữ log đầy đủ trên
@@ -144,7 +296,7 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 | 05 | [OCR PaddleOCR](05_extract_ocr.ipynb) | JPG → OCR JSON |
 | 06 | [ASR Faster-Whisper](06_extract_asr.ipynb) | Video → transcript JSON |
 | 07 | [Embedding ASR Qwen](07_embed_asr.ipynb) | Transcript → vector ASR 1024 chiều |
-| 08 | [Tải và build bộ backend](08_build_backend.ipynb) | Artifact tải song song; tải hết JPG trước build, tính màu rồi xóa → build index/ES → upload bundle không JPG/video |
+| 08 | [Chuẩn bị HF Bucket](08_build_backend.ipynb) | Drive → WebP, NPZ, vector 1024 → index tùy chọn → HF Sync |
 | 11 | [Host hierarchical](11_host_hierarchical.ipynb) | Tải gói đã index → kiểm tra → restore/load → chạy API và hai query model; không build/seed |
 
 Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. Cài trực tiếp vào Python Kaggle và chạy theo **batch tối đa `BATCH_SIZE=10` video: tải → embed → upload/verify ZIP → upload/verify CSV vào `map_shot` → dọn cache local**. Chỉ tải batch tiếp theo sau khi batch hiện tại đã xong. `DOWNLOAD_WORKERS=3` tải song song video trong batch; `EMBED_WORKERS=2` giới hạn request đến model nạp một lần trên GPU 0. Có bar dung lượng/tốc độ từng file và tổng số file tải, progress decode/shot/upload; lúc nạp model có thời gian chờ và log trực tiếp. `CLEANUP_AFTER_UPLOAD=True` dọn video/scenes/map/vector/ZIP trong cache riêng sau khi verify cả ZIP và CSV; lỗi thì giữ batch. Tắt cleanup nếu cần giữ file local. Không xóa nguồn Drive. Notebook 08 lấy ZIP từ shot embedding root và CSV từ folder `map_shot`, lưu local ở `data/map_data/map_shot/<DATASET>/`. Vector cửa sổ cũ vẫn có thể được đóng gói với map_shot gốc; index ghi đúng profile thực tế. Muốn chuyển sang toàn shot thì chạy lại 03 và build lại 08; không sửa nhãn provenance để giả làm vector mới.
@@ -169,7 +321,7 @@ Kaggle; nếu kernel đã import code cũ thì restart kernel. Skill runtime là
 | 05 | JPG từ `keyframes` → OCR JSON; không đọc ZIP embedding làm ảnh. |
 | 06 | Cùng video Drive với 01/03 → transcript JSON. |
 | 07 | ASR JSON → NPY theo ordinal segment; video transcript rỗng vẫn có ZIP rỗng hợp lệ để host kiểm đủ range. |
-| 08 | Resolve đúng catalog cho JPG, Qwen keyframe/shot/ASR, OCR, object/mask và folder riêng `map_shot`. Không tải video; JPG được tải hết trong range trước build, giữ đến khi tính màu 5×5 thành công rồi xóa. Tải file song song có bar byte/file, không rclone check/readback; chỉ giải nén ZIP trong range. Build `map_asr` ở bước chuẩn bị 08; host 11 chỉ đọc map đã build. |
+| 08 | Tải song song theo nguồn, giữ video gốc nếu chọn. Xóa ZIP ngay sau giải nén. Tính màu trên WebP và dựng map trước HF Sync. |
 | 09 → 10 | 09 lấy map và Qwen vector từ catalog, đóng map tại `data/map_data/map_keyframe/V3C/` để 10 đọc đúng cấu hình. Đây là nhánh visual riêng, không cung cấp đủ object/ASR/mask như 08. |
 
 Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại checkout. Notebook 09 vẫn giữ checkout người dùng và kiểm tra khả năng tương thích; cập nhật thủ công nếu checkout quá cũ. Kiểm thử CPU dùng archive và dịch vụ giả để kiểm tra nguồn/đường dẫn/thứ tự; không xác nhận quyền truy cập hoặc nội dung hiện tại của Drive, tốc độ hay inference GPU. Catalog hiện chỉ có nguồn V3C đã được chỉ định; không tự lấy nguồn V3C để thay cho LHE chưa cấu hình.
@@ -182,7 +334,7 @@ Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại
 
 ## Chi tiết từng notebook
 
-Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → tải/build/đóng gói; `11_host_hierarchical.ipynb` → tải bộ đã index và host. Hai notebook mới có dataset/range inclusive, rclone và ZIP từng video tương tự notebook cũ. Cấu hình nguồn chung ở `configs/drive_sources.json`; map nằm trong `map_data/{map_keyframe,map_shot,map_asr}`. Xem [pipeline](../docs/PIPELINE_GUIDE.md) trước khi chạy.
+Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → HF Sync. Xem [pipeline](../docs/PIPELINE_GUIDE.md).
 
 `90_legacy_caption.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Detic SwinB LVIS+COCO+ImageNet-21K, confidence 0.355; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
 
@@ -196,8 +348,8 @@ Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb`
 - `06_extract_asr.ipynb`: tải video V3C theo dải ID từ Drive, chạy Faster-Whisper large-v3 INT8 với Python có sẵn của Kaggle và PyAV <19, rồi upload chỉ JSON ASR theo lô 10 video; model và video đã tải được dùng lại khi chạy tiếp trong cùng phiên.
 - `90_legacy_caption.ipynb`: tải video V3C cùng Drive nguồn của ASR, clone nhánh `vbs-dev`, tách general shot bằng OmniShotCut rồi caption theo batch bằng InternVL3.5-2B qua vLLM. Prompt nằm trong một cell riêng để thử nghiệm mà không cần sửa repo trên GitHub. Shot lưu `scenes/V3C/<id>.scenes.txt` (frame đầu/cuối inclusive); caption lưu theo model và prompt trong `captions_2b/<run_id>/V3C/<id>.json` gồm `video_id`, `start`, `end`, `caption`. Upload chỉ caption JSON lên Drive đích theo lô tối đa 10 video; checkpoint `.partial.json` cho phép tiếp tục video dở dang. Không tạo venv.
 - `07_embed_asr.ipynb`: chọn `DATASET`, `START_VIDEO_ID`, `END_VIDEO_ID` theo cùng quy ước với `02_embed_keyframe.ipynb` (V3C 5 chữ số, LHE `LHE` + 2 chữ số; range gồm hai đầu); chỉ tải, embed và upload đúng các video trong range. ASR mặc định chỉ cần transcript JSON; mapping được dựng tại bước chuẩn bị 08. Mỗi segment có text lưu vector riêng theo ordinal JSON tại `asr/<DATASET>/<video_id>/<segment_number>.npy` và/hoặc `caption/<DATASET>/<video_id>/<segment_number>.npy`. Caption là tùy chọn legacy. ASR được phép thiếu một phần embedding: chỉ segment có vector được index, preparation/host báo rõ coverage.
-- `08_build_backend.ipynb`: CPU preparation. Tải ảnh, video playback, scenes, keyframe/shot/ASR NPY, map keyframe/shot, ASR/OCR JSON, object/mask đúng range. Build visual/shot/ASR FAISS và FP32 caches, map_shot/map_asr, màu 5×5, OCR/object Elasticsearch 8.18.0. Xuất snapshot ES, dừng ES, đóng gói `data/` với manifest SHA-256 từng file và upload vào `V3C root/backend/hierarchical-backend.zip`. Không khởi động model GPU, Codex hay API.
-- `11_host_hierarchical.ipynb`: chỉ tải một gói đã chuẩn bị, kiểm checksum/FAISS/cache/map, restore index ES từ snapshot rồi load và chạy API. Không gọi builder FAISS, không tính lại màu/map, không seed OCR/object, không embed corpus. GPU 0 query embedding, GPU 1 reranker. Codex CLI/login nằm ở host này để dùng agent Reasoning. Thiếu/stale/corrupt artifact thì báo lỗi và yêu cầu chạy lại 08; không tự sửa bằng cách rebuild.
+- `08_build_backend.ipynb` tách ba chế độ data, build và merge.
+- `11_host_hierarchical.ipynb`: chỉ tải một gói đã chuẩn bị, kiểm checksum/FAISS/cache/map, restore index ES từ snapshot rồi load và chạy API. Không gọi builder FAISS, không tính lại màu/map, không seed OCR/object, không embed corpus. GPU 0 query embedding, GPU 1 reranker. Codex CLI/login nằm ở host này để dùng agent Reasoning.
 
 Chạy caption extraction trực tiếp trong repo: từ `backend/`, dùng `python -m scripts.caption.extract.run --dataset v3c` (hoặc `lhe`). Mặc định đọc `../data/videos/<DATASET>`, dùng/tạo shot tại `../data/scenes/<DATASET>`, và ghi JSON tại `../data/captions/<DATASET>`. CLI hỗ trợ `--video-id`, `--input-dir`, `--scenes-dir`, `--output-dir`, `--overwrite`. Đây là pipeline legacy; host mới không chạy caption extraction.
 
@@ -371,7 +523,7 @@ chạy Drive/GPU thật trên Kaggle.
 
 Notebook 04 cài `requirements-objects.txt` trực tiếp vào Python Kaggle, không tạo venv hay cài thêm bộ Torch/CUDA. Detectron2 được build với Torch/Torchvision hiện có; constraints giữ nguyên hai phiên bản này khi cài dependency. Workspace `/kaggle/working/ers/04-objects-detic` chứa source, model, data và log. Worker chuẩn bị weights/vocabulary lúc khởi động, rồi giữ model trên mỗi GPU; từng batch tải → extraction → upload/verify → cleanup trước khi tải batch tiếp theo. Log nạp model, cache class, inference từng ảnh, màu/mask, cached/created và thời gian được stream ngay, đồng thời lưu ở `WORK/logs/`. SAM output cũ không được tự resume; cần regenerate object ZIP rồi seed lại Elasticsearch ở 08. Root Drive `objects` và contract JSON/mask không đổi. `IMAGE_SIZE`, `MAX_DETECTIONS`, `CONFIDENCE` nằm trong cell config; chạm max detections sẽ có warning counts có thể bị cắt.
 
-### Gói hierarchical có sẵn index
+### Gói hierarchical ZIP cũ cho host 11
 
 `hierarchical-backend.zip` chứa trực tiếp `data/`: ảnh/video/scenes, raw embeddings, ASR/OCR/object JSON và masks, `map_data/{map_keyframe,map_shot,map_asr}`, visual/shot/ASR FAISS + metadata + `vectors_fp32.npy`, `database/color_5x5_<dataset>.npz`, `elasticsearch_snapshot/` và `backend_bundle.json`. Model weights/runtime, source code, token/rclone config và thư mục live ES không nằm trong gói. Host có thể tải query-model weights khi nạp lần đầu; đó không phải sinh lại embedding corpus/index.
 
@@ -385,7 +537,7 @@ Notebook dùng `tqdm.notebook`. Nhánh object, shot và ASR embedding stream eve
 
 Object JSON mới chỉ giữ `counts` dương và các instance thực sự được giữ lại trong `objects`; `processed_labels` giữ danh sách tên class đã xét để phân biệt zero detection với class chưa xử lý. Không lưu 618 record count rỗng nữa. Reader vẫn đọc được JSON cũ; khi resume nhánh object sẽ chuyển cached JSON cũ sang dạng gọn, không chạy lại model. Elasticsearch giữ đúng `processed_labels` để filter zero không bị sai.
 
-Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. Map ASR phụ thuộc alignment shot/keyframe nên được build tại 08, upload/verify CSV vào map_asr riêng sau ZIP bundle; đồng thời nằm ở `data/map_data/map_asr/<DATASET>/` trong bundle. Host 11 vẫn chỉ tải bundle có sẵn, không dựng/tải từng map để rebuild.
+Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. 08 hiện tạo map ASR khi chuẩn bị dữ liệu để sync lên HF.
 
 Folder mới không đồng nghĩa artifact đã sinh xong: cần chạy 07 để có ASR vector trước 08. Rà này chỉ đọc metadata folder/file, không chạy lại extraction/index hay benchmark.
 
@@ -404,4 +556,12 @@ GPU. Build chỉ được tái sử dụng sau khi stamp/preflight thành công.
 đặt `CONFIDENCE=0.355`; checkpoint là bản LVIS+COCO+ImageNet-21K, không phải bản LI cũ.
 Cache CLIP được sinh một lần và dùng lại ở cell extraction. Đổi detector cần
 workspace mới, không tự xóa kết quả local cũ hoặc sửa nhãn provenance. Muốn deploy
-artifact mới phải chạy lại 04 và chuẩn bị bundle/index object ở 08; host vẫn chỉ load.
+artifact mới phải chạy lại 04 và build lại index object ở 08.
+
+
+## MVK
+
+- Run 00_download_mvk with the HKUST password prompt. Both source branches are scanned. All groups are selected by default. Videos are uploaded to Drive in batches of 10 using the Google Drive API and iamtro OAuth credentials. Flat video names use the original group and six-digit source number.
+- 02_embed_keyframe uses the tan remote for MVK. Use a fresh GPU runtime because pip installs vLLM directly. The upload pool sends completed ZIPs and deletes a workspace only after rclone succeeds.
+- For visual retrieval choose mvk in 09 and 10. For hierarchical retrieval use 08 and 11 only after the required OCR, object, segment and embedding sources are available. Put videos under videos/MVK on the media host.
+- Ranges are one-based positions in the sorted 3192-ID inventory. configs/mvk_groups.json records the highest suffix and omitted numbers per group. Reconcile any changed inventory before publishing new checkpoints.

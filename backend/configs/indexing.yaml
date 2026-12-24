@@ -16,6 +16,13 @@ datasets:
       source_groups: [LHE]
       index:
         output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/LHE_vllm
+    mvk:
+      keyframes_root: ../data/keyframes
+      embeddings_root: ../data/embeddings/embeddings_qwen3_vl_embedding_2b_vllm/keyframe
+      map_keyframes_root: ../data/map_data/map_keyframe
+      source_groups: [MVK]
+      index:
+        output_dir: ../data/database/faiss_qwen3_vl_embedding_2b_vllm/keyframe/MVK_vllm
 
 # Defaults for direct pipeline callers; the dataset entry above overrides them.
 keyframes_root: ../data/keyframes

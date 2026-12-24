@@ -256,7 +256,7 @@ class MockCatalog:
                     for idx, item in enumerate(sequence)
                 ]
             results.append(result)
-        if query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
+        if not getattr(self, "hf", False) and query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
             # Explicit synthetic UI fixture, not detector evidence.
             for result in results[::2]:
                 result['mask_annotations'] = {'mock': True, 'image_size': {'width': 1000, 'height': 600}, 'objects': []}
@@ -264,7 +264,7 @@ class MockCatalog:
                     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="black"/><rect x="{x}" y="180" width="280" height="250" rx="30" fill="white"/></svg>'
                     result['mask_annotations']['objects'].append({'id':instance,'label':'car','primary_color':'red',
                         'bbox':[x,180,x+280,430], 'mask_url':'data:image/svg+xml,'+quote(svg)})
-        if query.strip().startswith('mock:masks:'):
+        if not getattr(self, "hf", False) and query.strip().startswith('mock:masks:'):
             label = query.strip().split(':', 2)[2].strip().lower()
             for result in results:
                 video, frame = result['video_id'], int(result['frame_id'])

@@ -12,7 +12,7 @@ qua tham số `keyframes_root` thay vì đọc closure global.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -24,7 +24,8 @@ from src.utils.config import resolve_data_path
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
-from src.retrieval.index.faiss_index import FaissIndex
+if TYPE_CHECKING:
+    from src.retrieval.index.faiss_index import FaissIndex
 
 
 def safe_float(value: Any, default: float = 0.0) -> float:
@@ -324,7 +325,7 @@ def dict_to_result_FAST(item: dict[str, Any], keyframes_root: Path, backend_dir:
         "id": f"{video_id}_{frame_id_text}",
         "video_id": video_id,
         "frame_id": frame_id_number,
-        "frame_name": f"{frame_id_text}.jpg",
+        "frame_name": Path(image_rel_path).name,
         "path": f"{video_id}/{frame_id_text}",
         "keyframe_path": raw_k_path,
         "image_url": f"/static/{collection}/keyframes/{image_rel_path}" if collection else f"/static/keyframes/{image_rel_path}",

@@ -26,9 +26,7 @@ python -m uvicorn src.api.main:app --reload --port 8000
 
 vLLM không nằm trong `requirements.txt`: chạy server bằng môi trường Linux/Python 3.12 riêng với `requirements-vllm.txt`. Backend chỉ cần `httpx` đã có trong requirements để gọi server. Nhờ đó vLLM tự chọn bộ PyTorch/CUDA phù hợp mà không ép thay các pin của backend. Cách chạy và chọn engine ở [PIPELINE_GUIDE.md](docs/PIPELINE_GUIDE.md).
 
-Khi bật reranker thật, cài thêm `requirements-rerank-dali.txt` trên Linux/CUDA 12.
-Mọi ảnh rerank dùng DALI GPU 1; notebook 11 đã cài và preflight nhánh này.
-Embedding/retrieval thường và mock không cần DALI.
+Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh HF qua HTTP/2 với tối đa 128 yêu cầu đồng thời. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
 
 `GET /api/health` kiểm tra trạng thái; `/docs` hiển thị OpenAPI. `docker-compose.yaml` khai báo Elasticsearch và Kibana cho chức năng cần Elasticsearch; không khởi chạy API.
 
@@ -96,6 +94,6 @@ contract ở `src/api/legacy/video_keyframes.py`; serializer media hiện có v�
 đường dẫn tương đối theo root dataset. Không đọc CSV ở FE và không sửa thuật toán
 retrieval. Mock có cùng contract, dùng CSV dưới `MOCK_DATA_ROOT` khi có mapping.
 
-Hierarchical deployment: dùng [notebook 08](notebooks/08_build_backend.ipynb) để tải/build/đóng gói trước; [notebook 11](notebooks/11_host_hierarchical.ipynb) chỉ tải bộ đã index, restore/load và chạy API, không rebuild tại host.
+[Notebook 08](notebooks/08_build_backend.ipynb) chuẩn bị dữ liệu và index trên HF Bucket. [Host 11](notebooks/11_host_hierarchical.ipynb) hiện chỉ nhận bundle ZIP cũ. Xem [cách nối range](notebooks/README.md#08--drive--hugging-face).
 
 Agent plan mới dùng `mode=pipeline` với các bước độc lập và hướng top_down/bottom_up. Scoring [0,1], context thiếu .1, exponential pooling riêng nguồn; xem contract HIERARCHICAL_SEARCH.md. Không đổi format vector hay yêu cầu encode lại corpus.

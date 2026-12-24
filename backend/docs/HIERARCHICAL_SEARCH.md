@@ -34,16 +34,31 @@ New shot extraction uses ordinals matching the original lines in scenes: one sou
 
 Notebook 03 installs vLLM and producer dependencies directly into the current Kaggle Python, without a virtual environment. BATCH_SIZE=10 bounds local video storage: download one batch → embed original shots → upload/verify all ZIPs in that batch → upload/verify its CSVs to the separate Drive map_shot folder → clean that batch cache before downloading the next. DOWNLOAD_WORKERS=3 bounds concurrent video downloads (video/map/scenes sequential per worker); EMBED_WORKERS=2 bounds eight-image requests to one resident GPU-0 model, loaded once for the run. CLEANUP_AFTER_UPLOAD=True removes only verified batch inputs/vectors/maps/ZIPs under batch_data and artifacts; failed batches retain local files. Turning cleanup off retains all local artifacts. Model startup shows elapsed time and a bounded live log (full vllm-shots.log). Download bars show per-file bytes/rate plus total files in the batch; decode, shots and ZIP/CSV uploads have separate progress. Source Drive files and model cache are retained. Whole-timeline validation and one-pass CPU frame extraction remain unchanged. Shot ZIP and CSV destinations/layout remain compatible with notebook 08. These bounds are not measured T4 throughput guarantees.
 
-For an ambiguous object name, the planner may select 2–3 semantically plausible
-canonical alternatives from list_capabilities.object_search.labels, using the
-user's context. All alternatives belong to one mode=pipeline plan, with separate retrieval/filter
-step branches sharing the same scope and other constraints. combine method=union
-provides OR with frame-identity deduplication; do not create one plan per label.
-Do not AND substitute names together, sum counts across labels, invent labels or
-broaden a clear request. Existing combine/scoring rules and the three-plan budget
-still apply. Briefly explain the interpretations used. Empty results alone do not
-authorize expanding scope or relaxing filters. This is a planner instruction;
-backend label matching remains exact and no detector/index rebuild is needed.
+### Object Location Search
+
+Open **+ → Object location**. Chat sends `search_mode=object_location` and up to 12
+`object_pins` such as `{"text":"hai xe đỏ","x1":0.1,"y1":0.4,"x2":0.5,"y2":0.8}`.
+The agent chooses one canonical condition per pin in order. Registration binds each
+location server-side and rejects incomplete plans. All pins constrain the same frame.
+For direct plans add `"location":{"x1":0.1,"y1":0.4,"x2":0.5,"y2":0.8}` to an object condition.
+The top-left and bottom-right corners are fractions of frame width and height.
+Count matching detection centers inside the rectangle, including the boundary. Required instances
+are distinct across pins. Global counts only prefilter by minimum. Local counts are
+checked on stored detection boxes before top-k without rebuilding the index.
+Object mode prefers closer centers. For actions and other visual attributes semantic
+mode ranks eligible frames with a whole-frame query. It cannot verify a per-box action.
+
+For each positive object condition the planner proactively looks for other plausible
+indexed labels in context. Example: `{"label":"drinking glass","alternative_labels":["cup"]}`.
+The primary label and up to two distinct alternatives are ORed inside one condition.
+Different conditions remain ANDed. Each label independently satisfies the same color,
+count and rectangle before top-k. Counts across labels are never added. An exact-class
+request stays exact. For minimum zero use individual exclusions instead of OR.
+The same rule applies in direct plans and pipeline steps, without rebuilding indexes.
+
+## HF checkpoint format 2
+
+Notebook 08 builds from per-video `objects/<DATASET>/<video>.json`. Each six-digit frame key stores image_size, objects and sparse counts. Bboxes stay in pixel xyxy. The indexer joins the matching map_keyframe CSV before indexing and the location predicate normalizes the center at query time. A mismatched map or missing size stops publication. Notebook 11 reads mask_index from the video JSON and serves a PNG from the matching video NPZ on demand. Leave VITE_MASKS_BASE_URL unset for this endpoint. Spatial color grids are absent in these checkpoints. Object color filters still use primary_color. The legacy layout remains supported separately.
 
 ## Canonical data
 
@@ -65,7 +80,7 @@ embeddings/embeddings_qwen3_vl_embedding_2b_vllm/{keyframe,shot,asr}/<DATASET>/<
 
 Shot intervals and frame links live in map_shot CSV; no separate shots/ JSON metadata tree. Map columns: segment_id,start_time,end_time,keyframe_id,relation,offset_seconds,selection_cost. Intervals are half-open. Original scene bounds are inclusive frame indices and are converted using the source timeline. ASR mapping uses shot representatives and nearby-boundary fallbacks. Multiple segments may map to one keyframe. Empty-shot fallback is intentional and covered by the updated mapping fixture. Legacy data/map_keyframes paths are accepted by the segment loader only when the canonical folder is absent.
 
-FAISS files, metadata and vectors_fp32.npy must travel together. Dataset keyframe indexes keep existing V3C_vllm/LHE_vllm suffixes; shot/ASR indexes use their source/<DATASET> directories. Do not mix dimensions or embedding engines. Rebuild indexes after a source/vector migration; changing only declared dimension is insufficient.
+FAISS files, metadata and vectors_fp32.npy must travel together. Dataset keyframe indexes keep existing V3C_vllm/LHE_vllm/MVK_vllm suffixes; shot/ASR indexes use their source/<DATASET> directories. Do not mix dimensions or embedding engines. Rebuild indexes after a source/vector migration; changing only declared dimension is insufficient.
 
 ## Plans and API
 
@@ -115,29 +130,9 @@ Top-down source weights select segment candidates; final score is visual. Bottom
 
 The host supplies configs/qwen3_vl_reranker.jinja alongside the classifier overrides, following the [vLLM scoring example](https://docs.vllm.ai/en/latest/examples/pooling/score/).
 
-Every actual rerank image, including references and the last partial candidate
-batch, passes through the shared NVIDIA DALI pipeline on GPU 1. Embedding and
-ordinary retrieval do not import or invoke DALI. Notebook 11 installs
-`requirements-rerank-dali.txt` in the API kernel and configures a shared lazy
-pipeline across dataset facades. Startup does not require corpus JPGs. A DALI
-failure preserves the original candidate order; there is no CPU preparation bypass.
-Reranker vLLM reserves 85% of GPU 1, leaving room for DALI decoder/resize.
-The rerank caller submits all candidates in one `/score` request. References and
-candidates share one preparation call with path deduplication; DALI internally
-processes at most `batch_size` images at a time. Notebook `RERANK_BATCH_SIZE=4`
-also sets vLLM `--max-num-seqs`, bounding model execution on GPU rather than
-serializing HTTP requests into groups of four. All K candidates are retained.
+Notebook 11 prepares images in RAM with four OpenCV workers, preserving aspect ratio up to 448 pixels on the long side and encoding JPEG at quality 95. For HF reranking, one persistent curl_cffi session requests Hub resolve URLs with HTTP/2, follows redirects and limits concurrency to 128. As images arrive, up to two 32-image scoring requests run concurrently. Missing scores or failed downloads preserve the entire original order. Timings depend on network and accelerator.
 
-DALI decodes with EXIF orientation and resizes without cropping/upscaling,
-bounding the longer side by `RERANK_IMAGE_MAX_SIDE` (default 1024). RGB JPEG
-quality 95 is encoded on CPU because the existing vLLM HTTP `/score` endpoint
-consumes encoded images, not DALI GPU tensors. Corpus files and embedding inputs
-remain unchanged. See NVIDIA's [decoder](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/operations/nvidia.dali.fn.decoders.image.html)
-and [resize](https://docs.nvidia.com/deeplearning/dali/user-guide/docs/operations/nvidia.dali.fn.resize.html)
-APIs. CPU tests validate routing/order/count and failure handling; T4 throughput,
-VRAM and relevance effects require a Kaggle run. No speedup is claimed from CPU
-checks. Runtime rerank failure retains the existing whole-pool fallback order;
-it does not retry scoring through CPU image preparation.
+API clients accepting gzip receive compressed fixed-size JSON responses from 1 KiB at level 3. The browser starts resolving media as soon as search results are normalized and downloads WebP as each signed URL arrives. NDJSON and agent streams bypass compression.
 
 Reranking preserves every retrieved candidate and retrieval_score; rerank_score and rank are separate. On missing images, invalid scores or timeout the entire original order is returned with rerank_status=fallback. Sequence reranking is not enabled. Exact constraints and scope are not relaxed. Explicit top_k is honored up to the configured limit; no confidence threshold discards candidates.
 
@@ -232,9 +227,13 @@ python -m scripts.ocr.index.run --dataset v3c --recreate
 python -m scripts.build_object_index --dataset v3c --data-root ../data --recreate
 ~~~
 
-Notebook 08_build_backend.ipynb is CPU-only preparation. It downloads range-selected scenes, vectors, maps, OCR/ASR and object/mask artifacts with one parallel rclone copy per source (TRANSFER_WORKERS=8), live bytes/files/active filenames and no rclone check/readback or separate ZIP CRC pass. Original videos are never downloaded. It downloads all selected keyframe JPGs during the download stage before any index build, then builds visual/shot/ASR FAISS, FP32 caches and segment maps from vectors/maps. The unchanged 5×5 algorithm reads those local JPGs and writes colors in visual metadata order without network calls. After every index and the ES snapshot succeed it deletes only the selected video JPG folders; failures retain JPGs for retry. Keyframe ZIPs are deleted after extraction. It builds OCR/object Elasticsearch and exports an ES 8.18.0 snapshot. Packaging excludes keyframes/ and videos/ even if stale copies exist, computes manifest hashes while writing ZIP bytes (one read), and uploads the completed bundle and map folders concurrently without readback verification. Bundle format 1 gains media_included=false; omitted means the older full-media profile. Notebook 11 only downloads/extracts/verifies artifacts, restores the snapshot, loads indexes and starts query services; startup no longer probes a corpus image. No startup map/index/cache construction, corpus encoding or OCR/object bulk seed is permitted. GPU/Drive throughput and live Kaggle restore remain platform checks.
+Notebook 08 prepares an HF bucket on CPU. It can upload media independently or rebuild a single index over previous HF inputs and new Drive inputs. Visual, shot and ASR FAISS, FP32 caches, maps, 5×5 colors and the Elasticsearch snapshot are produced offline. See [notebook configuration](../notebooks/README.md). Notebook 11 still restores the previous ZIP format. It does not build indexes at startup or consume the new HF layout yet.
 
-The frontend's shared mediaUrls resolver remains the only media-source resolver for every search mode. Semantic, temporal and indexed-frame similarity search operate on existing vectors/maps, without reading corpus JPGs. User-uploaded composed/temporal query images retain the multipart flow. Selected chat frame references are fetched by the client and sent as context_frame_images aligned with context_frame_ids; the backend validates indexed identities and outer video scope. Explicit /api/rerank requires one multipart request: payload is JSON metadata (query/results/options), and repeated images parts contain every candidate file in result order. JSON/base64 candidate arrays and missing files are rejected with 422. Each candidate is validated against indexed metadata; filenames supplied by clients are never server paths. JPEG/PNG/WebP bytes are retained in RAM and sent directly to DALI GPU microbatches; the rerank application does not write and reread image files. Framework multipart parsing may spool larger uploads to disk; its upload handles are closed after bytes are read. For a dynamically discovered agent pipeline rerank, the stream emits media_request (session_id, request_id, ordered frame identities and image_rel_path); the client uses the same resolver and replies to /api/agent/sessions/{id}/media with one multipart request containing request_id and all ordered image files, or a form error field. The endpoint reserves the reply under the session lock, then reads and validates compressed image bytes outside that lock. It rechecks ownership after reading; duplicate replies, Stop and expired requests cannot publish candidate bytes. Successful bytes live only through active inference; they are not stored in session history or result pools. The request is session-bound, expires after 120 seconds and is released on Stop. Candidate byte buffers are released after inference; query references retain the existing session-image lifetime for pool follow-ups. The planner never receives pixels or gains filesystem/media tools. Reranking never falls back to metadata keyframe_path: a client-image provider is required. Missing provider preserves candidate order with rerank_status=fallback; it never reads corpus images on the server. DALI GPU 1 preparation and a single /score request for all candidates remain unchanged; missing client media triggers the existing atomic rerank fallback, never a new media source.
+Notebook 11 supports Colab L4 (both models on GPU 0) and Kaggle dual GPU (embedding on 0, reranking on 1). The HF host advertises media_source=hf through /api/config. The browser exchanges indexed paths for temporary CDN links. Explicit /api/rerank takes a multipart payload with video and frame IDs, without candidate files. Agent rerank uses the same host provider. Both fetch WebP by indexed identity, submit bounded scoring chunks and restore candidate order before stable ranking. Any missing score or fetch failure preserves the entire original pool. User query images still use the existing upload endpoints.
+
+### Local media mode
+
+The frontend's shared mediaUrls resolver remains the only media-source resolver for every search mode. Semantic, temporal and indexed-frame similarity search operate on existing vectors/maps, without reading corpus JPGs. User-uploaded composed/temporal query images retain the multipart flow. Selected chat frame references are fetched by the client and sent as context_frame_images aligned with context_frame_ids; the backend validates indexed identities and outer video scope. Explicit /api/rerank requires one multipart request: payload is JSON metadata (query/results/options), and repeated images parts contain every candidate file in result order. JSON/base64 candidate arrays and missing files are rejected with 422. Each candidate is validated against indexed metadata; filenames supplied by clients are never server paths. JPEG/PNG/WebP bytes are retained in RAM and sent directly to OpenCV workers; the rerank application does not write and reread image files. Framework multipart parsing may spool larger uploads to disk; its upload handles are closed after bytes are read. For a dynamically discovered agent pipeline rerank, the stream emits media_request (session_id, request_id, ordered frame identities and image_rel_path); the client uses the same resolver and replies to /api/agent/sessions/{id}/media with one multipart request containing request_id and all ordered image files, or a form error field. The endpoint reserves the reply under the session lock, then reads and validates compressed image bytes outside that lock. It rechecks ownership after reading; duplicate replies, Stop and expired requests cannot publish candidate bytes. Successful bytes live only through active inference; they are not stored in session history or result pools. The request is session-bound, expires after 120 seconds and is released on Stop. Candidate byte buffers are released after inference; query references retain the existing session-image lifetime for pool follow-ups. The planner never receives pixels or gains filesystem/media tools. Reranking never falls back to metadata keyframe_path: a client-image provider is required. Missing provider preserves candidate order with rerank_status=fallback; it never reads corpus images on the server. OpenCV preparation and a single /score request for all candidates remain unchanged; missing client media triggers the existing atomic rerank fallback, never a new media source.
 
 ## Verification
 
@@ -270,7 +269,7 @@ levels, scopes, weights, image assignments and score provenance before execution
 | Standalone OCR/ASR/temporal text | `query` | Required for text retrieval; OCR supports `ocr_match` |
 | Hierarchical OCR predicate | `ocr_filter` | Filters recalled frames, before final visual top-k |
 | OCR filter on any frame pool | `load -> filter(source=ocr, queries=[text])` | Whole input, preserves order; segment pools must map first |
-| Object predicates | `object_conditions` on plans and steps | Class/color/inclusive minimum/maximum; no text `object_query` |
+| Object predicates | `object_conditions` on plans and steps | Class/color/inclusive minimum/maximum with optional normalized location |
 | Visual multi-query weights | `query_weights` | Aligned with visual queries; disallowed for joint image/text |
 | Context sources / their queries | `source_queries`, `source_weights`, `source_query_weights` | Matching source keys and per-query counts |
 | Pipeline fusion | `weights` keyed by produced score columns | Output defaults to `final_score`; OCR/detector/reranker scores are not fusion inputs |

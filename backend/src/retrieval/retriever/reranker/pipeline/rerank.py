@@ -1,4 +1,4 @@
-"""Build the shared HTTP reranker; model inference stays in the GPU-1 service."""
+"""Build the shared HTTP reranker; model inference stays in the configured vLLM service."""
 from src.retrieval.retriever.reranker.models.qwen_vllm import QwenReranker
 
 

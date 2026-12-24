@@ -76,6 +76,7 @@ def get_public_config(
     dataset_cfg = cfg.get("datasets", {})
     available_datasets = dataset_cfg.get("available", {})
     return {
+        "media_source": cfg.get("media_source", "local"),
         "datasets": {
             "default": str(dataset_cfg.get("default", "aic")).lower(),
             "available": [

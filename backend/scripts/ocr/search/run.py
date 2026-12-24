@@ -35,7 +35,7 @@ def load_config(dataset: str | None = None) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive OCR search over Elasticsearch")
-    parser.add_argument("--dataset", choices=["v3c", "lhe"], default=None)
+    parser.add_argument("--dataset", choices=["v3c", "lhe", "mvk"], default=None)
     args = parser.parse_args()
 
     cfg = load_config(args.dataset)

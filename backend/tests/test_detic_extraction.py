@@ -320,6 +320,36 @@ class DeticTests(unittest.TestCase):
                 ENGINE,
             )
             self.assertTrue((restored / "masks/V3C/00001/000000/0.png").is_file())
+            # Fresh Detic output and the legacy converter must agree on every bit.
+            import zipfile
+            from scripts.drive_artifacts import split_object_zip
+            migrated = root / "migrated"
+            migrated.mkdir()
+            converted, masks = split_object_zip(archive, migrated, "V3C", "00001")
+            with patch("scripts.extract_objects.backend_identity", return_value=self.identity):
+                main([*argv[1:], "--packed-masks"], extractor=loaded)
+            fresh = root / "objects/V3C/00001.json"
+            with np.load(masks) as old, np.load(root / "masks/V3C/00001.npz") as new:
+                for name in ("ids", "bits", "offsets", "shapes"):
+                    np.testing.assert_array_equal(old[name], new[name])
+            doc = json.loads(fresh.read_text(encoding="utf-8"))
+            self.assertEqual(doc, json.loads(converted.read_text(encoding="utf-8")))
+            self.assertTrue(doc)
+            lines = fresh.read_text(encoding="utf-8").splitlines()
+            items = [json.loads(line.rstrip(",")) for line in lines if line.startswith("      {")]
+            self.assertEqual(items, [
+                item for frame in doc.values()
+                for field in ("objects", "counts") for item in frame[field]
+            ])
+            self.assertEqual(fresh.read_bytes(), converted.read_bytes())
+            for key, frame in doc.items():
+                self.assertRegex(key, r"^[0-9]{6}$")
+                self.assertEqual(set(frame), {"image_size", "objects", "counts"})
+                objects, counts = frame["objects"], frame["counts"]
+                self.assertTrue(all(row["total"] > 0 for row in counts))
+                for obj in objects:
+                    self.assertNotIn("mask", obj)
+                    self.assertIn("mask_index", obj)
             (root / "objects/V3C/00001/000001.json").unlink()
             with self.assertRaisesRegex(ValueError, "finish extraction"):
                 package_objects(root, "V3C", "00001", archive)

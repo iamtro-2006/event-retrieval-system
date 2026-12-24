@@ -8,6 +8,15 @@ import zipfile
 
 
 def video_ids(dataset, start, end):
+    if dataset.lower() == "mvk":
+        # Checkpoint ranges use positions in the sorted Drive inventory, including gaps.
+        catalog = Path(__file__).resolve().parents[1] / "configs/mvk_groups.json"
+        groups = json.loads(catalog.read_text(encoding="utf-8"))
+        ids = sorted(f"{group}_{i:06d}" for group, (last, missing) in groups.items()
+                     for i in range(1, last + 1) if i not in missing)
+        if type(start) is not int or type(end) is not int or not 1 <= start <= end <= len(ids):
+            raise ValueError("Invalid MVK video range")
+        return ids[start - 1:end]
     maximum = 28450 if dataset.upper() == "V3C" else 75
     if (
         type(start) is not int
@@ -50,6 +59,142 @@ def unpack_objects(archive, data, dataset, video, *, verify=True):
             target.parent.mkdir(parents=True, exist_ok=True)
             with bundle.open(member) as source, target.open("wb") as output:
                 shutil.copyfileobj(source, output)
+
+
+class PackedMasks:
+    """One compressed, little-endian mask archive per video."""
+
+    def __init__(self, root, dataset, video):
+        self.target = Path(root) / "masks" / dataset / f"{video}.npz"
+        self.output = Path(root) / "objects" / dataset / f"{video}.json"
+        self.dataset = dataset
+        self.video = video
+        self.frames = {}
+        self.bits = bytearray()
+        self.offsets = [0]
+        self.ids = []
+        self.shapes = []
+
+    def append(self, frame, instance, mask):
+        import numpy as np
+
+        if mask.ndim != 2:
+            raise ValueError("Expected a two-dimensional mask")
+        self.bits.extend(np.packbits(mask, bitorder="little").tobytes())
+        self.offsets.append(len(self.bits))
+        self.ids.append((frame, instance))
+        self.shapes.append(mask.shape)
+        return len(self.ids) - 1
+
+    def add_frame(self, document):
+        key = document["keyframe_id"]
+        name = f"{key:06d}"
+        if name in self.frames or (document["dataset"], document["video_id"]) != (self.dataset, self.video):
+            raise ValueError(f"Duplicate or mismatched frame {name}")
+        for obj in document["objects"]:
+            index = obj.pop("mask_index")
+            if not 0 <= index < len(self.ids) or self.ids[index] != (key, obj["id"]):
+                raise ValueError(f"Invalid mask index for frame {name}")
+            obj.pop("mask", None)
+            obj["mask_index"] = index
+        size = document["image_size"]
+        if any(type(size[k]) is not int or size[k] <= 0 for k in ("width", "height")):
+            raise ValueError(f"Invalid image size for {name}")
+        self.frames[name] = {
+            "image_size": size,
+            "objects": document["objects"],
+            "counts": [row for row in document["counts"] if row["total"] > 0],
+        }
+
+    def save(self):
+        import numpy as np
+
+        if not self.frames:
+            raise ValueError(f"No frames for {self.video}")
+        self.output.parent.mkdir(parents=True, exist_ok=True)
+        pending = self.output.with_suffix(".json.partial")
+        with pending.open("w", encoding="utf-8") as stream:
+            stream.write("{\n")
+            for i, (key, frame) in enumerate(self.frames.items()):
+                if i:
+                    stream.write(",\n")
+                stream.write(f'  "{key}": {{\n')
+                stream.write('    "image_size": ')
+                json.dump(frame["image_size"], stream, allow_nan=False)
+                for field in ("objects", "counts"):
+                    stream.write(",\n")
+                    stream.write(f'    "{field}": [')
+                    for j, item in enumerate(frame[field]):
+                        stream.write(",\n      " if j else "\n      ")
+                        json.dump(item, stream, ensure_ascii=False, allow_nan=False)
+                    stream.write("\n    ]" if frame[field] else "]")
+                stream.write("\n  }")
+            stream.write("\n}\n")
+        self.target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.target.with_suffix(".npz.partial")
+        with tmp.open("wb") as stream:
+            np.savez_compressed(
+                stream, bits=np.frombuffer(self.bits, dtype=np.uint8),
+                offsets=np.asarray(self.offsets, dtype=np.int64),
+                ids=np.asarray(self.ids, dtype=np.int32).reshape(-1, 2),
+                shapes=np.asarray(self.shapes, dtype=np.int32).reshape(-1, 2),
+            )
+        tmp.replace(self.target)
+        pending.replace(self.output)
+        return self.output, self.target
+
+
+def split_object_zip(archive, output, dataset, video):
+    """Convert legacy objects without materializing PNGs on disk."""
+    import io
+    import numpy as np
+    from PIL import Image
+
+    packed = PackedMasks(output, dataset, video)
+    prefix = f"{video}/objects/"
+    with zipfile.ZipFile(archive) as src:
+        names = src.namelist()
+        docs = sorted(n for n in names if n.startswith(prefix) and n.endswith(".json"))
+        if not docs or len(names) != len(set(names)):
+            raise ValueError(f"Missing JSON or duplicate members in {archive}")
+        for name in docs:
+            doc = json.loads(src.read(name))
+            frame = doc["keyframe_id"]
+            if (doc["dataset"], doc["video_id"], name) != (dataset, video, f"{prefix}{frame:06d}.json"):
+                raise ValueError(f"Wrong frame identity: {name}")
+            if "mask_archive" in doc:
+                raise ValueError(f"Already converted: {name}")
+            for obj in doc["objects"]:
+                instance = int(obj["id"])
+                member = f"{video}/masks/{frame:06d}/{instance}.png"
+                if obj["mask"] != f"masks/{dataset}/{video}/{frame:06d}/{instance}.png":
+                    raise ValueError(f"Unexpected mask reference in {name}")
+                with Image.open(io.BytesIO(src.read(member))) as im:
+                    if im.size != (doc["image_size"]["width"], doc["image_size"]["height"]):
+                        raise ValueError(f"Mask dimensions differ: {member}")
+                    obj["mask_index"] = packed.append(frame, instance, np.asarray(im.convert("L")))
+            packed.add_frame(doc)
+    return packed.save()
+
+
+def compress_keyframe_zip(archive, output, video, quality=75, method=2):
+    import io
+    import re
+    from PIL import Image
+
+    target = output / f"{video}.zip"
+    with zipfile.ZipFile(archive) as src, zipfile.ZipFile(target, "w") as dst:
+        names = [m.filename for m in src.infolist() if not m.is_dir()]
+        if not names or len(names) != len(set(names)):
+            raise ValueError(f"Empty or duplicate keyframes: {archive}")
+        for name in names:
+            if not re.fullmatch(r"\d{6}\.jpg", name):
+                raise ValueError(f"Invalid frame name: {name}")
+            with Image.open(io.BytesIO(src.read(name))) as im:
+                buffer = io.BytesIO()
+                im.convert("RGB").save(buffer, "WEBP", quality=quality, method=method)
+                dst.writestr(name[:-4] + ".webp", buffer.getvalue())
+    return (target,)
 
 
 def package_objects(data, dataset, video, output):

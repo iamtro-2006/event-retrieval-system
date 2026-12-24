@@ -290,6 +290,9 @@ class BackendBundleTests(unittest.TestCase):
                 body = {"version": {"number": ES_VERSION}}
             elif request.method == "HEAD":
                 return httpx.Response(404)
+            elif path.startswith("/_cluster/health/"):
+                self.assertEqual(request.url.params["wait_for_status"], "yellow")
+                body = {"status": "yellow", "timed_out": False}
             elif path.endswith("/_count"):
                 body = {"count": 2}
             elif (
@@ -319,6 +322,15 @@ class BackendBundleTests(unittest.TestCase):
                 root, root, {"bundle_id": "a" * 32, "elasticsearch": spec}, client
             )
             self.assertTrue(any(path.endswith("/_restore") for _, path in calls))
+            health = ("GET", "/_cluster/health/ocr_v3c,objects_v3c")
+            self.assertLess(calls.index(health), calls.index(("GET", "/ocr_v3c/_count")))
+            calls.clear()
+            with httpx.Client(base_url="http://es", transport=httpx.MockTransport(
+                lambda req: httpx.Response(200) if req.method == "HEAD" else handler(req)
+            )) as reused:
+                restore_snapshot(root, root, {"bundle_id": "a" * 32, "elasticsearch": spec}, reused)
+            self.assertLess(calls.index(health), calls.index(("GET", "/ocr_v3c/_count")))
+            self.assertFalse(any(path.endswith("/_restore") for _, path in calls))
             self.assertFalse(
                 any("_bulk" in path or "_doc" in path for _, path in calls)
             )

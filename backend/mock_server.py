@@ -28,6 +28,9 @@ from src.api.legacy.video_keyframes import build_video_keyframes
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("MOCK_DATA_ROOT", str(ROOT / "data"))).resolve()
+HF_MODE = os.getenv("MOCK_MEDIA_SOURCE") == "hf"
+if HF_MODE:
+    DATA_ROOT = Path(os.getenv("LOCALAPPDATA", Path.home() / ".cache")) / "ers-hf-mock"
 STATE_ROOT = DATA_ROOT / "mock-state"
 os.environ.setdefault('SEARCH_STATE_ROOT', str(STATE_ROOT))
 Dataset = Literal["v3c", "lhe"]
@@ -37,7 +40,11 @@ Dataset = Literal["v3c", "lhe"]
 async def lifespan(app):
     datasets = [value.strip().lower() for value in os.environ.get("MOCK_DATASETS", "").split(",") if value.strip()]
     video_ids = [value.strip() for value in os.environ.get("MOCK_VIDEO_IDS", "").split(",") if value.strip()]
-    app.state.catalog = MockCatalog(DATA_ROOT, datasets=datasets or None, video_ids=video_ids)
+    if HF_MODE:
+        from src.mock_hf import BucketCatalog
+        app.state.catalog = BucketCatalog(DATA_ROOT, video_ids)
+    else:
+        app.state.catalog = MockCatalog(DATA_ROOT, datasets=datasets or None, video_ids=video_ids)
     await asyncio.to_thread(app.state.catalog.load)
     from src.mock_plans import MockPlanSystem, execute_mock_plan
     from types import SimpleNamespace
@@ -54,7 +61,11 @@ async def lifespan(app):
     app.state.sessions = {}
     app.state.codex_slots = asyncio.Semaphore(2)
     app.state.worker_slots = asyncio.Semaphore(3)
-    yield
+    try:
+        yield
+    finally:
+        if HF_MODE:
+            await app.state.catalog.close()
 
 
 app = FastAPI(title="Dataset Mock + Codex Playground", lifespan=lifespan)
@@ -64,8 +75,13 @@ app.add_middleware(CORSMiddleware,
     allow_methods=["GET", "POST", "DELETE"], allow_headers=["content-type", "ngrok-skip-browser-warning"])
 for directory, mount in (("keyframes", "/keyframes"), ("videos", "/videos"), ("map_keyframes", "/mapkeyframes"), ("masks", "/masks")):
     folder = DATA_ROOT / directory
-    if folder.exists():
+    if not HF_MODE and folder.exists():
         app.mount(mount, StaticFiles(directory=folder), name=directory)
+
+
+if HF_MODE:
+    from src.mock_hf import register_media
+    register_media(app)
 
 
 def catalog(request):
@@ -82,7 +98,7 @@ def public_data(data, request):
     for key, value in data.items():
         if key == "keyframe_path":
             continue
-        if key in {"image_url", "video_url", "map_url"} and isinstance(value, str) and value.startswith("/"):
+        if key in {"image_url", "video_url", "map_url", "mask_url"} and isinstance(value, str) and value.startswith("/"):
             output[key] = str(request.base_url).rstrip("/") + value
         else:
             output[key] = public_data(value, request)
@@ -102,7 +118,7 @@ def health(request: Request):
 
 @app.get("/api/config")
 def config(request: Request):
-    return {"mock": True, "agent": {"available": True, "providers": ["demo", "codex"]},
+    return {"mock": True, "media_source": "hf" if HF_MODE else "local", "agent": {"available": True, "providers": ["demo", "codex"]},
             "datasets": {"default": "v3c", "available": catalog(request).capabilities()["datasets"]},
             "search": {"default_top_k": 20, "max_top_k": 500, "candidate_multiplier": 4,
                        "available_modes": list(MODES), "default_model_key": MODEL},
@@ -160,7 +176,22 @@ async def multimodal(request: Request):
         payload = SearchPayload.model_validate(json.loads(str(form.get("request_json", "{}"))))
     except (ValueError, ValidationError) as exc:
         raise HTTPException(422, detail="Invalid request_json") from exc
-    return search_response(payload, request)
+    result = search_response(payload, request)
+    if HF_MODE:
+        from PIL import Image
+        def inspect_image(upload):
+            with Image.open(upload.file) as image:
+                image.load()
+                return list(image.size)
+        try:
+            result["reference_sizes"] = [
+                await asyncio.to_thread(inspect_image, upload) for upload in form.getlist("images")
+            ]
+        except (OSError, AttributeError, ValueError) as exc:
+            raise HTTPException(422, "Invalid reference image") from exc
+        finally:
+            await form.close()
+    return result
 
 
 @app.post("/api/search/{mode}")
@@ -238,6 +269,16 @@ class RerankPayload(BaseModel):
 
 @app.post("/api/rerank")
 def rerank(payload: RerankPayload, request: Request):
+    if HF_MODE:
+        start = time.perf_counter()
+        source = catalog(request)
+        candidates = [{**row, **source.reference(row)} for row in payload.results]
+        ranked = source.rerank(payload.query, candidates)
+        for row in ranked:
+            source.annotate(row)
+        return public_data(dict(mock=True, query=payload.query, results=ranked, count=len(ranked),
+                                rerank_status="completed", media_source="hf",
+                                latency_ms=round((time.perf_counter() - start) * 1000)), request)
     # Simulate the explicit button without ever discarding input candidates.
     rows = [dict(row, rank=index, rerank_score=1 / index, rerank_status='completed')
             for index, row in enumerate(payload.results, 1)]

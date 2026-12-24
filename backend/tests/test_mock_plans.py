@@ -130,6 +130,65 @@ class MockPlanTests(unittest.TestCase):
         self.assertEqual(response.json()['count'], 5)
         self.assertEqual({row['id'] for row in response.json()['results']}, {row['id'] for row in original})
 
+    def test_alternative_labels_are_or_with_local_counts_and_color(self):
+        system, _, _ = self.client.app.state.plan_resources('v3c')
+        for frame, names in enumerate([['cup', 'cup'], ['cup', 'drinking glass'],
+                                       ['drinking glass'] * 2, ['cup'] * 2, ['cup'] * 2]):
+            objects = [dict(id=i, label=name, primary_color='blue' if frame == 3 else 'red',
+                            bbox=[75, 10, 85, 20] if frame == 4 else [10, 10, 20, 20])
+                       for i, name in enumerate(names)]
+            system.objects.documents[('00001', frame)] = dict(
+                processed_labels=list(set(names)), objects=objects, image_size=dict(width=100, height=50))
+        condition = dict(label='drinking glass', alternative_labels=['cup'], color='red',
+                         minimum=2, maximum=2, location=dict(x1=0, y1=0, x2=.5, y2=1))
+        payload = dict(dataset='v3c', mode='object', object_conditions=[condition])
+        result = self.client.post('/api/search/plan', json=payload)
+        self.assertEqual({int(row['keyframe_id']) for row in result.json()['results']}, {0, 2})
+        for invalid in [['cup', 'cup'], ['drinking glass'], ['a', 'b', 'c']]:
+            condition['alternative_labels'] = invalid
+            self.assertEqual(self.client.post('/api/search/plan', json=payload).status_code, 422)
+
+    def test_object_location_canvas_binds_regions_before_top_k(self):
+        system, _, _ = self.client.app.state.plan_resources('v3c')
+        pins = [dict(text='hai xe đỏ', x1=.04, y1=.34, x2=.36, y2=.66),
+                dict(text='người đang chạy', x1=.64, y1=.34, x2=.96, y2=.66)]
+        conditions = [dict(label='car', alternative_labels=['taxi'], color='red', minimum=2, maximum=2),
+                      dict(label='person')]
+        def detection(label, x):
+            return dict(label=label, primary_color='red', bbox=[x-4, 20, x+4, 30], id=x)
+        for frame, positions in enumerate([[10], [7, 8], [19, 21]]):
+            system.objects.documents[('00001', frame)] = dict(
+                processed_labels=['car', 'taxi', 'person'], image_size=dict(width=100, height=50),
+                objects=[detection('taxi' if frame == 2 else 'car', x) for x in [*positions, 95]]
+                        + [detection('person', 80)])
+
+        async def bridge(cwd, tools, message, history, model):
+            if getattr(tools, 'is_answer_only', False):
+                yield {'type': 'delta', 'text': 'Đã tìm theo hai vùng.'}
+                return
+            caps, _ = tools.execute('list_capabilities', {})
+            self.assertEqual(caps['object_pins'], pins)
+            with self.assertRaises(ValueError):
+                tools.execute('register_plans', {'plans': [dict(mode='object', object_conditions=conditions[:1])]})
+            data, _ = tools.execute('register_plans', {'plans': [
+                dict(mode='semantic', query='two red cars and a running person', object_conditions=conditions)
+            ]})
+            self.assertEqual(data['plans'][0]['plan']['object_conditions'][1]['location'],
+                             dict(x1=.64, y1=.34, x2=.96, y2=.66))
+            yield {'type': 'plans', 'plans': data['plans']}
+
+        with patch('src.mock_codex.stream_codex', bridge):
+            response = self.client.post('/api/agent/chat', json=dict(
+                dataset='v3c', message='Object Location Search', search_mode='object_location', object_pins=pins))
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertFalse([e for e in events if e['type'] == 'error'], events)
+        self.assertEqual(next(e for e in events if e['type'] == 'pool')['count'], 2)
+        for condition, pin in zip(conditions, pins):
+            condition['location'] = {k: pin[k] for k in ('x1', 'y1', 'x2', 'y2')}
+        response = self.client.post('/api/search/plan', json=dict(
+            dataset='v3c', mode='object', top_k=1, object_conditions=conditions))
+        self.assertEqual(response.json()['results'][0]['keyframe_id'], '2')
+
     def test_joint_image_plan_and_local_object_masks(self):
         image = io.BytesIO()
         Image.new('RGB', (24, 16), 'blue').save(image, format='PNG')

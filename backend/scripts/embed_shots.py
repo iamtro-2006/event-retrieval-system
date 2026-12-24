@@ -23,27 +23,36 @@ from src.retrieval.segment_data import (
 )
 
 log = logging.getLogger("shots")
+TIMELINE_TOLERANCE_SECONDS = 0.5
+
+
+class TimelineMismatch(ValueError):
+    def __init__(self, video_fps, map_fps, max_diff):
+        self.details = (video_fps, map_fps, max_diff)
+        super().__init__(
+            f"Source video timeline differs from map_keyframe by {max_diff:.6f}s "
+            f"(maximum allowed difference: {TIMELINE_TOLERANCE_SECONDS:.3f}s)"
+        )
 
 
 def validate_timeline(pts, map_path):
     values = np.asarray(pts, dtype=float)
     if not len(values) or not np.isfinite(values).all() or np.any(np.diff(values) <= 0):
         raise ValueError("Video must have a finite, strictly increasing frame timeline")
-    tolerance = (
-        max(0.1, 2 * float(np.median(np.diff(values)))) if len(values) > 1 else 0.1
-    )
+    tolerance = TIMELINE_TOLERANCE_SECONDS
     with Path(map_path).open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if not rows:
         raise ValueError("Keyframe map is empty")
+    max_diff = 0.0
     for row in rows:
         frame, timestamp = int(row["frame_idx"]), float(row["timestamp_sec"])
-        if (
-            not np.isfinite(timestamp)
-            or not 0 <= frame < len(values)
-            or abs(values[frame] - timestamp) > tolerance
-        ):
-            raise ValueError("Source video timeline differs from map_keyframe")
+        if not np.isfinite(timestamp) or not 0 <= frame < len(values):
+            raise ValueError(f"Invalid frame_idx={frame}, timestamp={timestamp}, decoded_frames={len(values)} in {map_path}")
+        max_diff = max(max_diff, abs(values[frame] - timestamp))
+    if max_diff > tolerance:
+        fps = (len(values) - 1) / (values[-1] - values[0]) if len(values) > 1 else ""
+        raise TimelineMismatch(fps, rows[0].get("fps", ""), max_diff)
 
 
 def shot_records(pts, scenes):
@@ -325,6 +334,7 @@ def main():
     parser.add_argument("--end", type=int, required=True)
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 5))
     parser.add_argument("--progress-json", action="store_true")
+    parser.add_argument("--timeline-log", type=Path)
     args = parser.parse_args()
     progress_output.NOTEBOOK_EVENTS = args.progress_json
     if not 1 <= args.start <= args.end <= (28450 if args.dataset == "V3C" else 75):
@@ -335,13 +345,26 @@ def main():
         handlers=[LogHandler()],
         force=True,
     )
+    excluded = set()
+    if args.timeline_log:
+        from scripts.shot_notebook import record_failure
+
+        with args.timeline_log.open(encoding="utf-8", newline="") as stream:
+            excluded = {row["video_id"] for row in csv.DictReader(stream)}
     encoder = QwenVllmEncoder()
     try:
         for n in tqdm(range(args.start, args.end + 1), desc="Videos", unit="video"):
             video = f"{n:05d}" if args.dataset == "V3C" else f"LHE{n:02d}"
-            process_video(
-                args.data_root.resolve(), args.dataset, video, encoder, args.workers
-            )
+            if video in excluded:
+                continue
+            try:
+                process_video(
+                    args.data_root.resolve(), args.dataset, video, encoder, args.workers
+                )
+            except Exception as error:
+                if args.timeline_log is None:
+                    raise
+                record_failure(args.timeline_log, video, "embedding", error)
     finally:
         encoder.close()
 

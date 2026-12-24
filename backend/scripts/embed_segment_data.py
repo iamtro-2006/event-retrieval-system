@@ -16,7 +16,7 @@ from src.retrieval.segment_data import load_segment_files
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", choices=["v3c", "lhe"], required=True)
+    parser.add_argument("--dataset", choices=["v3c", "lhe", "mvk"], required=True)
     parser.add_argument("--source", choices=["asr", "caption"], required=True)
     parser.add_argument("--data-root", type=Path, default=Path("../data"))
     parser.add_argument(

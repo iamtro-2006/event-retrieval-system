@@ -16,6 +16,7 @@ import pandas as pd
 from src.mock_tools import MODEL
 from src.retrieval.hierarchical import HierarchicalSearch, weighted_scores
 from src.retrieval.plan_search import search_plan
+from src.retrieval.objects import location_score, matching_groups, matching_instances
 from src.retrieval.retriever.common.candidate_filter import frame_allowed
 from src.retrieval.search_scope import completed_pool, resolve_scope
 
@@ -31,6 +32,9 @@ def key(row):
 
 class MockObjects:
     def __init__(self, catalog, dataset):
+        if getattr(catalog, "hf", False):
+            self.documents = catalog.documents
+            return
         self.documents = {}
         for row in catalog.frames[dataset]:
             video, frame = key(row)
@@ -38,8 +42,9 @@ class MockObjects:
             if path.is_file():
                 self.documents[(video, frame)] = json.loads(path.read_text(encoding='utf-8'))
 
-    def eligible(self, conditions, keys=None):
+    def eligible(self, conditions, keys=None, *, scores=None):
         conditions = [c.model_dump() if hasattr(c, 'model_dump') else c for c in conditions]
+        spatial = any(c.get('location') for c in conditions)
         found = set()
         for identity in (self.documents if keys is None else keys):
             doc = self.documents.get(identity)
@@ -47,14 +52,20 @@ class MockObjects:
                 continue
             processed = set(doc.get('processed_labels', []))
             for condition in conditions:
-                label, color = condition['label'], condition.get('color')
-                if label not in processed:
+                labels = {condition['label'], *condition.get('alternative_labels', [])}
+                if processed.isdisjoint(labels):
                     break
-                count = sum(obj['label'] == label and (color is None or obj['primary_color'] == color)
-                            for obj in doc['objects'])
-                if count < condition.get('minimum', 1) or (condition.get('maximum') is not None and count > condition['maximum']):
+                if condition.get('location'):
+                    continue
+                if next(matching_groups(doc['objects'], condition, None), None) is None:
                     break
             else:
+                if spatial:
+                    score = location_score(doc, conditions)
+                    if score is None:
+                        continue
+                    if scores is not None:
+                        scores[identity] = score
                 found.add(identity)
         return found
 
@@ -191,7 +202,8 @@ class MockPlanSystem:
 
     def object_capabilities(self):
         labels = sorted({label for doc in self.objects.documents.values() for label in doc.get('processed_labels', [])})
-        return dict(available=bool(self.objects.documents), labels=labels)
+        return dict(available=bool(self.objects.documents), labels=labels,
+                    conditions=['label', 'alternative_labels', 'color', 'minimum', 'maximum', 'location'])
 
     def search_hierarchical(self, **kwargs):
         return self.orchestrator.mapped_search.search(**kwargs)
@@ -207,6 +219,8 @@ class MockPlanSystem:
         return df, None
 
     def rerank_results(self, query, df, image_paths=None):
+        if getattr(self.catalog, "hf", False):
+            return pd.DataFrame(self.catalog.rerank(query, df.to_dict("records")))
         rows, scores = self.orchestrator.mapped_search.visual_scores(df.to_dict('records'), ['rerank:' + query], image_paths=image_paths)
         return pd.DataFrame([dict(rows[i], rerank_score=float(scores[i]), rerank_status='completed', rank=rank)
                              for rank, i in enumerate(np.argsort(-scores, kind='stable'), 1)])
@@ -226,14 +240,13 @@ def execute_mock_plan(plan, system, paths, video_ids=None, session=None, image_p
         doc = system.objects.documents.get(key(result))
         if conditions and doc:
             objects = []
-            for obj in doc['objects']:
-                if any(obj['label'] == (c.label if hasattr(c, 'label') else c['label'])
-                       and (not (c.color if hasattr(c, 'color') else c.get('color'))
-                            or obj['primary_color'] == (c.color if hasattr(c, 'color') else c.get('color')))
-                       for c in conditions):
-                    relative = f"{system.dataset.upper()}/{result['video_id']}/{int(result['frame_id']):06d}/{obj['id']}.png"
-                    if (system.catalog.root / 'masks' / relative).is_file():
-                        objects.append(dict(obj, mask_rel_path=relative, mask_url='/masks/' + relative))
+            for obj in matching_instances(doc['objects'], conditions, doc.get('image_size')):
+                relative = f"{system.dataset.upper()}/{result['video_id']}/{int(result['frame_id']):06d}/{obj['id']}.png"
+                if getattr(system.catalog, "hf", False):
+                    if obj.get("mask_url"):
+                        objects.append(dict(obj))
+                elif (system.catalog.root / 'masks' / relative).is_file():
+                    objects.append(dict(obj, mask_rel_path=relative, mask_url='/masks/' + relative))
             if objects:
                 result['mask_annotations'] = dict(mock=True, image_size=doc['image_size'], objects=objects)
         result['mock'] = True

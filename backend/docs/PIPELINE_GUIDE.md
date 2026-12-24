@@ -10,8 +10,8 @@ Video đầu vào cho shot embedding và ASR dùng cùng nguồn Google Drive v�
 2. `03_embed_shot.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy 8 frame theo thứ tự trong toàn bộ shot gốc, không chia cửa sổ, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed. Cài trực tiếp vào Python Kaggle, không tạo venv. Xử lý theo `BATCH_SIZE=10`: tải batch → embed → upload/verify ZIP → upload/verify CSV vào folder Drive riêng `map_shot` → dọn cache rồi mới tải batch tiếp theo. `CLEANUP_AFTER_UPLOAD=True` chỉ dọn bản local sau khi xác minh cả ZIP và CSV; nếu lỗi thì giữ batch. Nguồn Drive được giữ nguyên. Có progress dung lượng/tốc độ từng file tải và tổng số file trong batch.
 3. `04_extract_object.ipynb`: mặc định batch 10 video theo vòng tải keyframe song song → tải map/validate → extraction → upload/verify → cleanup local, rồi mới tải batch tiếp theo. Tự dùng tối đa hai GPU bằng hai worker độc lập giữ model xuyên suốt các batch; worker rảnh nhận video kế tiếp, log/progress có nhãn GPU. `INFERENCE_BATCH_SIZE=4` gom 4 frame trong một forward trên mỗi GPU, độc lập với batch video; trong mỗi video, detect hết frame trước rồi CPU mới lọc mask/lấy màu/ghi PNG-JSON. Raw output được lưu tạm dưới WORK/batch_data/object_spool bằng bit-pack mask lossless; chỉ giữ một microbatch raw trong RAM và xóa từng file tạm sau khi xuất frame thành công. GPU vẫn cần chuyển kết quả về CPU và ghi file tạm; worker chỉ nhận video mới sau cả hai pha. Worker báo xong video sau khi CPU writer hoàn tất; OOM dừng và giữ cache để giảm batch size chạy lại. `GPU_IDS=[0]` giới hạn một GPU; `CLEANUP_AFTER_UPLOAD=False` giữ cache. Data batch ở `WORK/batch_data`, weights/source/CLIP cache/log được giữ. Cài trực tiếp Python Kaggle và giữ Torch/Torchvision có sẵn. Với JPG + map, Detic SwinB LVIS+COCO+ImageNet-21K (confidence 0.355) với vocab trong `configs/vocabularies/objects.txt`; encode/cache toàn bộ class một lần, mỗi ảnh một prediction cho mọi class, mask ở kích thước ảnh gốc. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
 4. `06_extract_asr.ipynb` tạo transcript nếu chưa có; `07_embed_asr.ipynb` mặc định chỉ embed ASR. Nhánh caption bên trong chỉ phục vụ dữ liệu legacy. JSON OCR đã có có thể dùng lại; không chạy OCR lúc search.
-5. `08_build_backend.ipynb`: tải artifact đúng range song song; không tải video gốc. tải hết JPG trong range cùng artifact trước khi build; tính màu 5×5 xong mới xóa JPG, không đưa JPG/video vào bundle. Build visual/shot/ASR FAISS + FP32 cache, màu 5×5, map_shot/map_asr, OCR/object Elasticsearch; xuất ES snapshot 8.18.0 và đóng/upload `backend/hierarchical-backend.zip`. Chỉ CPU, không host API.
-6. `11_host_hierarchical.ipynb`: chỉ tải bộ đã index, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
+5. `08_build_backend.ipynb` tải song song từ Drive, giữ video gốc theo cấu hình, chuyển ảnh WebP Q75 và mask NPZ theo video, chuẩn hóa vector 1024d. BUILD_INDEX bật FAISS, FP32 cache, màu 5×5, map và snapshot Elasticsearch 8.18.0. Một lần HF Sync đưa nhóm file đã chọn lên bucket.
+6. `11_host_hierarchical.ipynb`: hiện chỉ tải bundle ZIP cũ, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
 
 Nguồn chung nằm ở [drive_sources.json](../configs/drive_sources.json); helper rclone chọn remote theo backend Drive, không buộc tên iamtro. Root ASR/OCR kế thừa notebook cũ, chưa xác minh quyền truy cập bằng token hiện tại. Folder ASR embeddings được producer tìm/tạo theo tên dưới V3C root; host chỉ đọc và báo thiếu nếu producer chưa chạy. Không cần nhập thêm root ID. Notebook không thay đổi dữ liệu Drive ngoài upload artifact đầu ra đã chọn.
 
@@ -23,7 +23,7 @@ Composed query ghép ảnh + text ngay trong input model. Object có thể searc
 
 Tài liệu này mô tả pipeline offline. Search runtime dùng `search_scope.py` → `RetrievalSystem.search_plan` → `plan_search.py` → backend với `retriever/common/candidate_filter.py`. Scope video/frame được áp dụng trước top-k, không sửa index chung và không yêu cầu build lại embedding khi đổi phạm vi. Pool ID chỉ được giải trong session; không phải tên index/dataset.
 
-Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Notebook 08 build từ NPY/map; màu 5×5 đọc JPG đã tải sẵn, giữ đúng thứ tự metadata rồi xóa JPG sau khi thành công. Không chạy kiểm tra truyền tải đọc lại toàn bộ file. Artifact-only bundle ghi `media_included=false`; host không yêu cầu JPG/video. Notebook 09 đóng gói map vào cùng đường dẫn canonical để notebook 10 nạp trực tiếp. ASR transcript rỗng vẫn cần ZIP rỗng từ notebook 07; thiếu transcript không được coi là transcript rỗng.
+Contract scope/mode, chính sách mapping và checks ở [HIERARCHICAL_SEARCH.md](HIERARCHICAL_SEARCH.md). Notebook 08 tính màu trên WebP theo thứ tự metadata. Xem [cấu hình](../notebooks/README.md). Notebook 09 đóng gói map vào cùng đường dẫn canonical để notebook 10 nạp trực tiếp. ASR transcript rỗng vẫn cần ZIP rỗng từ notebook 07; thiếu transcript không được coi là transcript rỗng.
 
 Mapping gần biên khi segment không có frame đại diện là chủ đích; không xóa fallback để chỉ giữ frame nằm trong shot.
 
@@ -277,7 +277,7 @@ Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook
 
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
 
-Map ASR có folder Drive riêng `map_asr` (ID ở catalog), được upload sau khi chuẩn bị alignment ở 08. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.
+Map ASR được tạo từ alignment và đồng bộ cùng dữ liệu lên HF. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.
 
 ## Runtime scoring và step plans
 
@@ -288,6 +288,6 @@ Notebook 00–11 now share `scripts/notebook_runtime.py` for stable workspaces,
 private Drive configuration, resolved rclone binaries, stamped environments and
 checked uploads. See `backend/notebooks/README.md` for paths and per-profile
 exceptions. Progress is rendered by `scripts/notebook_progress.py` using persistent
-notebook bars and bounded stage logs. Preparation 08 builds all artifacts; host 11
+notebook bars and bounded stage logs. Preparation 08 targets HF. Host 11
 only restores the prebuilt bundle. Reranking services may be warm on GPU 1, but
 inference happens only on an explicit rerank request.

@@ -191,6 +191,9 @@ async def lifespan(app: FastAPI):
             if parent.exists():
                 app.mount(f"/{kind}", StaticFiles(directory=str(parent)), name=f"media_{kind}")
 
+    if config.get("media_source") == "hf":
+        from src.api.hf_media import bind_media
+        bind_media(app, systems)
     yield
 
     app.state.retrieval_system = None
@@ -212,6 +215,61 @@ async def log_http_failure(request: Request, exc: StarletteHTTPException):
         logging.getLogger('ers.api').warning('%s %s status=%s detail=%s',
             request.method, request.url.path, exc.status_code, exc.detail)
     return await http_exception_handler(request, exc)
+
+
+class JsonCompression:
+    """Compress fixed-length JSON only. Streaming routes transmit every chunk immediately."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        from starlette.datastructures import Headers, MutableHeaders
+        import gzip
+
+        if scope["type"] != "http" or scope["method"] == "HEAD":
+            return await self.app(scope, receive, send)
+
+        accepts = Headers(scope=scope).get("accept-encoding", "")
+        supported = False
+        for entry in accepts.lower().split(","):
+            coding, _, params = entry.strip().partition(";")
+            if coding.strip() == "gzip":
+                try:
+                    supported = not params or float(params.partition("=")[2]) > 0
+                except ValueError:
+                    supported = False
+                break
+
+        start = None
+
+        async def respond(message):
+            nonlocal start
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if (headers.get("content-type", "").split(";")[0] == "application/json"
+                        and "content-encoding" not in headers
+                        and int(headers.get("content-length", "0")) >= 1024
+                        and "no-transform" not in headers.get("cache-control", "")):
+                    headers.add_vary_header("Accept-Encoding")
+                    if supported:
+                        start = message
+                        return
+            elif start is not None:
+                if message["type"] == "http.response.body" and not message.get("more_body"):
+                    body = await asyncio.to_thread(gzip.compress, message["body"], compresslevel=3)
+                    headers = MutableHeaders(scope=start)
+                    headers["content-encoding"] = "gzip"
+                    headers["content-length"] = str(len(body))
+                    message = dict(message, body=body)
+                await send(start)
+                start = None
+            await send(message)
+
+        await self.app(scope, receive, respond)
+
+
+app.add_middleware(JsonCompression)
 
 
 # Middleware profile + log bottleneck report cho mọi request /api/* — port
@@ -265,6 +323,8 @@ app.add_middleware(
 # Nhánh search MỚI (`/api/search/semantic`, `/temporal`, `/ocr`, `/asr`,
 # `/auto`, `/advanced`, `/models`).
 from src.api.routers.plans import router as plans_router
+from src.api.hf_media import router as media_router
+app.include_router(media_router)
 app.include_router(plans_router)
 from src.api.routers.objects import router as objects_router
 app.include_router(objects_router)

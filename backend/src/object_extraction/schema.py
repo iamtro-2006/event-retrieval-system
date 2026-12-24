@@ -55,7 +55,10 @@ def validate(document):
     for obj in objects:
         if type(obj["id"]) is not int or obj["id"] < 0:
             raise ValueError("Invalid instance ID")
-        if obj["mask"] != f"masks/{dataset}/{video}/{frame:06d}/{obj['id']}.png":
+        if "mask_index" in obj and "mask" not in obj:
+            if type(obj["mask_index"]) is not int or obj["mask_index"] < 0:
+                raise ValueError("Invalid packed mask index")
+        elif obj["mask"] != f"masks/{dataset}/{video}/{frame:06d}/{obj['id']}.png":
             raise ValueError("Mask must reference its own keyframe/instance")
         if not isinstance(obj["label"], str) or not re.fullmatch(
             r"[a-z][a-z0-9 _-]*", obj["label"]

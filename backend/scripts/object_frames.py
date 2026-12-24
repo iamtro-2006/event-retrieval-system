@@ -45,7 +45,7 @@ def cached_frame(root, dataset, video, frame):
     return True
 
 
-def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
+def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels, packed=None):
     detected = 0
     for (frame, image, started), prediction in zip(jobs, instances):
         key = int(frame["keyframe_id"])
@@ -66,8 +66,11 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
             relative = (
                 Path("masks") / dataset / video / f"{key:06d}" / f"{len(objects)}.png"
             )
-            (root / relative).parent.mkdir(parents=True, exist_ok=True)
-            Image.fromarray(mask.astype(np.uint8) * 255).save(root / relative)
+            if packed is None:
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(mask.astype(np.uint8) * 255).save(root / relative)
+            else:
+                detection["mask_index"] = packed.append(key, len(objects), mask)
             primary, colors = extract_colors(
                 rgb, mask, cfg["maximum_colors"], cfg["maximum_color_pixels"]
             )
@@ -92,11 +95,15 @@ def write_batch(root, dataset, video, jobs, instances, extractor, cfg, labels):
                 "counts": summarize(objects, labels),
             }
         )
-        output = root / "objects" / dataset / video / f"{key:06d}.json"
-        output.parent.mkdir(parents=True, exist_ok=True)
-        temporary = output.with_suffix(".partial")
-        temporary.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(output)
+        if packed is not None:
+            packed.add_frame(document)
+            output = packed.output
+        else:
+            output = root / "objects" / dataset / video / f"{key:06d}.json"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            temporary = output.with_suffix(".partial")
+            temporary.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(output)
         detected += len(objects)
         log.info(
             "%s/%06d SAVED | objects=%d filter=%.2fs colors+write=%.2fs cpu_total=%.2fs | %s",
@@ -156,10 +163,14 @@ def process_video_frames(
     extractor,
     create_extractor,
     inference_batch_size,
+    packed_masks=False,
 ):
     """No mask dedupe, color histogram or final writes until all video inference is done."""
     if inference_batch_size < 1:
         raise ValueError("inference_batch_size must be positive")
+    from scripts.drive_artifacts import PackedMasks
+
+    packed = PackedMasks(root, dataset, video) if packed_masks else None
     remaining = []
     cached = created = detected = 0
     spool = root / "object_spool" / dataset / video
@@ -167,7 +178,8 @@ def process_video_frames(
         total=len(frames), desc=f"{video} saved keyframes", position=1, unit="image"
     ) as completed:
         for frame in frames:
-            if cached_frame(root, dataset, video, frame):
+            # A packed video must be regenerated as one unit to preserve row IDs.
+            if packed is None and cached_frame(root, dataset, video, frame):
                 (spool / f"{int(frame['keyframe_id']):06d}.npz").unlink(missing_ok=True)
                 cached += 1
                 completed.update(1)
@@ -231,14 +243,17 @@ def process_video_frames(
                 extractor,
                 cfg,
                 labels,
+                packed=packed,
             )
             created += count
             detected += objects
             completed.update(count)
-            # Delete intermediates only after the final JSON and masks were written.
+            # The packed video now owns the frame data.
             path.unlink()
             del prediction, image
         if spool.exists() and not any(spool.iterdir()):
             spool.rmdir()
+        if packed is not None:
+            packed.save()
         log.info("%s CPU POSTPROCESS COMPLETE", video)
     return extractor, created, cached, detected

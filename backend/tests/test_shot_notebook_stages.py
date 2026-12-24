@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -198,6 +199,79 @@ class ShotNotebookStageTests(unittest.TestCase):
         self.assertEqual(len(list(self.data.rglob("*.mp4"))), 3)
         self.assertEqual(len(list(self.runtime.artifacts.rglob("*.zip"))), 3)
 
+    def test_parallel_upload_finishes_all_zips_before_maps_and_cleanup(self):
+        barrier = threading.Barrier(2)
+        lock = threading.Lock()
+        finished = {"zip": set(), "map": set()}
+
+        def upload(folder, path):
+            kind = "zip" if path.suffix == ".zip" else "map"
+            if kind == "map":
+                with lock:
+                    self.assertEqual(len(finished["zip"]), 2)
+            barrier.wait(timeout=5)
+            self.upload(folder, path)
+            with lock:
+                finished[kind].add(path.stem)
+
+        self.jobs = self.jobs[:2]
+        self.runtime.upload = upload
+        with patch.object(shot, "cleanup_batch", wraps=shot.cleanup_batch) as cleanup:
+            self.run_batches(upload_workers=2)
+        self.assertEqual(
+            finished, {"zip": {"00001", "00002"}, "map": {"00001", "00002"}}
+        )
+        cleanup.assert_called_once()
+        self.assertFalse(any(self.data.rglob("*.mp4")))
+
+    def test_parallel_upload_failure_keeps_cache_and_stops_before_next_phase(self):
+        for failure in ("zip", "map"):
+            with self.subTest(failure=failure):
+                self.events.clear()
+                self.failure_mode = failure
+                with patch.object(shot, "cleanup_batch") as cleanup:
+                    with self.assertRaises(RuntimeError):
+                        self.run_batches(upload_workers=4)
+                cleanup.assert_not_called()
+                if failure == "zip":
+                    self.assertFalse(any(kind == "map" for kind, _ in self.events))
+                self.assertEqual(sum(kind == "download" for kind, _ in self.events), 1)
+                self.assertTrue((self.data / "videos/V3C/00001.mp4").is_file())
+
+    def test_twenty_video_batch_keeps_a_partial_last_batch(self):
+        self.jobs = [
+            dict(video_id=f"{n:05d}", remote_path=f"{n:05d}.mp4") for n in range(1, 22)
+        ]
+        with (
+            patch.object(shot, "download_batch", side_effect=self.download),
+            patch.object(shot, "run_logged", side_effect=self.embed),
+        ):
+            shot.run_batches(
+                self.runtime,
+                "python",
+                self.data,
+                "V3C",
+                self.jobs,
+                self.roots,
+                batch_size=20,
+                upload_workers=4,
+            )
+        downloads = [videos for kind, videos in self.events if kind == "download"]
+        self.assertEqual([len(videos) for videos in downloads], [20, 1])
+        self.assertEqual(downloads[-1], ["00021"])
+
+    def test_pending_job_transport_config_overrides_copied_batch_argument(self):
+        path = self.root / "run-config.json"
+        path.write_text(json.dumps({"batch_size": 20, "upload_workers": 4}))
+        self.assertEqual(
+            shot.transfer_settings(self.root, 10, 1),
+            {"batch_size": 20, "upload_workers": 4},
+        )
+        for invalid in ({"end": 7475}, {"upload_workers": 0}, {"batch_size": True}):
+            path.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                shot.transfer_settings(self.root, 10, 1)
+
     def test_cleanup_rejects_paths_outside_cache_before_any_deletion(self):
         self.download(self.runtime, self.data, "V3C", self.jobs[:1], self.roots, 1)
         outside = self.root / "keep.zip"
@@ -291,6 +365,132 @@ class ShotNotebookStageTests(unittest.TestCase):
         spawn.assert_called_once()
         process.terminate.assert_called_once()
 
+    def test_keyframe_zip_groups_and_resume_after_failed_upload(self):
+        from scripts import embed_keyframes as kf
+
+        args = SimpleNamespace(start=8001, end=8002, transfers=1, batch_size=50, requests=16)
+        self.runtime.root = lambda dataset, key: key
+        self.runtime.downloads = self.root / "downloads"
+        for folder in (self.runtime.downloads, self.runtime.artifacts):
+            folder.mkdir()
+        calls = []
+
+        def encode(paths):
+            calls.append(len(paths))
+            vectors = np.zeros((len(paths), 1024), dtype=np.float32)
+            for path, vector in zip(paths, vectors):
+                vector[int(path.read_bytes())] = 1
+            return vectors
+
+        def transfer(runtime, folder, path, upload):
+            self.assertEqual(folder, "keyframe_embeddings" if upload else "keyframes")
+            if not upload:
+                with zipfile.ZipFile(path, "w") as archive:
+                    for n in range(19):
+                        archive.writestr(f"{n:06d}.jpg", str(n))
+                return
+            with zipfile.ZipFile(path) as archive:
+                self.assertEqual(len(archive.namelist()), 19)
+                for n in range(19):
+                    raw = archive.read(f"{path.stem}/{n:06d}.npy")
+                    self.assertEqual(np.load(io.BytesIO(raw)).argmax(), n)
+            if path.stem == "08002" and self.failure_mode == "upload":
+                raise RuntimeError("upload failed")
+
+        encoder = SimpleNamespace(encode_image_paths=encode)
+        with patch.object(kf, "transfer", side_effect=transfer):
+            self.failure_mode = "upload"
+            with self.assertRaisesRegex(RuntimeError, "upload failed"):
+                kf.batches(self.runtime, encoder, args)
+            self.assertTrue((self.runtime.artifacts / "08002.zip").exists())
+            self.failure_mode = None
+            kf.batches(self.runtime, encoder, args)
+        self.assertEqual(calls, [16, 3, 16, 3])
+        self.assertEqual((self.root / "uploaded.txt").read_text().splitlines(), ["08001", "08002"])
+        self.assertFalse(list(self.root.rglob("*.zip")))
+
+    def test_terminal_skips_mismatch_even_with_cached_outputs(self):
+        self.runtime.terminal = True
+
+        def embed(command):
+            self.embed(command)
+            if command[command.index("--start") + 1] == 1:
+                report = command[command.index("--timeline-log") + 1]
+                with report.open("a") as stream:
+                    stream.write("00002,timeline_mismatch,60,10.916,161.75\n")
+
+        self.runtime.run = embed
+        with (
+            patch.object(shot, "progress_for", return_value=Progress),
+            patch.object(shot, "download_batch", side_effect=self.download),
+        ):
+            shot.run_batches(
+                self.runtime, "python", self.data, "V3C", self.jobs, self.roots,
+                batch_size=2, upload_workers=4,
+            )
+        for kind in ("zip", "map"):
+            self.assertEqual(
+                [v for event, v in self.events if event == kind], ["00001", "00003"]
+            )
+        self.assertEqual([p.stem for p in self.data.rglob("*.mp4")], ["00002"])
+
+    def test_terminal_batches_send_four_shots_and_keep_notebook_widgets_out(self):
+        self.runtime.terminal = True
+        self.runtime.run = Mock(side_effect=self.embed)
+        with (
+            patch.object(shot, "progress_for", return_value=Progress),
+            patch.object(shot, "download_batch", side_effect=self.download),
+            patch.object(shot, "run_logged") as notebook_log,
+        ):
+            shot.run_batches(
+                self.runtime,
+                "python",
+                self.data,
+                "V3C",
+                self.jobs,
+                self.roots,
+                batch_size=2,
+                embed_workers=4,
+            )
+        notebook_log.assert_not_called()
+        for call in self.runtime.run.call_args_list:
+            command = call.args[0]
+            self.assertEqual(command[command.index("--workers") + 1], 4)
+            self.assertNotIn("--progress-json", command)
+        self.assertFalse(any(self.data.rglob("*.mp4")))
+
+    def test_terminal_model_preserves_slurm_gpu_and_allows_four_eight_frame_requests(
+        self,
+    ):
+        import httpx
+
+        self.runtime.terminal = True
+        self.runtime.env["CUDA_VISIBLE_DEVICES"] = "MIG-allocated-by-slurm"
+        process = Mock()
+        process.poll.return_value = None
+        response = Mock()
+        response.json.return_value = {"data": [{"id": shot.MODEL_ID}]}
+        with (
+            patch("httpx.get", side_effect=[httpx.ConnectError("offline"), response]),
+            patch.object(shot, "progress_for", return_value=Progress),
+            patch.object(shot, "output_for") as widgets,
+            patch.object(shot.subprocess, "Popen", return_value=process) as spawn,
+        ):
+            with shot.model_server(self.runtime, "vllm", 4):
+                pass
+        command = spawn.call_args.args[0]
+        self.assertEqual(
+            json.loads(command[command.index("--limit-mm-per-prompt") + 1]),
+            {"image": 8},
+        )
+        self.assertEqual(command[command.index("--max-num-seqs") + 1], "4")
+        self.assertEqual(
+            spawn.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"],
+            "MIG-allocated-by-slurm",
+        )
+        widgets.assert_not_called()
+        process.terminate.assert_called_once()
+
     def test_notebook_installs_into_current_python_and_compiles(self):
         notebook = json.loads(
             (BACKEND / "notebooks/03_embed_shot.ipynb").read_text(encoding="utf-8")
@@ -320,17 +520,32 @@ class ShotNotebookStageTests(unittest.TestCase):
             for cell in notebook["cells"]
             if cell["cell_type"] == "code"
         )
-        calls = [
+        tree = ast.parse(source)
+        mappings = [
             node
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "download_drive_folder"
-            and len(node.args) > 1
-            and "map_data/map_shot" in ast.unparse(node.args[1])
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "raw_sources"
+                for target in node.targets
+            )
         ]
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(ast.literal_eval(calls[0].args[0].slice), "map_shot")
+        self.assertEqual(len(mappings), 1)
+        self.assertEqual(
+            ast.literal_eval(mappings[0].value)["map_shot"],
+            ("map_data/map_shot", ".csv"),
+        )
+        downloads = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "download_selected"
+            and len(node.args) >= 4
+            and ast.unparse(node.args[0]) == "ids[source]"
+            and ast.unparse(node.args[1]) == "DATA / directory / upper"
+        ]
+        self.assertEqual(len(downloads), 1)
 
 
 if __name__ == "__main__":

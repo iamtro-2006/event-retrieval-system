@@ -1,13 +1,34 @@
 """Transport validation for explicit, typed retrieval plans."""
 
 import math
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class ObjectLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    x1: float = Field(ge=0, le=1, description="Left edge as a fraction of frame width")
+    y1: float = Field(ge=0, le=1, description="Top edge as a fraction of frame height")
+    x2: float = Field(ge=0, le=1, description="Right edge as a fraction of frame width")
+    y2: float = Field(ge=0, le=1, description="Bottom edge as a fraction of frame height")
+
+    @model_validator(mode="after")
+    def positive_area(self):
+        if self.x1 >= self.x2 or self.y1 >= self.y2:
+            raise ValueError("Object rectangle requires x1 < x2 and y1 < y2")
+        return self
+
+
+ObjectLabel = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[a-z][a-z0-9 _-]*$")]
 
 
 class ObjectCondition(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    label: str = Field(min_length=1, max_length=100, pattern=r"^[a-z][a-z0-9 _-]*$")
+    label: ObjectLabel
+    alternative_labels: list[ObjectLabel] = Field(default_factory=list, max_length=2,
+        description="OR with label. Automatically include plausible indexed names for the same target. Each label must independently meet the color and count in the same region.")
+    location: ObjectLocation | None = Field(default=None,
+        description="Count box centers in this normalized region only. Canvas turns bind locations automatically in pin order.")
     color: (
         Literal[
             "black",
@@ -35,6 +56,10 @@ class ObjectCondition(BaseModel):
 
     @model_validator(mode="after")
     def bounds(self):
+        if len({self.label, *self.alternative_labels}) != 1 + len(self.alternative_labels):
+            raise ValueError("Object labels must be distinct within a condition")
+        if self.alternative_labels and self.minimum == 0:
+            raise ValueError("For exclusions or upper bounds alone use a separate condition per label")
         if self.maximum is not None and self.maximum < self.minimum:
             raise ValueError("maximum must be at least minimum")
         return self

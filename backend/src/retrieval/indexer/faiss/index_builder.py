@@ -457,6 +457,9 @@ def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
 								faiss.normalize_L2(batch)
 							index.add(batch)
 						cache[written:written+len(batch)] = batch
+						if index_cfg.get("keyframe_format") == "webp":
+							metadata["keyframe_path"] = metadata["keyframe_path"].map(
+								lambda path: str(Path(path).with_suffix(".webp")))
 						for column in METADATA_PATH_COLUMNS:
 							metadata[column] = metadata[column].map(lambda value: portable_data_path(value, root))
 						metadata.to_csv(stream, index=False, header=written == 0)

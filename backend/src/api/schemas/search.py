@@ -50,7 +50,7 @@ class BaseSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field(..., min_length=1, description="Câu query gốc (tiếng Việt hoặc tiếng Anh).")
-    dataset: str = Field(..., pattern="^(?i:v3c|lhe)$", description="Physical dataset collection: v3c or lhe.")
+    dataset: str = Field(..., pattern="^(?i:v3c|lhe|mvk)$", description="Physical dataset collection: v3c, lhe or mvk.")
     top_k: int = Field(10, ge=1, le=500)
 
 

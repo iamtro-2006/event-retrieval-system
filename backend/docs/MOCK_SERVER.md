@@ -2,6 +2,38 @@
 
 Run `mock_server:app` on port **8001** and `npm run dev:mock -- --port 5174` in frontend. No GPU, vLLM server, Elasticsearch or corpus indexes are required. Codex CLI must be installed and signed in under the backend OS user for AI chat.
 
+## Private HF mock
+
+Use an ignored `backend/.env` with the following settings. Leave HF_TOKEN blank to use the
+signed-in HF CLI token file, or supply a private read token here only.
+
+```dotenv
+MOCK_MEDIA_SOURCE=hf
+HF_BUCKET=iamtro/video-showdown-browser-collection
+MOCK_HF_CHECKPOINT=backend/V3C/000001-000200.zip
+MOCK_VIDEO_IDS=00001,00002,00003,00004,00005
+HF_TOKEN=
+```
+
+From backend run `python -m uvicorn mock_server:app --env-file .env --host 127.0.0.1 --port 8001`.
+From frontend run `npm run dev:mock`. Check `/api/health` for `media_source=hf`.
+The trusted local mock proxies the private bucket. Keep it on loopback.
+The V3C checkpoint is cached by HF hash under ers-hf-mock in LOCALAPPDATA or ~/.cache.
+The mock frontend requests signed URLs in batches of up to 128 through /api/mock/keyframes.
+Two batches can resolve concurrently. The mock streams each signed URL as it becomes
+available and keeps expiring URLs in server memory for up to 15 minutes, stopping
+at least 60 seconds before expiry. On UI load, the HF mock preconnects to the CDN and
+warms signed URLs for samples up to 512 frames (64 concurrent, at most once per ten
+minutes). Larger catalogs resolve one URL for preconnect and the rest on demand.
+No image bytes are prefetched during this warmup. The frontend gives
+priority to the first 20 images and mounted cards, refilling each free slot immediately.
+It downloads WebP directly from HF CDN with up to 128 concurrent GETs, reusing the browser
+connection and caching up to 512 blobs. The browser negotiates HTTP/2 where available.
+If CDN access fails, images use the mock proxy. MP4 ranges and per-video NPZ come from HF. Missing media never falls back to data/.
+Object plans use checkpoint JSON and return instance PNG URLs. Explicit rerank fetches
+WebPs by ID and uses synthetic hash scores. Refine keeps the UI file attachment flow.
+Search scores and transcripts are simulated. Omit --env-file to use the local mock.
+
 ## What is shared with production
 
 The normal `/api/agent/chat`, `/api/agent/sessions/{id}`, stop and plan endpoints use `src/api/routers/plans.py`: the same `SearchPlan` validation, `RealTools`, runtime hierarchical search skill, sequential plan queue, SQLite sessions, immutable completed pools, scope resolution and NDJSON events as the real backend.
