@@ -90,7 +90,7 @@
 .search-wrapper.expanded.has-attachments .search-inner { background:var(--bg-surface); }
 .theme-light .search-wrapper.expanded.has-attachments .search-inner { background:rgba(245,247,250,.98); }
 
-.object-mask-error { position:absolute; top:32px; right:8px; z-index:3; max-width:80%; padding:3px 6px; border-radius:5px; background:#241b1be8; color:#f0aaaa; font-size:10px; pointer-events:none; }
+
 
 .main-layout.has-results:has(.result-list[aria-busy="true"]) .bottom-search-zone {
   opacity: 1;

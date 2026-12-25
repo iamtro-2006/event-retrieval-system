@@ -1,3 +1,4 @@
+import { DEFAULT_TOP_K } from "../searchDefaults.js";
 import { useCallback, useRef, useState } from "react";
 import { useVideoFilter } from "../components/VideoFilter";
 import { searchRetrieval, searchFusion, searchMultimodalRetrieval, similaritySearch, searchColorRetrieval, cancelRetrievalRequest } from "../api/retrievalAPI";
@@ -19,7 +20,7 @@ export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
   async function search({
     dataset,
     query,
-    topK = 20,
+    topK = DEFAULT_TOP_K,
     candidateMultiplier,
     useSplit = true,
     useTranslate = true,
@@ -92,7 +93,7 @@ export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
   async function searchWithFusion({
     dataset,
     query,
-    topK = 20,
+    topK = DEFAULT_TOP_K,
     candidateMultiplier,
     useSplit = true,
     useTranslate = true,
@@ -186,7 +187,7 @@ export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
     dataset,
     videoId,
     frameId,
-    topK = 20,
+    topK = DEFAULT_TOP_K,
   }) {
     const requestId = ++requestIdRef.current;
 
@@ -229,7 +230,7 @@ export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
     }
   }
 
-  async function searchByColor({ dataset, cells, topK = 20 }) {
+  async function searchByColor({ dataset, cells, topK = DEFAULT_TOP_K }) {
     if (!cells?.length) return;
     const requestId = ++requestIdRef.current;
     setLoading(true); setError("");
@@ -255,15 +256,15 @@ export function useRetrievalSearch({ onCommit, beforeCommit } = {}) {
     }
   }
 
-  const applyExternalResults = useCallback((rows, query) => {
+  const applyExternalResults = useCallback((rows, query, displayMode = "agent") => {
     requestIdRef.current += 1;
-    onCommit?.({ searchMode: "agent" });
+    onCommit?.({ searchMode: displayMode });
     setResults(rows);
     setCount(rows.length);
     setLastQuery(query);
     setLatency(null);
     setSubQueries([]);
-    setSearchMode("agent");
+    setSearchMode(displayMode);
     setError("");
     setLoading(false);
   }, [onCommit]);

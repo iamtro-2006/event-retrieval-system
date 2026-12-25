@@ -292,7 +292,7 @@ def multi_query_search(
     metadata_records: list[dict],
     queries: list[str],
     embeddings: np.ndarray,
-    top_k: int = 10,
+    top_k: int = 30,
     candidate_k: int | None = None,
     index_vectors: np.ndarray | np.memmap | None = None,
     beta: float = DEFAULT_MULTI_QUERY_BETA,
@@ -348,10 +348,10 @@ def image_similarity_search(
     metadata_records: list[dict],
     image_embedding: np.ndarray,
     image_label: str,
-    top_k: int = 20,
+    top_k: int = 30,
 ) -> pd.DataFrame:
     """Execute an image-to-image similarity search from an already-encoded query embedding."""
-    top_k = max(1, min(int(top_k), 25))
+    top_k = max(1, min(int(top_k), 500))
     scores, indices = faiss_search(index, search_lock, image_embedding, top_k, metadata_records)
     rows = []
     for rank, idx in enumerate(indices[0], 1):
@@ -457,7 +457,7 @@ class SearchPipeline:
     def multi_query_search(
         self,
         queries: list[str],
-        top_k: int = 10,
+        top_k: int = 30,
         candidate_k: int | None = None,
         query_embeddings: np.ndarray | None = None,
         model_key: str | None = None,
@@ -493,7 +493,7 @@ class SearchPipeline:
         return df
 
     def similarity_search_by_image(
-        self, image_path: str | Path, top_k: int = 20, model_key: str | None = None
+        self, image_path: str | Path, top_k: int = 30, model_key: str | None = None
     ) -> pd.DataFrame:
         index = self._resolve(model_key)
         embedding = index.encode_image(image_path)
@@ -505,7 +505,7 @@ class SearchPipeline:
         return df
 
     def similarity_search_by_frame(
-        self, video_id: str, frame_id: int, top_k: int = 20, model_key: str | None = None
+        self, video_id: str, frame_id: int, top_k: int = 30, model_key: str | None = None
     ) -> pd.DataFrame:
         """Search from an indexed frame vector without reading its image file."""
         index = self._resolve(model_key)
@@ -531,7 +531,7 @@ class SearchPipeline:
     def search(
         self,
         events: list[list[str]],
-        top_k: int = 10,
+        top_k: int = 30,
         candidate_k: int = 500,
         model_key: str | None = None,
         beta: float = DEFAULT_MULTI_QUERY_BETA,

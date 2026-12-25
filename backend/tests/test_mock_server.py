@@ -307,7 +307,7 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             video_ids = []
             calls = 0
             max_calls = 12
-            def specs(self): return []
+            def specs(self): return [{"name": "search"}]
             def execute(self, name, args):
                 self.calls += 1
                 return {"results": [{"id": "lhe:1", "dataset": "lhe"}], "count": 1}, []
@@ -343,6 +343,23 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(mock_codex, "CodexProcess", FakeClient):
             _ = [event async for event in mock_codex.stream_codex(Path("."), Tools(), "test", [])]
         self.assertNotIn("effort", FakeClient.instance.turn_params)
+
+        class EarlyStopClient(FakeClient):
+            async def rpc(self, method, params):
+                if method == "turn/start" and hasattr(self, "turn_params"):
+                    self.events = iter([
+                        {"method": "item/agentMessage/delta", "params": {"delta": "selected"}},
+                        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+                    ])
+                return await super().rpc(method, params)
+
+        tools = Tools()
+        tools.unfinished_selection = lambda: "finish"
+        with patch.object(mock_codex, "CodexProcess", EarlyStopClient):
+            events = [event async for event in mock_codex.stream_codex(Path("."), tools, "test", [])]
+        self.assertEqual(sum(bool(e.get("replace")) for e in events), 1)
+        self.assertEqual(events[-1]["text"], "selected")
+        self.assertEqual(tools.calls, 1)
 
 
 class MockVideoMappingTests(unittest.TestCase):

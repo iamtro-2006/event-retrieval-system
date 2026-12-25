@@ -32,7 +32,7 @@ def key(row):
 
 class MockObjects:
     def __init__(self, catalog, dataset):
-        if getattr(catalog, "hf", False):
+        if getattr(catalog, "s3", False):
             self.documents = catalog.documents
             return
         self.documents = {}
@@ -219,7 +219,7 @@ class MockPlanSystem:
         return df, None
 
     def rerank_results(self, query, df, image_paths=None):
-        if getattr(self.catalog, "hf", False):
+        if getattr(self.catalog, "s3", False):
             return pd.DataFrame(self.catalog.rerank(query, df.to_dict("records")))
         rows, scores = self.orchestrator.mapped_search.visual_scores(df.to_dict('records'), ['rerank:' + query], image_paths=image_paths)
         return pd.DataFrame([dict(rows[i], rerank_score=float(scores[i]), rerank_status='completed', rank=rank)
@@ -239,14 +239,7 @@ def execute_mock_plan(plan, system, paths, video_ids=None, session=None, image_p
         conditions = plan.object_conditions or result.get('matched_object_conditions') or []
         doc = system.objects.documents.get(key(result))
         if conditions and doc:
-            objects = []
-            for obj in matching_instances(doc['objects'], conditions, doc.get('image_size')):
-                relative = f"{system.dataset.upper()}/{result['video_id']}/{int(result['frame_id']):06d}/{obj['id']}.png"
-                if getattr(system.catalog, "hf", False):
-                    if obj.get("mask_url"):
-                        objects.append(dict(obj))
-                elif (system.catalog.root / 'masks' / relative).is_file():
-                    objects.append(dict(obj, mask_rel_path=relative, mask_url='/masks/' + relative))
+            objects = matching_instances(doc['objects'], conditions, doc.get('image_size'))
             if objects:
                 result['mask_annotations'] = dict(mock=True, image_size=doc['image_size'], objects=objects)
         result['mock'] = True

@@ -38,6 +38,8 @@ def source(dataset, key, rclone='rclone', config=None, remote=None, create=False
     if not matches and create:
         subprocess.run([*command, 'mkdir', remote + name], check=True)
         matches = find()
+    if not matches:
+        raise FileNotFoundError(f'Missing Drive folder {name} under {dataset}')
     if len(matches) != 1:
         raise RuntimeError(f'Expected exactly one {name} under {dataset} root; run its extraction notebook first')
     # Cache only IDs returned by Drive, never guessed folder IDs.

@@ -10,6 +10,10 @@ export function toolTitle(name) {
     register_plans: 'Planning search strategies',
     run_next_plan: 'Finding and selecting results',
     search: 'Finding matching scenes',
+    shortlist: 'Đang chọn ứng viên từ các nhánh',
+    overview: 'Reviewing candidate images',
+    surrounding: 'Đang kiểm tra các ảnh trước và sau',
+    inspect: 'Checking visual details',
     similarity_search: 'Finding similar scenes',
     present_results: 'Preparing results',
   }[name] || 'Processing request';
@@ -33,6 +37,7 @@ export function planStatus(status) {
 
 export function phaseTitle(message) {
   const text = String(message || '');
+  if (text.startsWith('Đang ')) return text;
   if (/connect|prepar|start/i.test(text)) return 'Processing request';
   if (/complet|done/i.test(text)) return 'Completed';
   if (/stop|cancel/i.test(text)) return 'Stopped';

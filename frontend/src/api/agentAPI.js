@@ -10,7 +10,7 @@ export async function getAgentStatus(signal) {
 }
 
 // A POST stream permits structured inputs and cancellation without exposing auth.
-export async function streamAgentChat(payload, { signal, onEvent }) {
+export async function streamAgentChat(payload, { signal, onEvent, onReferences }) {
   if (payload.context_frame_ids?.length) {
     const frames = payload.context_frame_ids.map((identifier) => {
       const split = identifier.lastIndexOf("_");
@@ -25,6 +25,7 @@ export async function streamAgentChat(payload, { signal, onEvent }) {
       reader.onerror = () => reject(new Error("Cannot read reference image"));
       reader.readAsDataURL(image);
     })));
+    onReferences?.(contextImages);
     payload = { ...payload, context_frame_images: contextImages };
   }
   const response = await fetch(`${BASE}/api/agent/chat`, {

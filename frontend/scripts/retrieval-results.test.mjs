@@ -83,7 +83,7 @@ test('only returned mask annotations are normalized; sequence children never inh
     ] },
   ], 'v3c');
   assert.equal(results[0].mask_annotations.objects.length, 2);
-  assert.match(results[0].mask_annotations.objects[0].mask_url, /^http:\/\/127\.0\.0\.1:8000\/api\/object-masks\//);
+  assert.deepEqual(results[0].mask_annotations.objects[0].bbox, [1,2,20,30]);
   assert.equal(results[1].mask_annotations, null);
   assert.equal(results[2].matched_sequence[1].mask_annotations, null);
   assert.equal(countMaskFrames(results), 1);
@@ -116,12 +116,14 @@ test('mask transport accepts PNGs, bypasses ngrok and rejects HTML without cachi
   }
 });
 
-test('mask overlays can be supplied without bounding boxes', async () => {
+test('boxes need no mask and invalid geometry is ignored', async () => {
   const { normalizeMaskAnnotations } = await import('../src/api/retrievalAPI.js');
   const result = normalizeMaskAnnotations({image_size:{width:16,height:16},objects:[
+    {id:1,label:'car',bbox:[1,2,9,10]},
+    {id:2,bbox:[1,2,0,3]},
     {id:0,label:'car',mask_url:'/api/object-masks/v3c/00001/3/0'},
   ]},'v3c');
-  assert.equal(result.objects.length,1);
+  assert.deepEqual(result.objects.map(o => o.id), [1]);
 });
 
 
@@ -165,14 +167,25 @@ test('frame uploads retain the bypass header for ngrok media hosts', async (t) =
   assert.equal(images[0].type, 'image/jpeg');
 });
 
-test('HF sends available images before the URL batch ends and releases failed requests', async () => {
+function mockImage(t) {
+  const original = globalThis.Image;
+  globalThis.Image = class {
+    set src(url) {
+      fetch(url, {priority: this.fetchPriority}).then(res => res.ok ? this.onload() : this.onerror());
+    }
+  };
+  t.after(() => { globalThis.Image = original; });
+}
+
+test('S3 sends available images before the URL batch ends and releases failed requests', async (t) => {
+  mockImage(t);
   const { getImage } = await import('../src/api/mediaUrls.js');
   const original = globalThis.fetch;
   const encoder = new TextEncoder();
   let stream;
   let calls = 0;
   globalThis.fetch = async url => {
-    if (url.endsWith('/api/mock/keyframes')) {
+    if (url.endsWith('/api/media/keyframes')) {
       return new Response(new ReadableStream({ start(c) {
         stream = c;
         c.enqueue(encoder.encode('[1,"https://cdn.test/a"]\n[0,'));
@@ -185,22 +198,23 @@ test('HF sends available images before the URL batch ends and releases failed re
     const first = getImage('/first.webp');
     const second = getImage('/second.webp');
     assert.equal(getImage('/second.webp'), second);
-    assert.equal((await second).size, 4);
+    assert.equal(await second, 'https://cdn.test/a');
     stream.enqueue(encoder.encode('null]\n'));
     stream.close();
     assert.equal(await first, null);
-    assert.equal((await getImage('/second.webp')).size, 4);
+    assert.equal(await getImage('/second.webp'), 'https://cdn.test/a');
     assert.equal(calls, 1);
   } finally { globalThis.fetch = original; }
 });
 
-test('HF fills free GET slots without waiting for the slowest image', async () => {
+test('S3 fills free GET slots without waiting for the slowest image', async (t) => {
+  mockImage(t);
   const { getImage } = await import('../src/api/mediaUrls.js');
   const original = globalThis.fetch;
   let active = 0, peak = 0, batches = 0, done = 0, release;
   const slow = new Promise(resolve => { release = resolve; });
   globalThis.fetch = async (url, options) => {
-    if (url.endsWith('/api/mock/keyframes')) {
+    if (url.endsWith('/api/media/keyframes')) {
       batches++;
       return Response.json(JSON.parse(options.body).map(path => 'https://cdn.test/' + path));
     }
@@ -215,18 +229,18 @@ test('HF fills free GET slots without waiting for the slowest image', async () =
     const jobs = Array.from({length: 200}, (_, i) => getImage('/' + i + '.webp'));
     await Promise.all(jobs.slice(1));
     assert.equal(done, 199);
-    assert.equal(peak, 128);
+    assert.equal(peak, 36);
     assert.equal(batches, 2);
     release();
     await jobs[0];
   } finally { release(); globalThis.fetch = original; }
 });
 
-test('HF host sends only indexed candidates and preserves displayed URLs', async (t) => {
+test('S3 host sends only indexed candidates and preserves displayed URLs', async (t) => {
   const { setMediaSource, resolveMediaUrl } = await import('../src/api/mediaUrls.js');
   const previous = globalThis.fetch;
   t.after(() => { globalThis.fetch = previous; setMediaSource({}); });
-  setMediaSource({ media_source: 'hf' });
+  setMediaSource({ media_source: 's3' });
   const image_url = resolveMediaUrl('v3c', 'keyframes', '00001/000003.jpg');
   assert.ok(image_url.endsWith('/api/media/keyframes/V3C/00001/000003.webp'));
   globalThis.fetch = async (url, { body }) => {
@@ -240,11 +254,12 @@ test('HF host sends only indexed candidates and preserves displayed URLs', async
   assert.equal(result.results[0].image_url, image_url);
 });
 
-test('HF starts streaming keyframe URLs before rendering the grid', async (t) => {
+test('S3 starts streaming keyframe URLs before rendering the grid', async (t) => {
+  mockImage(t);
   const { setMediaSource, getImage } = await import('../src/api/mediaUrls.js');
   const previous = globalThis.fetch;
   t.after(() => { globalThis.fetch = previous; setMediaSource({}); });
-  setMediaSource({ media_source: 'hf' });
+  setMediaSource({ media_source: 's3' });
   const calls = [];
   let stream;
   globalThis.fetch = async (url, options) => {

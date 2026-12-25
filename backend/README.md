@@ -6,9 +6,9 @@ FastAPI phục vụ tìm kiếm video theo nội dung hình ảnh (semantic), ch
 
 ## Điểm vào và cấu hình
 
-- `src/api/main.py` tạo ASGI `app`, nạp `CONFIG_PATH` (mặc định `configs/app.yaml`) trong lifespan, tạo `RetrievalSystem` riêng cho V3C và LHE rồi lưu vào `app.state`. `main.py` ở gốc backend re-export cùng app.
+- `src/api/main.py` tạo ASGI `app`, nạp `CONFIG_PATH` (mặc định `configs/app.yaml`) trong lifespan, tạo `RetrievalSystem` riêng cho V3C, LHE và MVK rồi lưu vào `app.state`. `main.py` ở gốc backend re-export cùng app.
 - `configs/app.yaml` định nghĩa dataset, model semantic đang bật, index, media roots và tính năng runtime. `configs/ocr_extraction.yaml` và `configs/asr_extraction.yaml` được nạp cho OCR/ASR lúc chạy; `embeddings.yaml`, `indexing.yaml`, `kf_extraction.yaml` phục vụ pipeline offline.
-- Media local được xếp theo loại và dataset: `../data/keyframes/{V3C,LHE}/`, `../data/videos/{V3C,LHE}/`, `../data/map_data/map_keyframe/{V3C,LHE}/`. API phục vụ các root này qua `/keyframes`, `/videos`, `/mapkeyframes` khi thư mục tồn tại lúc khởi động. Frontend có thể trỏ mỗi loại media sang host riêng.
+- Media local được xếp theo loại và dataset: `../data/keyframes/{V3C,LHE,MVK}/`, `../data/videos/{V3C,LHE,MVK}/`, `../data/map_data/map_keyframe/{V3C,LHE,MVK}/`. API phục vụ các root này qua `/keyframes`, `/videos`, `/mapkeyframes` khi thư mục tồn tại lúc khởi động. Frontend có thể trỏ mỗi loại media sang host riêng.
 - Một model chỉ dùng được khi `enabled`, checkpoint và index tương ứng đều sẵn sàng. API có thể khởi động khi thiếu model/index, nhưng endpoint tìm kiếm của dataset không build được sẽ trả 503. OCR/ASR phụ thuộc Elasticsearch và có thể vắng mặt.
 - `Qwen/Qwen3-VL-Embedding-2B` là model semantic ảnh/text duy nhất của cả V3C và LHE, dùng vLLM qua server riêng. Model trả native 2048 chiều; adapter dùng chung lấy 1024 chiều đầu rồi normalize lại cho text/ảnh. Mỗi dataset có FAISS/cache 1024 chiều riêng. Chuyển file 2048 cũ và build lại index/cache trước khi dùng backend mới; xem [pipeline](docs/PIPELINE_GUIDE.md). OCR dùng pipeline khác.
 
@@ -26,7 +26,7 @@ python -m uvicorn src.api.main:app --reload --port 8000
 
 vLLM không nằm trong `requirements.txt`: chạy server bằng môi trường Linux/Python 3.12 riêng với `requirements-vllm.txt`. Backend chỉ cần `httpx` đã có trong requirements để gọi server. Nhờ đó vLLM tự chọn bộ PyTorch/CUDA phù hợp mà không ép thay các pin của backend. Cách chạy và chọn engine ở [PIPELINE_GUIDE.md](docs/PIPELINE_GUIDE.md).
 
-Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh HF qua HTTP/2 với tối đa 128 yêu cầu đồng thời. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
+Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh qua S3 GetObject với tối đa 48 worker. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
 
 `GET /api/health` kiểm tra trạng thái; `/docs` hiển thị OpenAPI. `docker-compose.yaml` khai báo Elasticsearch và Kibana cho chức năng cần Elasticsearch; không khởi chạy API.
 
@@ -94,6 +94,6 @@ contract ở `src/api/legacy/video_keyframes.py`; serializer media hiện có v�
 đường dẫn tương đối theo root dataset. Không đọc CSV ở FE và không sửa thuật toán
 retrieval. Mock có cùng contract, dùng CSV dưới `MOCK_DATA_ROOT` khi có mapping.
 
-[Notebook 08](notebooks/08_build_backend.ipynb) chuẩn bị dữ liệu và index trên HF Bucket. [Host 11](notebooks/11_host_hierarchical.ipynb) hiện chỉ nhận bundle ZIP cũ. Xem [cách nối range](notebooks/README.md#08--drive--hugging-face).
+[Notebook 08](notebooks/08_build_backend.ipynb) chuẩn bị dữ liệu và index trên S3. [Host 11](notebooks/11_host_hierarchical.ipynb) nhận ZIP checkpoint từ S3. Xem [cách nối range](notebooks/README.md#08--drive--hugging-face).
 
 Agent plan mới dùng `mode=pipeline` với các bước độc lập và hướng top_down/bottom_up. Scoring [0,1], context thiếu .1, exponential pooling riêng nguồn; xem contract HIERARCHICAL_SEARCH.md. Không đổi format vector hay yêu cầu encode lại corpus.

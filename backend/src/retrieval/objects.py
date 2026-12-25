@@ -185,9 +185,12 @@ class ObjectStore:
     def __init__(self, dataset, root):
         from src.retrieval.indexer.elasticsearch.client import ElasticsearchService
         self.dataset, self.root = dataset, Path(root)
+        self.enabled = True
         self.es = ElasticsearchService('localhost', 9200, f'objects_{dataset.lower()}')
 
     def available(self):
+        if not self.enabled:
+            return False
         try:
             return self.es.index_exists() and self.es.count() > 0
         except Exception:
@@ -278,10 +281,7 @@ class ObjectStore:
             return None
         document = json.loads(path.read_text(encoding='utf-8'))
         if conditions is not None:
-            base = (self.root / 'masks').resolve()
-            document['objects'] = [obj for obj in matching_instances(document['objects'], conditions, document.get('image_size'))
-                if (self.root / obj['mask']).resolve().is_relative_to(base)
-                and (self.root / obj['mask']).is_file()]
+            document['objects'] = matching_instances(document['objects'], conditions, document.get('image_size'))
         return document
 
     def mask_path(self, video, frame, instance):

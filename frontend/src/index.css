@@ -3399,8 +3399,11 @@ img {
   transition: transform 520ms var(--spring), filter 220ms ease;
 }
 
+.temporal-frame-card .object-overlay { transition: transform 520ms var(--spring); }
+
 .temporal-flat-frame-card:hover img,
-.temporal-frame-card:hover img {
+.temporal-frame-card:hover img,
+.temporal-frame-card:hover .object-overlay {
   transform: scale(1.045);
 }
 

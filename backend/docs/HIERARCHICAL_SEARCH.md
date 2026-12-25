@@ -56,9 +56,11 @@ count and rectangle before top-k. Counts across labels are never added. An exact
 request stays exact. For minimum zero use individual exclusions instead of OR.
 The same rule applies in direct plans and pipeline steps, without rebuilding indexes.
 
-## HF checkpoint format 2
+## S3 checkpoint format 2
 
-Notebook 08 builds from per-video `objects/<DATASET>/<video>.json`. Each six-digit frame key stores image_size, objects and sparse counts. Bboxes stay in pixel xyxy. The indexer joins the matching map_keyframe CSV before indexing and the location predicate normalizes the center at query time. A mismatched map or missing size stops publication. Notebook 11 reads mask_index from the video JSON and serves a PNG from the matching video NPZ on demand. Leave VITE_MASKS_BASE_URL unset for this endpoint. Spatial color grids are absent in these checkpoints. Object color filters still use primary_color. The legacy layout remains supported separately.
+Default final top_k is 30 across modes. Explicit counts remain subject to the configured limit. The UI prioritizes the first 30 distinct keyframes. Retrieval budgets are separate.
+
+Notebook 08 builds from per-video `objects/<DATASET>/<video>.json`. Each six-digit frame key stores image_size, objects and sparse counts. Bboxes stay in pixel xyxy. The indexer joins the matching map_keyframe CSV before indexing and the location predicate normalizes the center at query time. A mismatched map or missing size stops publication. The API returns matched boxes and image_size. Notebook 11 signs indexed S3 WebP and MP4 keys. NPZ stays on Drive. Spatial color grids are absent in these checkpoints. Object color filters still use primary_color. The legacy layout remains supported separately.
 
 ## Canonical data
 
@@ -112,7 +114,7 @@ POST /api/search/plan executes the same pipeline as agent tools. Scope resolutio
 
 parent_pool_id is lineage only; scope_pool_id chooses the scope pool. Pool references must belong to the current session/dataset. Manual endpoints reject pool references. A selected pool is context only. Empty intersections short-circuit; never fall back to global search. Filter candidates before top-k.
 
-Plans support object_conditions for object/semantic/hierarchical modes. list_capabilities exposes object_search.labels from the indexed processed vocabulary; use those exact labels. Each condition has label, optional color, minimum (default 1), maximum (optional). Conditions are ANDed. Exact zero requires a processed label, not missing extraction. Object filters exhaust matching ES identities, intersect scope and restrict visual candidates before recall/top-k. Object-only results use stable identity order; their uniform score is not a model confidence.
+Plans support object_conditions for object/semantic/hierarchical modes. The injected capabilities context exposes object_labels from the indexed processed vocabulary; use those exact labels. Each condition has label, optional color, minimum (default 1), maximum (optional). Conditions are ANDed. Exact zero requires a processed label, not missing extraction. Object filters exhaust matching ES identities, intersect scope and restrict visual candidates before recall/top-k. Object-only results use stable identity order; their uniform score is not a model confidence.
 
 Examples:
 
@@ -130,13 +132,13 @@ Top-down source weights select segment candidates; final score is visual. Bottom
 
 The host supplies configs/qwen3_vl_reranker.jinja alongside the classifier overrides, following the [vLLM scoring example](https://docs.vllm.ai/en/latest/examples/pooling/score/).
 
-Notebook 11 prepares images in RAM with four OpenCV workers, preserving aspect ratio up to 448 pixels on the long side and encoding JPEG at quality 95. For HF reranking, one persistent curl_cffi session requests Hub resolve URLs with HTTP/2, follows redirects and limits concurrency to 128. As images arrive, up to two 32-image scoring requests run concurrently. Missing scores or failed downloads preserve the entire original order. Timings depend on network and accelerator.
+Notebook 11 prepares images in RAM with four OpenCV workers, preserving aspect ratio up to 448 pixels on the long side and encoding JPEG at quality 95. The S3 reranker uses a shared regional GetObject connection pool with 48 workers. As images arrive, up to two 32-image scoring requests run concurrently. Missing scores or failed downloads preserve the entire original order. Timings depend on network and accelerator.
 
 API clients accepting gzip receive compressed fixed-size JSON responses from 1 KiB at level 3. The browser starts resolving media as soon as search results are normalized and downloads WebP as each signed URL arrives. NDJSON and agent streams bypass compression.
 
 Reranking preserves every retrieved candidate and retrieval_score; rerank_score and rank are separate. On missing images, invalid scores or timeout the entire original order is returned with rerank_status=fallback. Sequence reranking is not enabled. Exact constraints and scope are not relaxed. Explicit top_k is honored up to the configured limit; no confidence threshold discards candidates.
 
-GET /api/objects/<dataset>/<video>/<frame> returns one object document and mask_url fields. GET /api/object-masks/<dataset>/<video>/<frame>/<instance> serves an existing mask constrained to data/masks. Object-conditioned plans automatically attach mask_annotations to each result with available matching masks, independently of the legacy show_masks hint. Only instances matching the filtered labels/primary colors are included; zero-count predicates add no instances. PNG bytes load only when the user enables the single global results toggle. The agent does not inspect pixels. The frontend labels synthetic annotation previews MOCK. Missing annotations return 404 rather than fabricated evidence.
+Object-conditioned plans use the existing mask_annotations field for image_size and matching instances with pixel xyxy bounding boxes. The client draws SVG rectangles without fetching masks. Only matching labels and primary colors are included. Zero-count predicates add no instances. Notebook 08 defaults to UPLOAD_MASKS=False. The separate GET /api/objects/<dataset>/<video>/<frame> and GET /api/object-masks/<dataset>/<video>/<frame>/<instance> endpoints remain available for legacy clients with mask storage. The agent does not inspect pixels.
 
 ## Explicit step pipelines
 
@@ -227,9 +229,9 @@ python -m scripts.ocr.index.run --dataset v3c --recreate
 python -m scripts.build_object_index --dataset v3c --data-root ../data --recreate
 ~~~
 
-Notebook 08 prepares an HF bucket on CPU. It can upload media independently or rebuild a single index over previous HF inputs and new Drive inputs. Visual, shot and ASR FAISS, FP32 caches, maps, 5×5 colors and the Elasticsearch snapshot are produced offline. See [notebook configuration](../notebooks/README.md). Notebook 11 still restores the previous ZIP format. It does not build indexes at startup or consume the new HF layout yet.
+Notebook 08 publishes WebP and MP4 separately from FAISS, metadata, mappings and Elasticsearch checkpoints. Notebook 11 downloads one ZIP per dataset. See [notebook configuration](../notebooks/README.md).
 
-Notebook 11 supports Colab L4 (both models on GPU 0) and Kaggle dual GPU (embedding on 0, reranking on 1). The HF host advertises media_source=hf through /api/config. The browser exchanges indexed paths for temporary CDN links. Explicit /api/rerank takes a multipart payload with video and frame IDs, without candidate files. Agent rerank uses the same host provider. Both fetch WebP by indexed identity, submit bounded scoring chunks and restore candidate order before stable ranking. Any missing score or fetch failure preserves the entire original pool. User query images still use the existing upload endpoints.
+Notebook 11 supports Colab L4 (both models on GPU 0) and Kaggle dual GPU (embedding on 0, reranking on 1). The S3 host advertises media_source=s3 through /api/config. The browser exchanges indexed paths for temporary signed S3 links. Explicit /api/rerank takes a multipart payload with video and frame IDs, without candidate files. Agent rerank uses the same host provider. Both fetch WebP by indexed identity, submit bounded scoring chunks and restore candidate order before stable ranking. Any missing score or fetch failure preserves the entire original pool. User query images still use the existing upload endpoints.
 
 ### Local media mode
 
@@ -430,3 +432,14 @@ comes from the search API, but PNG bytes can come entirely from the media host.
 The overlay renders segmentation pixels without a bounding-box substitute.
 The prebuilt bundle and object ZIP already include canonical `data/masks/` files;
 hosting those files locally requires downloading the matching mask artifacts.
+## Partial checkpoints
+
+Notebook 08 records independent keyframe, shot, asr, ocr and object coverage for each dataset. The visual frame registry requires matching keyframe vectors and a keyframe map. Other inputs can cover disjoint subsets. Missing sources never expand a candidate scope. The existing scoring policy still applies to missing context.
+
+The agent context supplies coverage per source with a video count, up to 20 inclusive catalog ranges and a truncated flag. An empty coverage object indicates a legacy checkpoint with unknown detail. MVK ranges use catalog positions.
+
+## Codex search turns
+
+Fast exposes only search and allows one validated batch. Deep on S3 can request up to three numbered overview grids per turn across completed pools. Each page contains 30 ranks. pages defaults to [1], and [1,2,3] reviews up to 90 existing candidates together in one tool-free vision turn. The planner receives observations and identity mappings only. One additional inspect call can review up to six ranks. Deep also permits one surrounding review of 1–6 ranked centers from a completed session pool or indexed references. Radius 1–5 counts actual adjacent keyframes per video (default 3). Overlapping windows deduplicate. Tile numbers identify observations only and do not expand the selected pool. Local mock uses the catalog for review. Deep can choose similarity, complementary retrieval or pipeline reranking of loaded frame pools without a separate user prompt when reranking is available. It permits three plans and nine tool calls total. Deep shortlist appends ordered pool/rank references or replaces the full selection. Only completed current branches and the selected feedback pool qualify. Deduplicate by video and pictured frame. Project each pick from canonical metadata, preserving source ranks separately. Source pools retain full sequences. The final_picks display has an independent grid preference. Chat shows the first three frames and links back to the selection. Explain the distinguishing visual evidence naturally, updating users when the next action changes. Publish the selection as a completed session pool separate from retrieval modes. The UI selects it for follow-up analysis, scoped refinement or another Deep turn. Analysis alone creates no new pool. Preview the first nonempty branch while Deep works. If a turn ends with candidates but no selection, continue once in the same thread for review and selection only, within the tool budget. Never promote preliminary hits automatically. Each tier requires credible evidence of the core scene. Incidental object overlap alone does not qualify. Group picks by potential (strong, plausible by default, weak), preserving order within each tier. Upgrade duplicates across branches and apply the limit after sorting. When candidates exist, empty selections require empty_reason=unrelated or strict_only. Explicit filters still apply. Without a review media provider the current turn uses Fast. Each pool belongs to its original session and scope. Independent direct plans use up to two workers. Pipelines execute serially. The browser receives plans and individual pool events as each finishes. Chat history retains reference thumbnails, excluded from the planner input.
+Agent search batches use `label` for plan titles. The batch decoder accepts `name` as an alias and rejects conflicting titles.
+

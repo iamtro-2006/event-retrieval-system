@@ -18,7 +18,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, ConfigDict, Field
 from src.api.legacy.video_keyframes import finite_number
 
-DATASETS = ("v3c", "lhe")
+DATASETS = ("v3c", "lhe", "mvk")
 MODEL = "qwen3-vl-embedding-2b"
 MODES = ("semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity")
 
@@ -34,7 +34,7 @@ class CapabilitiesArgs(ToolArgs):
 class SearchArgs(ToolArgs):
     query: str = Field(min_length=1, max_length=4000)
     mode: Literal["semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
-    top_k: int = Field(default=12, ge=1, le=100)
+    top_k: int = Field(default=30, ge=1, le=100)
 
 
 class InspectArgs(ToolArgs):
@@ -50,7 +50,7 @@ class SurroundArgs(ToolArgs):
 class SimilarArgs(ToolArgs):
     video_id: str = Field(min_length=1, max_length=200)
     frame_id: int = Field(ge=0)
-    top_k: int = Field(default=12, ge=1, le=100)
+    top_k: int = Field(default=30, ge=1, le=100)
 
 
 class PresentArgs(ToolArgs):
@@ -89,7 +89,7 @@ class MockCatalog:
         self.video_ids_filter = set(video_ids or [])
         self.datasets = tuple(DATASETS if datasets is None else datasets)
         if not self.datasets or set(self.datasets) - set(DATASETS):
-            raise ValueError("Mock datasets must be v3c and/or lhe")
+            raise ValueError("Mock datasets must be v3c, lhe or mvk")
         self.frames: dict[str, list[dict]] = {key: [] for key in DATASETS}
         self.by_id: dict[str, dict] = {}
         self.by_video: dict[tuple[str, str], list[dict]] = {}
@@ -150,9 +150,12 @@ class MockCatalog:
             rows.sort(key=lambda item: (item["frame_id"], item["id"]))
 
     def _video_timing(self, dataset, video_id):
-        folder = self.root / "map_keyframes" / dataset.upper()
-        path = folder / f"{video_id}.csv"
-        if not path.is_file() or not path.resolve().is_relative_to(folder.resolve()):
+        for directory in ("map_data/map_keyframe", "map_keyframes"):
+            folder = (self.root / directory / dataset.upper()).resolve()
+            path = folder / f"{video_id}.csv"
+            if path.is_file() and path.resolve().is_relative_to(folder):
+                break
+        else:
             return {}
         timings = {}
         with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -197,7 +200,7 @@ class MockCatalog:
             rows.append(dict(row))
         return rows
 
-    def search(self, dataset, query="", mode="semantic", top_k=20, model_key=MODEL, video_ids=None):
+    def search(self, dataset, query="", mode="semantic", top_k=30, model_key=MODEL, video_ids=None):
         rows = self.frames[dataset]
         if video_ids:
             allowed = set(video_ids)
@@ -256,15 +259,14 @@ class MockCatalog:
                     for idx, item in enumerate(sequence)
                 ]
             results.append(result)
-        if not getattr(self, "hf", False) and query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
+        if not getattr(self, "s3", False) and query.strip() == 'mock:two-red-cars' and mode in ('semantic', 'hierarchical', 'auto'):
             # Explicit synthetic UI fixture, not detector evidence.
             for result in results[::2]:
                 result['mask_annotations'] = {'mock': True, 'image_size': {'width': 1000, 'height': 600}, 'objects': []}
                 for instance, x in enumerate((120, 560)):
-                    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="black"/><rect x="{x}" y="180" width="280" height="250" rx="30" fill="white"/></svg>'
                     result['mask_annotations']['objects'].append({'id':instance,'label':'car','primary_color':'red',
-                        'bbox':[x,180,x+280,430], 'mask_url':'data:image/svg+xml,'+quote(svg)})
-        if not getattr(self, "hf", False) and query.strip().startswith('mock:masks:'):
+                        'bbox':[x,180,x+280,430]})
+        if not getattr(self, "s3", False) and query.strip().startswith('mock:masks:'):
             label = query.strip().split(':', 2)[2].strip().lower()
             for result in results:
                 video, frame = result['video_id'], int(result['frame_id'])
@@ -274,10 +276,8 @@ class MockCatalog:
                 document = json.loads(path.read_text(encoding='utf-8'))
                 objects = []
                 for obj in document.get('objects', []):
-                    relative = f"{dataset.upper()}/{video}/{frame:06d}/{obj['id']}.png"
-                    if obj['label'] == label and (self.root/'masks'/relative).is_file():
-                        objects.append({**{key: obj[key] for key in ('id','label','primary_color','bbox','score')},
-                                        'mask_rel_path': relative, 'mask_url': '/masks/'+relative})
+                    if obj['label'] == label and obj.get('bbox'):
+                        objects.append({key: obj[key] for key in ('id','label','primary_color','bbox','score')})
                 if objects:
                     result['mask_annotations'] = {'mock': True, 'image_size': document['image_size'], 'objects': objects}
         return {"mock": True, "query": query, "original_query": query, "mode": mode,
@@ -289,6 +289,14 @@ class MockCatalog:
         rows = self.by_video[(dataset, video_id)]
         index = next(i for i, row in enumerate(rows) if row["id"] == center["id"])
         return [dict(row) for row in rows[max(0, index - radius):index + radius + 1]]
+
+    def batches(self, dataset, frames):
+        for index, frame in enumerate(frames):
+            row = self.find(dataset, frame["video_id"], frame["keyframe_id"])
+            path = Path(row["keyframe_path"]).resolve()
+            if not path.is_relative_to((self.root / "keyframes" / dataset.upper()).resolve()):
+                raise ValueError("Image is outside selected dataset")
+            yield [index], [path.read_bytes()]
 
     def image_content(self, row):
         from PIL import Image, ImageOps

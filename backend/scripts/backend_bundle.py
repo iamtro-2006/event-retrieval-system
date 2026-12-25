@@ -241,7 +241,15 @@ def prepare_embeddings(root, ranges, sources):
     return summary
 
 
-def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
+def checkpoint_ids(dataset, start, end, excluded=None):
+    ids = video_ids(dataset, start, end)
+    skipped = set((excluded or {}).get(dataset, []))
+    if not skipped.issubset(ids) or len(skipped) == len(ids):
+        raise ValueError(f"Invalid exclusions for {dataset} {start}-{end}")
+    return [video for video in ids if video not in skipped]
+
+
+def build_indexes(root, ranges, sources, *, build_color=True, verify=True, excluded=None, visual_ids=None):
     """CPU only: all embeddings are existing NPY inputs; no model server."""
     from src.retrieval.indexer.faiss.index_builder import build_faiss_artifacts
     from src.color_retrieval.extraction import extract_metadata
@@ -260,17 +268,18 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
         }
         if not build_color and not verify:
             index_cfg["keyframe_format"] = "webp"
-        build_faiss_artifacts(
-            root / VECTOR_ROOT / "keyframe",
-            root / "keyframes",
-            root / "map_data/map_keyframe",
-            visual_folder(root, dataset),
-            index_cfg,
-            collection=dataset,
-            source_groups=[dataset.upper()],
-            video_ids=video_ids(dataset, start, end),
-            backend_root=root.parent / "backend",
-        )
+        if visual_ids is None or visual_ids:
+            build_faiss_artifacts(
+                root / VECTOR_ROOT / "keyframe",
+                root / "keyframes",
+                root / "map_data/map_keyframe",
+                visual_folder(root, dataset),
+                index_cfg,
+                collection=dataset,
+                source_groups=[dataset.upper()],
+                video_ids=visual_ids or checkpoint_ids(dataset, start, end, excluded),
+                backend_root=root.parent / "backend",
+            )
         if build_color:
             color = extract_metadata(
                 visual_folder(root, dataset) / "metadata.csv",
@@ -279,6 +288,8 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
             )
             if color["failures"]:
                 raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
+        if not sources:
+            continue
         subprocess.run(
             [
                 sys.executable,
@@ -301,7 +312,7 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True):
         validate_indexes(root, ranges, sources)
 
 
-def validate_indexes(root, ranges, sources, *, color=True):
+def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
     from src.retrieval.hierarchical import SegmentIndex
     from src.retrieval.segment_data import load_indexable_segments
 
@@ -346,6 +357,8 @@ def validate_indexes(root, ranges, sources, *, color=True):
             cache._mmap.close()
         del index
         for source in sources:
+            if coverage is not None and not coverage[source]:
+                continue
             if not color and source == "asr" and not load_indexable_segments(root, dataset, source):
                 continue
             segment = SegmentIndex(root, dataset, source)
@@ -353,6 +366,7 @@ def validate_indexes(root, ranges, sources, *, color=True):
                 if source == "shot":
                     expected_frames = {
                         (str(row["video_id"]), int(row["keyframe_id"])) for row in rows
+                        if coverage is None or row["video_id"] in coverage["shot"]
                     }
                     missing = expected_frames - set(segment.maps.reverse)
                     if missing:
@@ -362,7 +376,7 @@ def validate_indexes(root, ranges, sources, *, color=True):
                 if len(segment.records) != len(
                     load_indexable_segments(root, dataset, source)
                 ):
-                    if source != "asr":
+                    if source != "asr" or coverage is not None:
                         raise ValueError(
                             f"{source}: incomplete index; all source segments must be embedded"
                         )
@@ -378,34 +392,104 @@ def validate_indexes(root, ranges, sources, *, color=True):
                 del segment
 
 
+SOURCE_FILES = {
+    "keyframe": ("map_data/map_keyframe", "*.csv"),
+    "shot": ("map_data/map_shot", "*.csv"),
+    "asr": ("asr", "*.json"),
+    "object": ("objects", "*.json"),
+    "ocr": ("ocr", "*.json"),
+}
+
+
+SOURCE_INPUTS = {
+    "keyframe": ("map_keyframes", "keyframe_embeddings"),
+    "shot": ("map_shot", "shot_embeddings"),
+    "asr": ("asr", "asr_embeddings"),
+    "object": ("object",),
+    "ocr": ("ocr",),
+}
+
+
+def plan_additions(found, previous):
+    """Pair artifacts by exact ID. Silence can have a transcript without vectors."""
+    jobs = {}
+    visual = set(previous["keyframe"])
+    for kind, keys in SOURCE_INPUTS.items():
+        ready = found.get(keys[0], set()) - previous[kind]
+        if kind != "keyframe":
+            ready &= visual
+        if kind == "asr":
+            jobs["asr"] = ready
+            jobs["asr_embeddings"] = ready & found.get("asr_embeddings", set())
+            continue
+        for key in keys[1:]:
+            ready &= found.get(key, set())
+        jobs.update({key: ready for key in keys})
+        if kind == "keyframe":
+            visual.update(ready)
+    return jobs
+
+
+def checkpoint_coverage(root, dataset):
+    return {source: {p.stem for p in (root / directory / dataset.upper()).glob(pattern)}
+            for source, (directory, pattern) in SOURCE_FILES.items()}
+
+
+def coverage_ranges(dataset, bounds, coverage):
+    """Compact inclusive positions in the dataset catalog, preserving gaps."""
+    catalog = video_ids(dataset, *bounds)
+    result = {}
+    for kind, present in coverage.items():
+        runs = result[kind] = []
+        for pos, video in enumerate(catalog, bounds[0]):
+            if video in present:
+                if runs and runs[-1][1] == pos - 1:
+                    runs[-1][1] = pos
+                else:
+                    runs.append([pos, pos])
+        if sum(b - a + 1 for a, b in runs) != len(present):
+            raise ValueError(f"{kind}: unexpected videos outside checkpoint")
+    return result
+
+
+def expected_es(dataset, coverage):
+    return {f"{name}_{dataset}" for kind, name in (("object", "objects"), ("ocr", "ocr"))
+            if coverage[kind]}
+
+
 def package_bundle(
-    root, output, ranges, sources, elasticsearch, *, include_media=True, verify=True, checkpoint=False
+    root, output, ranges, sources, elasticsearch, *, include_media=True, verify=True, checkpoint=False, excluded=None, partial_sources=False
 ):
     root, output = Path(root).resolve(), Path(output).resolve()
+    coverage = {}
     if checkpoint:
         include_media = False
-        validate_checkpoint(root, ranges, sources)
+        if partial_sources:
+            for d, bounds in ranges.items():
+                coverage[d] = coverage_ranges(d, bounds, checkpoint_coverage(root, d))
+        validate_checkpoint(root, ranges, sources, excluded, coverage)
     elif verify:
         validate_sources(root, ranges, sources, include_media=include_media)
         validate_indexes(root, ranges, sources)
-    if elasticsearch["version"] != ES_VERSION or set(elasticsearch["indices"]) != {
-        f"{kind}_{d}" for d in ranges for kind in ("ocr", "objects")
-    }:
+    required = {name for d in coverage for name in expected_es(d, coverage[d])} if coverage else {
+        f"{kind}_{d}" for d in ranges if sources for kind in ("ocr", "objects")
+    }
+    if elasticsearch["version"] != ES_VERSION or set(elasticsearch["indices"]) != required:
         raise ValueError(
-            "Bundle must contain OCR and object Elasticsearch indexes for every dataset"
+            "Elasticsearch indexes differ from checkpoint coverage"
         )
     for dataset in ranges:
-        frames = 0
+        counts = {}
         for path in (root / "map_data/map_keyframe" / dataset.upper()).glob("*.csv"):
             with path.open(encoding="utf-8-sig") as stream:
-                frames += sum(1 for _ in csv.DictReader(stream))
-        if any(
-            elasticsearch["indices"][f"{kind}_{dataset}"] != frames
-            for kind in ("ocr", "objects")
-        ):
-            raise ValueError(
-                "Elasticsearch indexes do not cover every keyframe in the bundle range"
-            )
+                counts[path.stem] = sum(1 for _ in csv.DictReader(stream))
+        present = checkpoint_coverage(root, dataset) if coverage else {}
+        for kind in ("ocr", "objects"):
+            name = f"{kind}_{dataset}"
+            if name in required:
+                frames = sum(counts[v] for v in present.get(kind.rstrip("s"), counts))
+                if elasticsearch["indices"][name] != frames:
+                    raise ValueError(f"{name}: expected {frames} documents")
     files = {}
     paths = [
         p
@@ -418,7 +502,7 @@ def package_bundle(
     ]
     if checkpoint:
         paths = [p for p in paths if _checkpoint_file(p.relative_to(root))]
-    if not any(p.relative_to(root).parts[0] == "elasticsearch_snapshot" for p in paths):
+    if required and not any(p.relative_to(root).parts[0] == "elasticsearch_snapshot" for p in paths):
         raise FileNotFoundError("Missing prebuilt Elasticsearch snapshot repository")
     from src.retrieval.context_scoring import (
         SCORING_PROFILE,
@@ -439,6 +523,9 @@ def package_bundle(
         "bundle_id": uuid.uuid4().hex,
         "ranges": ranges,
         "sources": sources,
+        "visual_only": [] if sources or required else list(ranges),
+        "coverage": coverage,
+        "excluded": excluded or {},
         "elasticsearch": elasticsearch,
         "files": files,
     }
@@ -497,7 +584,11 @@ def verify_bundle(root):
                 f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
             )
     if manifest["format"] == 2:
-        validate_checkpoint(root, manifest["ranges"], manifest["sources"])
+        for dataset, bounds in manifest["ranges"].items():
+            sources = [] if dataset in manifest.get("visual_only", []) else manifest["sources"]
+            if dataset in manifest.get("coverage", {}):
+                sources = [k for k in ("asr", "shot") if manifest["coverage"][dataset][k]]
+            validate_checkpoint(root, {dataset: bounds}, sources, manifest.get("excluded"), manifest.get("coverage"))
         return manifest
     validate_sources(
         root,
@@ -518,15 +609,21 @@ def load_manifest(root):
         or manifest["elasticsearch"]["name"] != "retrieval"
         or not manifest["ranges"]
         or set(manifest["ranges"]) - {"v3c", "lhe", "mvk"}
-        or "shot" not in manifest["sources"]
+        or not set(manifest.get("visual_only", [])) <= set(manifest["ranges"])
+        or (not manifest.get("coverage") and "shot" not in manifest["sources"] and not (manifest["format"] == 2 and manifest["sources"] == [] and set(manifest.get("visual_only", [])) == set(manifest["ranges"])))
         or set(manifest["sources"]) - {"shot", "asr"}
     ):
         raise ValueError("Unsupported/incomplete hierarchical backend bundle")
     for dataset, (start, end) in manifest["ranges"].items():
         video_ids(dataset, start, end)
     expected = {
-        f"{kind}_{d}" for d in manifest["ranges"] for kind in ("ocr", "objects")
+        f"{kind}_{d}" for d in manifest["ranges"] if d not in manifest.get("visual_only", [])
+        and d not in manifest.get("coverage", {}) for kind in ("ocr", "objects")
     }
+    for d, coverage in manifest.get("coverage", {}).items():
+        if d not in manifest["ranges"] or set(coverage) != set(SOURCE_FILES):
+            raise ValueError("Invalid checkpoint coverage")
+        expected.update(expected_es(d, coverage))
     if set(manifest["elasticsearch"]["indices"]) != expected or not manifest["files"]:
         raise ValueError("Bundle lacks required Elasticsearch indexes/files")
     return manifest
@@ -538,20 +635,34 @@ def _checkpoint_file(path):
     return path.parts[0] in {"database", "asr", "ocr", "objects", "map_data", "elasticsearch_snapshot"}
 
 
-def validate_checkpoint(root, ranges, sources):
+def validate_checkpoint(root, ranges, sources, excluded=None, coverage=None):
     """Check the portable runtime layout without requiring original vectors or pixels."""
     for dataset, bounds in ranges.items():
-        expected = set(video_ids(dataset, *bounds))
+        expected = set(checkpoint_ids(dataset, *bounds, excluded))
         with (visual_folder(root, dataset) / "metadata.csv").open(encoding="utf-8-sig") as stream:
             actual = {r["video_id"] for r in csv.DictReader(stream)}
         if actual != expected:
             raise ValueError(f"Visual coverage differs: {sorted(actual ^ expected)[:10]}")
-        for kind in ("asr", "ocr", "objects", "map_data/map_keyframe", "map_data/map_shot"):
+        if dataset in (coverage or {}):
+            present = checkpoint_coverage(root, dataset)
+            if present["keyframe"] != actual or any(ids - actual for ids in present.values()):
+                raise ValueError("Source videos do not align with visual index")
+            if coverage_ranges(dataset, bounds, present) != coverage[dataset]:
+                raise ValueError("Source files differ from recorded coverage")
+            if set(sources) != {k for k in ("shot", "asr") if present[k]}:
+                raise ValueError("Segment sources differ from coverage")
+            validate_indexes(root, {dataset: bounds}, sources, color=False, coverage=present)
+            continue
+        kinds = ["map_data/map_keyframe"]
+        if sources:
+            kinds.extend(["asr", "ocr", "objects", "map_data/map_shot"])
+        for kind in kinds:
             ext = "*.csv" if kind.startswith("map_data") else "*.json"
             present = {p.stem for p in (root / kind / dataset.upper()).glob(ext)}
             if present != expected:
                 raise ValueError(f"{kind} coverage differs: {sorted(expected ^ present)[:10]}")
-    validate_indexes(root, ranges, sources, color=False)
+    if not coverage:
+        validate_indexes(root, ranges, sources, color=False)
 
 
 def checkpoint_name(dataset, start, end):
@@ -581,7 +692,7 @@ def checkpoint_groups(dataset, names):
     return groups
 
 
-def merge_checkpoint_indexes(parts, root, dataset):
+def merge_checkpoint_indexes(parts, root, dataset, *, visual_only=False, update=False):
     """Rebuild maps from CSV and concatenate caches in the exact metadata order."""
     from src.retrieval.segment_data import build_maps, fingerprint, load_indexable_segments
     upper = dataset.upper()
@@ -592,26 +703,45 @@ def merge_checkpoint_indexes(parts, root, dataset):
             for src in (part / prefix).rglob("*"):
                 if not src.is_file() or src.name == "manifest.json":
                     continue
+                if prefix == VECTOR_ROOT and src.name != "extraction.meta":
+                    continue
                 target = root / src.relative_to(part)
                 if target.exists():
+                    if update and prefix == "map_data" and digest(src) == digest(target):
+                        continue
                     raise ValueError(f"Duplicate input {target}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, target)
-    build_maps(root, dataset)
-    for kind in ("keyframe", "shot", "asr"):
+    if not visual_only:
+        build_maps(root, dataset)
+    for kind in (["keyframe"] if visual_only else ["keyframe", "shot", "asr"]):
         visual = kind == "keyframe"
         def folder(base):
             return visual_folder(base, dataset) if visual else base / INDEX_ROOT / kind / upper
         inputs = [folder(part) for part in parts if (folder(part) / "vectors_fp32.npy").is_file()]
         if not inputs:
-            if kind == "asr" and not load_indexable_segments(root, dataset, kind):
+            if not visual and not load_indexable_segments(root, dataset, kind):
                 continue
             raise ValueError(f"No {kind} cache")
         output = folder(root)
         output.mkdir(parents=True, exist_ok=True)
+        if len(inputs) == 1 and (visual or update):
+            shutil.copytree(inputs[0], output, dirs_exist_ok=True)
+            if not visual:
+                path = output / "metadata.json"
+                meta = json.loads(path.read_text(encoding="utf-8"))
+                meta["source_hash"] = fingerprint(load_indexable_segments(root, dataset, kind))
+                path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            continue
         filename = f"{kind}.faiss"
-        index = faiss.read_index(str(inputs[0] / filename))
-        index.reset()
+        if visual:
+            config = yaml.safe_load((BACKEND / "configs/indexing.yaml").read_text(encoding="utf-8"))
+            settings = {**config["index"], **config["datasets"]["available"][dataset]["index"]}
+            index = faiss.IndexHNSWFlat(1024, settings["hnsw_m"], faiss.METRIC_INNER_PRODUCT)
+            index.hnsw.efConstruction = settings["ef_construction"]
+            index.hnsw.efSearch = settings["ef_search"]
+        else:
+            index = faiss.IndexFlatIP(1024)
         sizes = [len(np.load(f / "vectors_fp32.npy", mmap_mode="r")) for f in inputs]
         cache = np.lib.format.open_memmap(output / "vectors_fp32.npy", mode="w+",
                                           dtype="float32", shape=(sum(sizes), 1024))
@@ -666,15 +796,23 @@ def join_host_checkpoints(roots, destination):
         dataset = next(iter(manifest["ranges"]))
         if combined is None:
             combined = copy.deepcopy(manifest)
-            combined.update(bundle_id=uuid.uuid4().hex, ranges={}, files={}, repositories={})
+            combined.update(bundle_id=uuid.uuid4().hex, ranges={}, files={}, repositories={}, visual_only=[], excluded={})
             combined["elasticsearch"]["indices"] = {}
+            combined["coverage"] = {}
         if dataset in combined["ranges"] or any(
-            manifest[k] != combined[k] for k in ("sources", "runtime_scoring", "faiss_version")
+            manifest[k] != combined[k] for k in ("runtime_scoring", "faiss_version")
         ):
             raise ValueError("Overlapping or incompatible dataset checkpoints")
+        combined["coverage"].update(manifest.get("coverage", {}))
         combined["ranges"].update(manifest["ranges"])
+        combined["excluded"].update(manifest.get("excluded", {}))
         combined["elasticsearch"]["indices"].update(manifest["elasticsearch"]["indices"])
-        combined["repositories"][dataset] = manifest["elasticsearch"]
+        if dataset in manifest.get("visual_only", []):
+            combined["visual_only"].append(dataset)
+        else:
+            combined["sources"] = sorted(set(combined["sources"]) | set(manifest["sources"]))
+            if manifest["elasticsearch"]["indices"]:
+                combined["repositories"][dataset] = manifest["elasticsearch"]
         for relative, info in manifest["files"].items():
             src = (root / relative).resolve()
             if not src.is_relative_to(root.resolve()) or ".." in Path(relative).parts or Path(relative).is_absolute():

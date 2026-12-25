@@ -28,23 +28,25 @@ from src.api.legacy.video_keyframes import build_video_keyframes
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("MOCK_DATA_ROOT", str(ROOT / "data"))).resolve()
-HF_MODE = os.getenv("MOCK_MEDIA_SOURCE") == "hf"
-if HF_MODE:
-    DATA_ROOT = Path(os.getenv("LOCALAPPDATA", Path.home() / ".cache")) / "ers-hf-mock"
+S3_MODE = os.getenv("MOCK_MEDIA_SOURCE") == "s3"
+if S3_MODE:
+    DATA_ROOT = Path(os.getenv("LOCALAPPDATA", Path.home() / ".cache")) / "ers-s3-mock"
 STATE_ROOT = DATA_ROOT / "mock-state"
 os.environ.setdefault('SEARCH_STATE_ROOT', str(STATE_ROOT))
-Dataset = Literal["v3c", "lhe"]
+Dataset = Literal["v3c", "lhe", "mvk"]
 
 
 @asynccontextmanager
 async def lifespan(app):
     datasets = [value.strip().lower() for value in os.environ.get("MOCK_DATASETS", "").split(",") if value.strip()]
     video_ids = [value.strip() for value in os.environ.get("MOCK_VIDEO_IDS", "").split(",") if value.strip()]
-    if HF_MODE:
-        from src.mock_hf import BucketCatalog
+    if S3_MODE:
+        from src.mock_s3 import BucketCatalog
         app.state.catalog = BucketCatalog(DATA_ROOT, video_ids)
+        app.state.s3_media = app.state.catalog.media
     else:
         app.state.catalog = MockCatalog(DATA_ROOT, datasets=datasets or None, video_ids=video_ids)
+        app.state.review_media = app.state.catalog
     await asyncio.to_thread(app.state.catalog.load)
     from src.mock_plans import MockPlanSystem, execute_mock_plan
     from types import SimpleNamespace
@@ -64,8 +66,10 @@ async def lifespan(app):
     try:
         yield
     finally:
-        if HF_MODE:
-            await app.state.catalog.close()
+        from src.mock_codex import close_idle_sessions
+        await close_idle_sessions()
+        if S3_MODE:
+            app.state.s3_media.close()
 
 
 app = FastAPI(title="Dataset Mock + Codex Playground", lifespan=lifespan)
@@ -75,13 +79,13 @@ app.add_middleware(CORSMiddleware,
     allow_methods=["GET", "POST", "DELETE"], allow_headers=["content-type", "ngrok-skip-browser-warning"])
 for directory, mount in (("keyframes", "/keyframes"), ("videos", "/videos"), ("map_keyframes", "/mapkeyframes"), ("masks", "/masks")):
     folder = DATA_ROOT / directory
-    if not HF_MODE and folder.exists():
+    if not S3_MODE and folder.exists():
         app.mount(mount, StaticFiles(directory=folder), name=directory)
 
 
-if HF_MODE:
-    from src.mock_hf import register_media
-    register_media(app)
+if S3_MODE:
+    from src.api.s3_media import router as media_router
+    app.include_router(media_router)
 
 
 def catalog(request):
@@ -118,9 +122,9 @@ def health(request: Request):
 
 @app.get("/api/config")
 def config(request: Request):
-    return {"mock": True, "media_source": "hf" if HF_MODE else "local", "agent": {"available": True, "providers": ["demo", "codex"]},
-            "datasets": {"default": "v3c", "available": catalog(request).capabilities()["datasets"]},
-            "search": {"default_top_k": 20, "max_top_k": 500, "candidate_multiplier": 4,
+    return {"mock": True, "media_source": "s3" if S3_MODE else "local", "agent": {"available": True, "providers": ["demo", "codex"]},
+            "datasets": {"default": catalog(request).datasets[0], "available": catalog(request).capabilities()["datasets"]},
+            "search": {"default_top_k": 30, "max_top_k": 500, "candidate_multiplier": 4,
                        "available_modes": list(MODES), "default_model_key": MODEL},
             "model": {"key": MODEL, "name": "Mock Qwen retrieval", "device": "mock"},
             "available_models": [MODEL], "semantic_model_roles": {"local": MODEL, "global": MODEL},
@@ -149,7 +153,7 @@ class SearchPayload(BaseModel):
     # Legacy frontend sends extra tuning fields, intentionally ignored in mock.
     dataset: Dataset
     query: str = Field(default="Mock sample", max_length=4000)
-    top_k: int = Field(default=20, ge=1, le=500)
+    top_k: int = Field(default=30, ge=1, le=500)
     search_mode: Literal["semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
     model_key: str | None = Field(default=None, max_length=200)
     video_ids: list[str] = Field(default_factory=list, max_length=10000)
@@ -177,7 +181,7 @@ async def multimodal(request: Request):
     except (ValueError, ValidationError) as exc:
         raise HTTPException(422, detail="Invalid request_json") from exc
     result = search_response(payload, request)
-    if HF_MODE:
+    if S3_MODE:
         from PIL import Image
         def inspect_image(upload):
             with Image.open(upload.file) as image:
@@ -264,12 +268,12 @@ def video_keyframes(request: Request, dataset: Dataset, video_id: str):
 class RerankPayload(BaseModel):
     query: str = "Mock rerank"
     results: list[dict] = Field(max_length=500)
-    top_k: int = Field(default=20, ge=1, le=500)
+    top_k: int = Field(default=30, ge=1, le=500)
 
 
 @app.post("/api/rerank")
 def rerank(payload: RerankPayload, request: Request):
-    if HF_MODE:
+    if S3_MODE:
         start = time.perf_counter()
         source = catalog(request)
         candidates = [{**row, **source.reference(row)} for row in payload.results]
@@ -277,7 +281,7 @@ def rerank(payload: RerankPayload, request: Request):
         for row in ranked:
             source.annotate(row)
         return public_data(dict(mock=True, query=payload.query, results=ranked, count=len(ranked),
-                                rerank_status="completed", media_source="hf",
+                                rerank_status="completed", media_source="s3",
                                 latency_ms=round((time.perf_counter() - start) * 1000)), request)
     # Simulate the explicit button without ever discarding input candidates.
     rows = [dict(row, rank=index, rerank_score=1 / index, rerank_status='completed')
@@ -337,7 +341,7 @@ class ChatPayload(BaseModel):
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] | None = None
     session_id: str | None = Field(default=None, max_length=100)
     parent_pool_id: str | None = Field(default=None, max_length=100)
-    top_k: int = Field(default=200, ge=1, le=500)
+    top_k: int = Field(default=30, ge=1, le=500)
     top_k_limit: int = Field(default=200, ge=1, le=500)
     video_ids: list[str] = Field(default_factory=list, max_length=10000)
     max_workers: int = Field(default=3, ge=1, le=3)

@@ -32,7 +32,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from src.api.legacy.deps import get_dataset_resources
 from src.api.legacy.paths import LegacyPaths
-from src.api.legacy.video_keyframes import build_video_keyframes
+from src.api.legacy.video_keyframes import build_video_keyframes, surrounding_records
 from src.api.legacy.serializers import (
     dict_to_result_FAST,
     find_metadata_row,
@@ -96,7 +96,7 @@ async def search_color_api(
     color_path = Path(cfg.get("color", {}).get("index_path", "data/database/color_5x5.npz"))
     if not color_path.is_absolute():
         color_path = paths.backend_dir / color_path
-    top_k = max(1, min(int(payload.top_k or cfg["search"].get("default_top_k", 20)), int(cfg["search"].get("max_top_k", 500))))
+    top_k = max(1, min(int(payload.top_k or cfg["search"].get("default_top_k", 30)), int(cfg["search"].get("max_top_k", 500))))
     started = time.perf_counter()
     try:
         index = await run_in_threadpool(get_color_index, color_path, clip_index.metadata_records)
@@ -299,7 +299,7 @@ async def search_api(
         raise HTTPException(status_code=400, detail="Query is empty")
 
     max_top_k = int(cfg["search"].get("max_top_k", 500))
-    default_top_k = int(cfg["search"].get("default_top_k", 20))
+    default_top_k = int(cfg["search"].get("default_top_k", 30))
     top_k = max(1, min(int(payload.top_k or default_top_k), max_top_k))
 
     candidate_multiplier = max(1, int(payload.candidate_multiplier or cfg["search"].get("candidate_multiplier", 5)))
@@ -464,7 +464,7 @@ async def search_multimodal_api(
         raise HTTPException(status_code=422, detail="A clause references an unknown uploaded image")
 
     max_top_k = int(cfg["search"].get("max_top_k", 500))
-    default_top_k = int(cfg["search"].get("default_top_k", 20))
+    default_top_k = int(cfg["search"].get("default_top_k", 30))
     top_k = max(1, min(int(payload.top_k or default_top_k), max_top_k))
     candidate_multiplier = max(1, int(payload.candidate_multiplier or cfg["search"].get("candidate_multiplier", 5)))
     candidate_k = max(top_k * candidate_multiplier, top_k)
@@ -636,7 +636,7 @@ async def search_fusion_api(
         raise HTTPException(status_code=400, detail="Query is empty")
 
     max_top_k = int(cfg["search"].get("max_top_k", 500))
-    default_top_k = int(cfg["search"].get("default_top_k", 20))
+    default_top_k = int(cfg["search"].get("default_top_k", 30))
     top_k = max(1, min(int(payload.top_k or default_top_k), max_top_k))
 
     candidate_multiplier = max(1, int(payload.candidate_multiplier or cfg["search"].get("candidate_multiplier", 5)))
@@ -735,37 +735,8 @@ async def get_surrounding_frames(
     clip_index = system.orchestrator.index
 
     def _fetch_surround():
-        metadata_df = clip_index.metadata
-        radius_val = max(1, min(int(radius), 50))
         target_keyframe_id = int(keyframe_id)
-
-        row_ids = clip_index._rows_by_video.get(str(video_id))
-        if row_ids is None or len(row_ids) == 0:
-            raise HTTPException(status_code=404, detail=f"Video not found: {video_id}")
-
-        video_df = metadata_df.iloc[row_ids].copy()
-        if video_df.empty:
-            raise HTTPException(status_code=404, detail=f"Video not found: {video_id}")
-
-        # Vectorized sorting key extraction (replaces slow .apply(lambda))
-        sort_col = next((c for c in ["keyframe_id_int", "keyframe_id", "frame_idx"] if c in video_df.columns), None)
-        if not sort_col:
-            raise HTTPException(status_code=500, detail="Metadata missing keyframe identifier column")
-
-        video_df["_keyframe_sort"] = pd.to_numeric(video_df[sort_col], errors="coerce").fillna(0).astype(np.int32)
-        video_df = video_df.sort_values("_keyframe_sort", kind="stable").reset_index(drop=True)
-
-        center_matches = video_df[video_df["_keyframe_sort"] == target_keyframe_id]
-        if center_matches.empty:
-            raise HTTPException(status_code=404, detail=f"Frame not found: {video_id}/{keyframe_id}")
-
-        center_pos = int(center_matches.index[0])
-        start_pos = max(0, center_pos - radius_val)
-        end_pos = min(len(video_df), center_pos + radius_val + 1)
-
-        surrounding_df = video_df if all_frames else video_df.iloc[start_pos:end_pos]
-        records = surrounding_df.to_dict(orient="records")
-
+        radius_val, records = surrounding_records(clip_index, video_id, keyframe_id, radius, all_frames)
         frames = []
         for rec in records:
             item = dict_to_result_FAST(rec, paths.keyframes_root, paths.backend_dir, paths.dataset_key, videos_root=paths.videos_root)
@@ -796,7 +767,7 @@ async def similarity_search_api(
     orchestrator = system.orchestrator
 
     def _run_sim_search():
-        top_k = max(1, min(int(payload.top_k or 20), 25))
+        top_k = max(1, min(int(payload.top_k or cfg["search"].get("default_top_k", 30)), int(cfg["search"].get("max_top_k", 500))))
         index = orchestrator.semantic_search._resolve(payload.model_key)
 
         row = find_metadata_row(index, payload.video_id, payload.frame_id)

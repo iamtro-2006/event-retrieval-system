@@ -1,10 +1,11 @@
+import { DEFAULT_TOP_K } from "../searchDefaults.js";
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, Search } from 'lucide-react';
 import { searchWithinVideo } from '../api/retrievalAPI';
 import VirtualResultGrid from './VirtualResultGrid';
 import { ResultActionsContext } from './resultActions';
 
-const VideoSemanticSearch = memo(function VideoSemanticSearch({ dataset, videoId, modelKey, topK = 20, candidateMultiplier, useTranslate = true, onSeek, onSubmit, onSimilaritySearch, onSurroundingImages }) {
+const VideoSemanticSearch = memo(function VideoSemanticSearch({ dataset, videoId, modelKey, topK = DEFAULT_TOP_K, candidateMultiplier, useTranslate = true, onSeek, onSubmit, onSimilaritySearch, onSurroundingImages }) {
   const actions = useContext(ResultActionsContext);
   const [query, setQuery] = useState('');
   const [state, setState] = useState({ results: [], loading: false, error: '', searched: false });

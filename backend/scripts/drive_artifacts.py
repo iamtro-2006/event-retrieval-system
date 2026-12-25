@@ -17,6 +17,8 @@ def video_ids(dataset, start, end):
         if type(start) is not int or type(end) is not int or not 1 <= start <= end <= len(ids):
             raise ValueError("Invalid MVK video range")
         return ids[start - 1:end]
+    if dataset.lower() not in ("v3c", "lhe"):
+        raise ValueError(f"Unknown dataset: {dataset}")
     maximum = 28450 if dataset.upper() == "V3C" else 75
     if (
         type(start) is not int

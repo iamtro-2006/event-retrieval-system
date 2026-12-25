@@ -51,7 +51,7 @@ class MockPlanTests(unittest.TestCase):
 
     def test_latest_tools_and_shared_step_executor(self):
         tools = self.client.get('/api/agent/tools').json()['tools']
-        self.assertEqual([tool['name'] for tool in tools], ['list_capabilities', 'register_plans', 'run_next_plan'])
+        self.assertEqual([tool['name'] for tool in tools], ['overview', 'search', 'inspect'])
         response = self.client.post('/api/search/plan', json={
             'dataset': 'v3c', 'mode': 'pipeline', 'direction': 'bottom_up', 'top_k': 4,
             'scope': 'videos', 'video_ids': ['00001'], 'steps': [
@@ -211,16 +211,13 @@ class MockPlanTests(unittest.TestCase):
         obj = dict(id=0, label='car', primary_color='red', bbox=[0, 0, 24, 16], score=.9)
         system.objects.documents[('00001', 0)] = dict(
             processed_labels=['car'], objects=[obj], image_size={'width': 24, 'height': 16})
-        mask = self.root / 'masks/V3C/00001/000000/0.png'
-        mask.parent.mkdir(parents=True)
-        mask.write_bytes(image.getvalue())
         response = self.client.post('/api/search/plan', json={
             'dataset': 'v3c', 'mode': 'object', 'object_conditions': [
                 {'label': 'car', 'color': 'red', 'minimum': 1}]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['count'], 1)
         annotation = response.json()['results'][0]['mask_annotations']
-        self.assertEqual(annotation['objects'][0]['mask_rel_path'], 'V3C/00001/000000/0.png')
+        self.assertEqual(annotation['objects'][0]['bbox'], [0, 0, 24, 16])
         response = self.client.post('/api/search/plan', json={
             'dataset': 'v3c', 'mode': 'object', 'object_conditions': [{'label': 'car', 'maximum': 0, 'minimum': 0}]})
         self.assertEqual(response.json()['count'], 0)  # Missing extraction is not a zero-count match.

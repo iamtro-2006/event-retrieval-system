@@ -80,8 +80,8 @@ def build(dataset: str, model: str, batch_size: int, threads: int) -> None:
     staged_cache = output_dir / "vectors_fp32.npy.building"
 
     faiss.omp_set_num_threads(threads)
-    index = faiss.IndexHNSWFlat(dimension, 32, faiss.METRIC_INNER_PRODUCT)
-    index.hnsw.efConstruction = 820
+    index = faiss.IndexHNSWFlat(dimension, 64, faiss.METRIC_INNER_PRODUCT)
+    index.hnsw.efConstruction = 320
     index.hnsw.efSearch = 512
     vectors = open_memmap(staged_cache, mode="w+", dtype=np.float32, shape=(count, dimension))
     current_video = None

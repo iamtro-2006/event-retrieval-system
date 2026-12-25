@@ -67,6 +67,7 @@ function SearchPicker({ kind, label, value, options, onChange, disabled = false 
 }
 
 export default function SearchBar({
+  visualOnly = false,
   query = "",
   model,
   mode,
@@ -113,6 +114,7 @@ export default function SearchBar({
   const isColor = mode === "color";
   const activeModeLabel = SEARCH_MODES.find((item) => item.key === mode)?.label ?? "Semantic";
   const searchPlaceholder = reasoningEnabled ? "Ask the assistant or describe what to find…" : `${activeModeLabel} Search`;
+  const hasAgentFrames = reasoningEnabled && contextFrameCount > 0;
   const hasQueryImages = clauseImages.some((items) => items.length > 0);
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
@@ -134,7 +136,7 @@ export default function SearchBar({
   function runSearch(nextQuery) {
     if (isColor && !reasoningEnabled && !colorSelectionCount) { onOpenColorSearch?.(); return; }
     const cleanQuery = String(nextQuery || "").trim() || (isColor && !reasoningEnabled ? "Search selected colors" : "");
-    if ((!cleanQuery && !hasQueryImages) || loading || disabled) return;
+    if ((!cleanQuery && !hasQueryImages && !hasAgentFrames) || loading || disabled) return;
     const searchMode = reasoningEnabled ? "auto" : resolveSearchMode(mode);
     onSearch({
       query: cleanQuery,
@@ -332,12 +334,14 @@ export default function SearchBar({
               <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); fileInputRef.current?.click(); }}>
                 <ImagePlus size={16} /><span>Image query</span>
               </button>
+              {!visualOnly && <>
               <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); onOpenColorSearch?.(); }}>
                 <Palette size={16} /><span>Colour canvas</span>
               </button>
               <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); onOpenObjectSearch(); }}>
                 <MapPin size={16} /><span>Object location</span>
               </button>
+              </>}
             </div>}
           </div>
 
@@ -367,7 +371,7 @@ export default function SearchBar({
               )}
 
               {!reasoningEnabled && <SearchPicker kind="mode" label="Search mode" value={mode}
-                options={SEARCH_MODES.map(({ key, label, shortcut }) => ({ value: key, label, shortcut }))}
+                options={SEARCH_MODES.filter(item => !visualOnly || ["text", "temporal"].includes(item.key)).map(({ key, label, shortcut }) => ({ value: key, label, shortcut }))}
                 onChange={onModeChange} />}
 
               {!reasoningEnabled && mode === "hierarchical" && <SearchPicker kind="direction" label="Hierarchical direction" value={hierarchicalDirection}
@@ -406,7 +410,7 @@ export default function SearchBar({
                 type={loading ? "button" : "submit"}
                 className={`search-submit${loading ? " is-stop" : ""}`}
                 onClick={loading ? onStop : undefined}
-                disabled={!loading && (disabled || ((reasoningEnabled || !isColor) && !query.trim() && !hasQueryImages))}
+                disabled={!loading && (disabled || ((reasoningEnabled || !isColor) && !query.trim() && !hasQueryImages && !hasAgentFrames))}
                 aria-label={loading ? "Stop current run" : reasoningEnabled ? "Send to assistant" : "Search"}
                 title={loading ? "Stop current run" : reasoningEnabled ? "Send message" : "Search"}
               >

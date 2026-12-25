@@ -80,12 +80,13 @@ def get_public_config(
         "datasets": {
             "default": str(dataset_cfg.get("default", "aic")).lower(),
             "available": [
-                {"key": key, "label": value.get("label", key.upper())}
+                {"key": key, "label": value.get("label", key.upper()),
+                 "visual_only": bool(value.get("visual_only"))}
                 for key, value in available_datasets.items()
             ],
         },
         "search": {
-            "default_top_k": int(cfg["search"].get("default_top_k", 20)),
+            "default_top_k": int(cfg["search"].get("default_top_k", 30)),
             "max_top_k": int(cfg["search"].get("max_top_k", 500)),
             "candidate_multiplier": int(cfg["search"].get("candidate_multiplier", 1)),
             "available_modes": ["semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "color", "similarity"],

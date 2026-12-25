@@ -158,8 +158,10 @@ test("agent reference and rerank images travel from local media through endpoint
     return Response.json({ accepted: true });
   };
   const events = [];
+  let previews;
   await streamAgentChat({ dataset: "v3c", message: "rerank", context_frame_ids: ["00001_3"] },
-    { onEvent: (event) => events.push(event.type) });
+    { onEvent: (event) => events.push(event.type), onReferences: images => { previews = images; } });
+  assert.equal(previews[0], "data:image/jpeg;base64," + Buffer.from("local-image").toString("base64"));
   assert.deepEqual(events, ["delta", "done"]);
   assert.ok(requests[0].endsWith("/keyframes/V3C/00001/000003.jpg"));
   assert.ok(requests[2].endsWith("/keyframes/V3C/00002/000007.jpg"));

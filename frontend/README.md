@@ -2,7 +2,7 @@
 
 Test backend mock và chat Codex: chạy mock server cổng 8001 rồi `npm run dev:mock`. Bật **Reasoning** ở thanh search để chat với Codex; model và mức suy luận chọn trong cùng popup. **Assistant log** nằm trong sidebar trái. Xem [hướng dẫn](../backend/docs/MOCK_SERVER.md). Chế độ này dùng `.env.mock`, giữ nguyên `.env`.
 
-Giao diện React 19 + Vite 8 cho tìm kiếm video V3C và LHE. Cần Node.js 22.12+ (hoặc Node 24). Dependency nằm trong `package.json` và `package-lock.json`; frontend không dùng `requirements.txt` Python.
+Giao diện React 19 + Vite 8 cho tìm kiếm video V3C, LHE và MVK. Cần Node.js 22.12+ (hoặc Node 24). Dependency nằm trong `package.json` và `package-lock.json`; frontend không dùng `requirements.txt` Python.
 
 ## Thanh tìm kiếm và assistant
 
@@ -132,7 +132,7 @@ VITE_MAP_KEYFRAMES_BASE_URL=http://127.0.0.1:8000/mapkeyframes
 VITE_MASKS_BASE_URL=http://127.0.0.1:3174/masks
 ```
 
-Các loại media có thể dùng host riêng, bao gồm PNG mask qua `VITE_MASKS_BASE_URL`. Mỗi URL trỏ tới thư mục chứa folder dataset; frontend tự ghép `/V3C/` hoặc `/LHE/` rồi tới relative path API trả về (`image_rel_path`, `video_rel_path`, `map_rel_path`). Local API phục vụ `data/keyframes/{V3C,LHE}/`, `data/videos/{V3C,LHE}/`, `data/map_keyframes/{V3C,LHE}/` qua `/keyframes/`, `/videos/`, `/mapkeyframes/` khi các thư mục đó tồn tại lúc khởi động. Ví dụ `data/keyframes/V3C/00001/000001.jpg` có URL `http://127.0.0.1:8000/keyframes/V3C/00001/000001.jpg`. Không dùng đường dẫn ổ đĩa Windows trong trình duyệt. Server video cần phục vụ đúng tên/đuôi file và hỗ trợ HTTP range để tua.
+Các loại media có thể dùng host riêng, bao gồm PNG mask qua `VITE_MASKS_BASE_URL`. Mỗi URL trỏ tới thư mục chứa folder dataset; frontend tự ghép `/V3C/` hoặc `/LHE/` rồi tới relative path API trả về (`image_rel_path`, `video_rel_path`, `map_rel_path`). Local API phục vụ `data/keyframes/{V3C,LHE,MVK}/`, `data/videos/{V3C,LHE,MVK}/`, `data/map_keyframes/{V3C,LHE,MVK}/` qua `/keyframes/`, `/videos/`, `/mapkeyframes/` khi các thư mục đó tồn tại lúc khởi động. Ví dụ `data/keyframes/V3C/00001/000001.jpg` có URL `http://127.0.0.1:8000/keyframes/V3C/00001/000001.jpg`. Không dùng đường dẫn ổ đĩa Windows trong trình duyệt. Server video cần phục vụ đúng tên/đuôi file và hỗ trợ HTTP range để tua.
 
 Nếu dùng `http-server` riêng cho media, chạy từ gốc repo:
 

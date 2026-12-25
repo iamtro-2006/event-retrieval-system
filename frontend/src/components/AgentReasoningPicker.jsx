@@ -33,7 +33,7 @@ export default function AgentReasoningPicker({ config, disabled }) {
     <button type="button" className="search-select agent-reasoning-trigger" disabled={disabled || !model}
       aria-label={`Model and reasoning: ${model?.name || model?.model || "Loading models"}${label ? `, ${label}` : ""}`}
       aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen(!open); setView("effort"); }}>
-      <span>{model?.name || model?.model || "Loading models…"}</span>{label && <span className="agent-effort-value">{label}</span>}<ChevronDown size={13} />
+      <span>{config.depth === "deep" ? "Deep · " : ""}{model?.name || model?.model || "Loading models…"}</span>{label && <span className="agent-effort-value">{label}</span>}<ChevronDown size={13} />
     </button>
     {open && <div className="agent-reasoning-popover" role="dialog" aria-label="Model and reasoning settings"
       style={{ "--effort-color": `hsl(${215 + progress * 165} 85% 65%)` }}>
@@ -54,6 +54,15 @@ export default function AgentReasoningPicker({ config, disabled }) {
           </div>
           <div className="agent-effort-limits"><span>{effortLabel(levels[0].reasoningEffort)}</span><span>{effortLabel(levels.at(-1).reasoningEffort)}</span></div>
         </> : null}
+        <div className="agent-depth" role="group" aria-label="Search depth">
+          {["fast", "deep"].map(value => <button key={value} type="button" disabled={disabled}
+            aria-pressed={config.depth === value} onClick={() => config.onDepthChange(value)}>
+            {value === "fast" ? "Fast" : "Deep"}
+          </button>)}
+        </div>
+        <p className="agent-effort-description">{config.depth === "deep"
+          ? "Review S3 candidate images with Codex and refine the search."
+          : "Run one search batch without visual review."}</p>
         <p className="agent-effort-description">{level?.description || "Uses the model’s default reasoning effort."}</p>
       </> : <>
         <button type="button" className="agent-model-back" onClick={() => setView("effort")}><ChevronLeft size={15} />Select model</button>

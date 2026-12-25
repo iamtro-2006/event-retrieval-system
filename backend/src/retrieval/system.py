@@ -165,7 +165,7 @@ class RetrievalSystem:
     def search_semantic(
         self,
         query: str,
-        top_k: int = 10,
+        top_k: int = 30,
         use_split: bool = True,
         candidate_multiplier: int = 5,
         model_key: str | None = None,
@@ -189,7 +189,7 @@ class RetrievalSystem:
     def search_temporal(
         self,
         query: str,
-        top_k: int = 10,
+        top_k: int = 30,
         use_split: bool = True,
         candidate_multiplier: int = 5,
         duration_limit: float = -1,
@@ -213,20 +213,20 @@ class RetrievalSystem:
             model_key,
         )
 
-    def search_ocr(self, query: str, top_k: int = 10) -> tuple[pd.DataFrame, QueryPlan]:
+    def search_ocr(self, query: str, top_k: int = 30) -> tuple[pd.DataFrame, QueryPlan]:
         # Cố ý KHÔNG dịch — OCR search trên text tiếng Việt thô trong khung
         # hình (xem orchestrator.run_search: "OCR search operates on the
         # raw query text").
         return self._orchestrator.run_search(query, mode="ocr", top_k=top_k)
 
-    def search_asr(self, query: str, top_k: int = 10) -> tuple[pd.DataFrame, QueryPlan]:
+    def search_asr(self, query: str, top_k: int = 30) -> tuple[pd.DataFrame, QueryPlan]:
         # Cố ý KHÔNG dịch — tương tự search_ocr (ASR transcript tiếng Việt thô).
         return self._orchestrator.run_search(query, mode="asr", top_k=top_k)
 
     def search_auto(
         self,
         query: str,
-        top_k: int = 10,
+        top_k: int = 30,
         use_split: bool = True,
         candidate_multiplier: int = 5,
         model_key: str | None = None,
@@ -312,14 +312,14 @@ class RetrievalSystem:
     def object_mask(self, video, frame, instance):
         return self.objects.mask_path(video, frame, instance)
 
-    def search_composed(self, text, image_paths, top_k=20, pool_k=300, model_key=None):
+    def search_composed(self, text, image_paths, top_k=30, pool_k=300, model_key=None):
         from src.retrieval.composed import composed_search
         return composed_search(self, text, image_paths, top_k, pool_k, model_key)
 
-    def search_caption(self, query, top_k=10):
+    def search_caption(self, query, top_k=30):
         return self._orchestrator.run_search(query, mode="caption", top_k=top_k)
 
-    def search_shot(self, query, top_k=10):
+    def search_shot(self, query, top_k=30):
         return self._orchestrator.run_search(query, mode="shot", top_k=top_k)
 
     def search_advanced(
@@ -329,7 +329,7 @@ class RetrievalSystem:
         temporal: bool = False,
         use_ocr: bool = False,
         use_asr: bool = False,
-        top_k: int = 10,
+        top_k: int = 30,
         use_split: bool = True,
         candidate_multiplier: int = 5,
         duration_limit: float = -1,
@@ -521,4 +521,7 @@ def build_system(config: dict[str, Any]) -> RetrievalSystem:
     system.reranker = build_reranker_pipeline(config.get('reranking') or {})
     from src.retrieval.objects import ObjectStore
     system.objects = ObjectStore(config.get('dataset_key', 'v3c'), root)
+    system.coverage = config.get("coverage")
+    if system.coverage and not system.coverage["object"]:
+        system.objects.enabled = False
     return system

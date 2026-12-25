@@ -1,4 +1,5 @@
-import { resolveMediaUrl, readFrameImages, preloadKeyframes, setMediaSource, usesHfHost } from "./mediaUrls.js";
+import { DEFAULT_TOP_K } from "../searchDefaults.js";
+import { isMockHost, resolveMediaUrl, readFrameImages, preloadKeyframes, setMediaSource, usesS3Host } from "./mediaUrls.js";
 
 const RAW_API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
@@ -135,13 +136,13 @@ function assertModelIsolation(data, requestedModelKey, label) {
 function collectionFromResult(item) {
   const candidates = [item?.collection, item?.raw?.collection, item?.dataset, item?.raw?.dataset]
     .map((value) => String(value || "").trim().toLowerCase());
-  const physicalDataset = candidates.find((value) => value === "v3c" || value === "lhe");
+  const physicalDataset = candidates.find((value) => value === "v3c" || value === "lhe" || value === "mvk");
   if (physicalDataset) return physicalDataset;
 
   for (const url of [item?.image_url, item?.video_url, item?.map_url]) {
     const path = String(url || "").replaceAll("\\", "/");
-    const match = path.match(/\/(?:static\/)?(v3c|lhe)\//i)
-      || path.match(/\/(?:keyframes|videos|mapkeyframes|map-keyframes)\/(v3c|lhe)\//i);
+    const match = path.match(/\/(?:static\/)?(v3c|lhe|mvk)\//i)
+      || path.match(/\/(?:keyframes|videos|mapkeyframes|map-keyframes)\/(v3c|lhe|mvk)\//i);
     if (match) return match[1].toLowerCase();
   }
   return candidates[0] || "";
@@ -193,7 +194,7 @@ export async function getVideoIds(dataset = "v3c") {
   return Array.isArray(data.video_ids) ? data.video_ids : [];
 }
 
-export async function searchColorRetrieval({ dataset, cells, topK = 20, videoIds = [] }) {
+export async function searchColorRetrieval({ dataset, cells, topK = DEFAULT_TOP_K, videoIds = [] }) {
   if (activeSearchController) activeSearchController.abort();
   const controller = new AbortController();
   activeSearchController = controller;
@@ -224,7 +225,7 @@ export async function searchRetrieval({
   dataset,
   videoIds = [],
   query,
-  topK = 20,
+  topK = DEFAULT_TOP_K,
   candidateMultiplier,
   useSplit = true,
   useTranslate = true,
@@ -369,7 +370,7 @@ export async function searchMultimodalRetrieval({
   clauses = [],
   queryConnectors = [],
   clauseImages = [],
-  topK = 20,
+  topK = DEFAULT_TOP_K,
   candidateMultiplier,
   useSplit = true,
   useTranslate = true,
@@ -480,7 +481,7 @@ export async function searchFusion({
   dataset,
   videoIds = [],
   query,
-  topK = 20,
+  topK = DEFAULT_TOP_K,
   candidateMultiplier,
   useSplit = true,
   useTranslate = true,
@@ -624,7 +625,7 @@ export function normalizeResults(results, fallbackDataset = "") {
     const similarity = Number(item.similarity ?? 0);
     const raw = item.raw || {};
     const inferredCollection = collectionFromResult(item);
-    const collection = inferredCollection === "v3c" || inferredCollection === "lhe"
+    const collection = inferredCollection === "v3c" || inferredCollection === "lhe" || inferredCollection === "mvk"
       ? inferredCollection
       : String(fallbackDataset || inferredCollection).toLowerCase();
 
@@ -686,7 +687,7 @@ export function normalizeResults(results, fallbackDataset = "") {
       model_key: item.model_key || raw.model_key || "",
       search_mode: item.search_mode || raw.search_mode || "",
       show_masks: Boolean(item.show_masks ?? raw.show_masks),
-      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? raw.mask_annotations, collection),
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? raw.mask_annotations),
       rerank_status: item.rerank_status ?? raw.rerank_status ?? "disabled",
       rerank_score: item.rerank_score ?? raw.rerank_score ?? null,
       retrieval_score: item.retrieval_score ?? raw.retrieval_score ?? null,
@@ -724,7 +725,7 @@ export function normalizeResults(results, fallbackDataset = "") {
     };
   });
   // Start the signed URL stream before React commits the result grid.
-  if (usesHfHost() && normalized.length > 1) preloadKeyframes(normalized, false);
+  if (usesS3Host() && normalized.length > 1) preloadKeyframes(normalized, false);
   return normalized;
 }
 
@@ -750,7 +751,7 @@ function normalizeMatchedSequence(sequence, parentCollection = "") {
 
     return {
       ...item,
-      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? item.raw?.mask_annotations, collection),
+      mask_annotations: normalizeMaskAnnotations(item.mask_annotations ?? item.raw?.mask_annotations),
       collection,
       id: `${baseId}-${index}`,
       sub_query_idx: safeNumber(item.sub_query_idx, index),
@@ -822,7 +823,7 @@ export async function similaritySearch({
   videoIds = [],
   videoId,
   frameId,
-  topK = 20,
+  topK = DEFAULT_TOP_K,
   modelKey,
 }) {
   const payload = {
@@ -947,7 +948,7 @@ export async function rerankResults({
   query,
   searchMode = "semantic",
   topCandidate = 1.0,
-  topK = 20,
+  topK = DEFAULT_TOP_K,
 }) {
   const payload = {
     dataset,
@@ -958,15 +959,13 @@ export async function rerankResults({
     top_k: topK,
   };
 
-  const mockHF = import.meta.env?.MODE === "mock" && results.every(
-    row => (row.media_source ?? row.raw?.media_source) === "hf"
-  );
-  const remote = usesHfHost();
+  const mock = isMockHost();
+  const remote = usesS3Host();
   if (remote) {
     payload.results = results.map(({ video_id, frame_id, retrieval_score, similarity }) =>
       ({ video_id, frame_id, retrieval_score: retrieval_score ?? similarity }));
   }
-  const images = (remote || mockHF) ? [] : await readFrameImages(dataset, results);
+  const images = remote || mock ? [] : await readFrameImages(dataset, results);
   const form = new FormData();
   form.append("payload", JSON.stringify(payload));
   images.forEach((image, index) => form.append("images", image, `candidate-${index}`));
@@ -976,8 +975,8 @@ export async function rerankResults({
 
   const response = await fetch(apiUrl("/api/rerank"), {
     method: "POST",
-    headers: mockHF ? { ...NGROK_HEADER, "Content-Type": "application/json" } : NGROK_HEADER,
-    body: mockHF ? JSON.stringify({
+    headers: mock ? { ...NGROK_HEADER, "Content-Type": "application/json" } : NGROK_HEADER,
+    body: mock ? JSON.stringify({
       ...payload,
       results: results.map(({ video_id, frame_id }) => ({ dataset, video_id, frame_id })),
     }) : form,
@@ -992,7 +991,7 @@ export async function rerankResults({
 
   const data = await response.json();
   const originals = new Map(results.map(row => [`${row.video_id}/${row.frame_id}`, row]));
-  const normalizedResults = remote ? data.results.map(row => ({
+  const normalizedResults = remote || mock ? data.results.map(row => ({
     ...originals.get(`${row.video_id}/${row.frame_id}`), ...row,
   })) : normalizeResults(data.results ?? [], dataset);
 
@@ -1012,12 +1011,14 @@ export async function rerankResults({
   };
 }
 
-export function normalizeMaskAnnotations(annotation, dataset = "v3c") {
-  if (!annotation?.objects?.length || !(annotation.image_size?.width > 0 && annotation.image_size?.height > 0)) return null;
-  const objects = annotation.objects.filter(object => object.mask_url || object.mask_rel_path).map(object => ({
-    ...object,
-    mask_url: /^data:image\//.test(object.mask_url) ? object.mask_url
-      : resolveMediaUrl(dataset, "masks", object.mask_rel_path, object.mask_url),
-  }));
+export function normalizeMaskAnnotations(annotation) {
+  const { width, height } = annotation?.image_size ?? {};
+  if (!(width > 0 && height > 0) || !Array.isArray(annotation.objects)) return null;
+  const objects = annotation.objects.filter(object => {
+    const box = object?.bbox;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) return false;
+    const [x1, y1, x2, y2] = box;
+    return x2 > x1 && y2 > y1 && x1 < width && y1 < height && x2 > 0 && y2 > 0;
+  });
   return objects.length ? { ...annotation, objects } : null;
 }

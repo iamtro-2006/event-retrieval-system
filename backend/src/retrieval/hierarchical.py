@@ -135,7 +135,7 @@ class HierarchicalSearch:
         index = self.orchestrator.semantic_search._resolve(model_key)
         return index.metadata_row_for_ocr_hit(key[0], str(key[1]))
 
-    def segment_search(self, source, query, top_k=10):
+    def segment_search(self, source, query, top_k=30):
         if source not in self.sources:
             raise RuntimeError(f'Context index unavailable: {source}')
         rows = []
@@ -259,7 +259,7 @@ class HierarchicalSearch:
 
     def search(self, *, query, direction='top_down', source_queries=None, source_weights=None,
                visual_queries=None, query_weights=None, operation='weighted', visual_weight=0.7,
-               sequence_top_k=30, pool_k=300, top_k=20, model_key=None, speed=None,
+               sequence_top_k=30, pool_k=300, top_k=30, model_key=None, speed=None,
                ocr_filter=None, ocr_match='phrase', initial_frames=None, image_paths=None,
                source_query_weights=None, context_temperature=DEFAULT_CONTEXT_TEMPERATURE):
         if direction not in ('top_down', 'bottom_up'):

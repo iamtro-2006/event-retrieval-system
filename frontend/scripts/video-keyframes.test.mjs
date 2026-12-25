@@ -113,3 +113,12 @@ test('mask PNGs use the independent local host with new metadata or old backend 
   assert.equal(resolve('lhe','masks','LHE/LHE01/000003/2.png','/api/object-masks/lhe/LHE01/3/2'),
     'http://127.0.0.1:3174/masks/LHE/LHE01/000003/2.png');
 });
+
+test('Final Picks has its own grid preference independent of shot and semantic', () => {
+  const prefs = updateResultView(DEFAULT_RESULT_VIEWS, 'frames', true);
+  const family = resultViewFamily('final_picks', [{frame_id:23}]);
+  assert.equal(family, 'picks');
+  assert.equal(prefs[family], false);
+  assert.equal(prefs.frames, true);
+  assert.equal(prefs.sequences, true);
+});

@@ -1,16 +1,16 @@
 # Notebooks
 
-## 08 · Drive → Hugging Face
+## 08 · Drive → Amazon S3
 
-Dùng HF_TOKEN có quyền ghi. Đặt DATASET và khoảng ID bao gồm cả hai đầu. Cấu hình Drive qua rclone.conf và DRIVE_FOLDER_IDS. Colab dùng Drive API mặc định. Khai báo ID cho LHE khi chưa có trong drive_sources.json.
+Đặt AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY và AWS_SESSION_TOKEN (nếu dùng khóa tạm) trong Secrets. Notebook 08 cần quyền liệt kê và ghi, merge cần thêm quyền đọc và xóa. Với Versioning, xóa ZIP tạo delete marker, các phiên bản cũ vẫn có thể tính phí. Đặt DATASET và khoảng ID bao gồm cả hai đầu. Cấu hình Drive qua rclone.conf và DRIVE_FOLDER_IDS. Colab dùng Drive API mặc định. Khai báo ID cho LHE khi chưa có trong drive_sources.json.
 
-- data chỉ lấy các nhóm UPLOAD_KEYFRAMES, UPLOAD_MASKS, UPLOAD_VIDEOS được bật. Dùng ZIP WebP từ resized_keyframe, NPZ từ mask. Mốc _complete/keyframes được ghi sau khi batch upload thành công. Nếu xóa ảnh thủ công, chạy lại với SKIP_EXISTING=False cho khoảng cần bù.
+- data chỉ lấy các nhóm UPLOAD_KEYFRAMES, UPLOAD_VIDEOS được bật. Dùng ZIP WebP từ resized_keyframe và video MP4. Mốc _complete/keyframes được ghi sau khi batch upload thành công. Nếu xóa ảnh thủ công, chạy lại với SKIP_EXISTING=False cho khoảng cần bù.
 - build tạo backend/V3C/000001-000005.zip hoặc backend/LHE/LHE01-LHE25.zip. Tải map keyframe, map shot, OCR, ASR, object JSON và ba nhóm embedding từ Drive. Không tải media, không build color 5×5. Mỗi máy chọn một khoảng riêng.
 - merge chỉ gộp các khoảng liên tiếp cùng dataset. Dừng khi có overlap. Không chạy đồng thời với máy đang ghi checkpoint trong dataset đó. Sau khi tải lại và đối chiếu SHA-256, xóa chính xác các ZIP thành phần. Chừa đĩa cho nguồn, các index giải nén và hai bản ZIP gộp.
 
 ## 11 · Host checkpoint
 
-CHECKPOINTS nhận một đường dẫn HF hoặc ZIP local cho mỗi dataset. Host dùng HF_TOKEN đọc, restore snapshot ES riêng cho từng dataset và tải mask NPZ khi cần. Để VITE_MASKS_BASE_URL trống khi dùng endpoint mask của API. Keyframe WebP và video vẫn cần media server truy cập được từ trình duyệt.
+CHECKPOINTS nhận một key S3 hoặc ZIP local cho mỗi dataset. Host 11 dùng Secrets như 08 với quyền đọc. Trình duyệt nhận URL tạm cho WebP và MP4. Object Mask dùng bbox từ JSON.
 
 ## Keyframe embedding trên HPC UIT
 
@@ -271,7 +271,7 @@ Log có `DETECT VIDEO START/COMPLETE`, `RAW SPOOL`, `CPU POSTPROCESS COMPLETE`,
 OOM dừng và giữ cache để giảm `INFERENCE_BATCH_SIZE`; không tự giảm
 ảnh/threshold hoặc bỏ mask. Chưa đo VRAM/tốc độ trên GPU Kaggle thật.
 
-Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh HF qua HTTP/2 với tối đa 128 yêu cầu đồng thời. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
+Notebook 11 dùng bốn luồng OpenCV để resize ảnh trong RAM xuống tối đa 448px và mã hóa JPEG Q95. Backend lấy ảnh qua S3 GetObject với tối đa 48 worker. Mỗi lô 32 ảnh được gửi đến vLLM khi sẵn sàng.
 
 Worker xuất tiến trình để `notebook_progress.py` vẽ `tqdm.notebook`: tái sử dụng
 bar theo slot, một panel log giới hạn chiều cao cho mỗi stage, giữ log đầy đủ trên
@@ -296,7 +296,7 @@ Số thứ tự giúp theo dõi pipeline; có thể bỏ qua bước đã có ar
 | 05 | [OCR PaddleOCR](05_extract_ocr.ipynb) | JPG → OCR JSON |
 | 06 | [ASR Faster-Whisper](06_extract_asr.ipynb) | Video → transcript JSON |
 | 07 | [Embedding ASR Qwen](07_embed_asr.ipynb) | Transcript → vector ASR 1024 chiều |
-| 08 | [Chuẩn bị HF Bucket](08_build_backend.ipynb) | Drive → WebP, NPZ, vector 1024 → index tùy chọn → HF Sync |
+| 08 | [Chuẩn bị S3](08_build_backend.ipynb) | Drive → WebP, MP4 hoặc checkpoint → S3 |
 | 11 | [Host hierarchical](11_host_hierarchical.ipynb) | Tải gói đã index → kiểm tra → restore/load → chạy API và hai query model; không build/seed |
 
 Bước 03 giữ nguyên từng shot trong `scenes`: **8 frame theo thời gian trong toàn shot → 1 vector 1024 chiều**, không chia cửa sổ 12 giây. Shot dưới 8 frame lặp lại frame trong chính shot đó. Cài trực tiếp vào Python Kaggle và chạy theo **batch tối đa `BATCH_SIZE=10` video: tải → embed → upload/verify ZIP → upload/verify CSV vào `map_shot` → dọn cache local**. Chỉ tải batch tiếp theo sau khi batch hiện tại đã xong. `DOWNLOAD_WORKERS=3` tải song song video trong batch; `EMBED_WORKERS=2` giới hạn request đến model nạp một lần trên GPU 0. Có bar dung lượng/tốc độ từng file và tổng số file tải, progress decode/shot/upload; lúc nạp model có thời gian chờ và log trực tiếp. `CLEANUP_AFTER_UPLOAD=True` dọn video/scenes/map/vector/ZIP trong cache riêng sau khi verify cả ZIP và CSV; lỗi thì giữ batch. Tắt cleanup nếu cần giữ file local. Không xóa nguồn Drive. Notebook 08 lấy ZIP từ shot embedding root và CSV từ folder `map_shot`, lưu local ở `data/map_data/map_shot/<DATASET>/`. Vector cửa sổ cũ vẫn có thể được đóng gói với map_shot gốc; index ghi đúng profile thực tế. Muốn chuyển sang toàn shot thì chạy lại 03 và build lại 08; không sửa nhãn provenance để giả làm vector mới.
@@ -321,7 +321,7 @@ Kaggle; nếu kernel đã import code cũ thì restart kernel. Skill runtime là
 | 05 | JPG từ `keyframes` → OCR JSON; không đọc ZIP embedding làm ảnh. |
 | 06 | Cùng video Drive với 01/03 → transcript JSON. |
 | 07 | ASR JSON → NPY theo ordinal segment; video transcript rỗng vẫn có ZIP rỗng hợp lệ để host kiểm đủ range. |
-| 08 | Tải song song theo nguồn, giữ video gốc nếu chọn. Xóa ZIP ngay sau giải nén. Tính màu trên WebP và dựng map trước HF Sync. |
+| 08 | Tải song song theo nguồn, giữ video gốc nếu chọn. Xóa ZIP ngay sau giải nén. Upload riêng media và checkpoint. |
 | 09 → 10 | 09 lấy map và Qwen vector từ catalog, đóng map tại `data/map_data/map_keyframe/V3C/` để 10 đọc đúng cấu hình. Đây là nhánh visual riêng, không cung cấp đủ object/ASR/mask như 08. |
 
 Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại checkout. Notebook 09 vẫn giữ checkout người dùng và kiểm tra khả năng tương thích; cập nhật thủ công nếu checkout quá cũ. Kiểm thử CPU dùng archive và dịch vụ giả để kiểm tra nguồn/đường dẫn/thứ tự; không xác nhận quyền truy cập hoặc nội dung hiện tại của Drive, tốc độ hay inference GPU. Catalog hiện chỉ có nguồn V3C đã được chỉ định; không tự lấy nguồn V3C để thay cho LHE chưa cấu hình.
@@ -334,7 +334,7 @@ Các producer clone repo cập nhật nhánh bằng fast-forward khi dùng lại
 
 ## Chi tiết từng notebook
 
-Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → HF Sync. Xem [pipeline](../docs/PIPELINE_GUIDE.md).
+Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb` → shot trực tiếp; `04_extract_object.ipynb` → object JSON + mask + màu/counts; `06_extract_asr.ipynb` và `07_embed_asr.ipynb` → ASR; `08_build_backend.ipynb` → S3. Xem [pipeline](../docs/PIPELINE_GUIDE.md).
 
 `90_legacy_caption.ipynb`, phần caption của notebook embed cũ và thử nghiệm speed là legacy; không chạy trong pipeline chính. SAM3 cũ đã gỡ. Production dùng Detic SwinB LVIS+COCO+ImageNet-21K, confidence 0.355; mapping LVIS ở `configs/vocabularies/lvis_mapping.csv`.
 
@@ -348,7 +348,7 @@ Luồng chính hiện hành: keyframe → embedding ảnh; `03_embed_shot.ipynb`
 - `06_extract_asr.ipynb`: tải video V3C theo dải ID từ Drive, chạy Faster-Whisper large-v3 INT8 với Python có sẵn của Kaggle và PyAV <19, rồi upload chỉ JSON ASR theo lô 10 video; model và video đã tải được dùng lại khi chạy tiếp trong cùng phiên.
 - `90_legacy_caption.ipynb`: tải video V3C cùng Drive nguồn của ASR, clone nhánh `vbs-dev`, tách general shot bằng OmniShotCut rồi caption theo batch bằng InternVL3.5-2B qua vLLM. Prompt nằm trong một cell riêng để thử nghiệm mà không cần sửa repo trên GitHub. Shot lưu `scenes/V3C/<id>.scenes.txt` (frame đầu/cuối inclusive); caption lưu theo model và prompt trong `captions_2b/<run_id>/V3C/<id>.json` gồm `video_id`, `start`, `end`, `caption`. Upload chỉ caption JSON lên Drive đích theo lô tối đa 10 video; checkpoint `.partial.json` cho phép tiếp tục video dở dang. Không tạo venv.
 - `07_embed_asr.ipynb`: chọn `DATASET`, `START_VIDEO_ID`, `END_VIDEO_ID` theo cùng quy ước với `02_embed_keyframe.ipynb` (V3C 5 chữ số, LHE `LHE` + 2 chữ số; range gồm hai đầu); chỉ tải, embed và upload đúng các video trong range. ASR mặc định chỉ cần transcript JSON; mapping được dựng tại bước chuẩn bị 08. Mỗi segment có text lưu vector riêng theo ordinal JSON tại `asr/<DATASET>/<video_id>/<segment_number>.npy` và/hoặc `caption/<DATASET>/<video_id>/<segment_number>.npy`. Caption là tùy chọn legacy. ASR được phép thiếu một phần embedding: chỉ segment có vector được index, preparation/host báo rõ coverage.
-- `08_build_backend.ipynb` tách ba chế độ data, build và merge.
+- `08_build_backend.ipynb` có bốn chế độ data, build, update và merge.
 - `11_host_hierarchical.ipynb`: chỉ tải một gói đã chuẩn bị, kiểm checksum/FAISS/cache/map, restore index ES từ snapshot rồi load và chạy API. Không gọi builder FAISS, không tính lại màu/map, không seed OCR/object, không embed corpus. GPU 0 query embedding, GPU 1 reranker. Codex CLI/login nằm ở host này để dùng agent Reasoning.
 
 Chạy caption extraction trực tiếp trong repo: từ `backend/`, dùng `python -m scripts.caption.extract.run --dataset v3c` (hoặc `lhe`). Mặc định đọc `../data/videos/<DATASET>`, dùng/tạo shot tại `../data/scenes/<DATASET>`, và ghi JSON tại `../data/captions/<DATASET>`. CLI hỗ trợ `--video-id`, `--input-dir`, `--scenes-dir`, `--output-dir`, `--overwrite`. Đây là pipeline legacy; host mới không chạy caption extraction.
@@ -537,7 +537,7 @@ Notebook dùng `tqdm.notebook`. Nhánh object, shot và ASR embedding stream eve
 
 Object JSON mới chỉ giữ `counts` dương và các instance thực sự được giữ lại trong `objects`; `processed_labels` giữ danh sách tên class đã xét để phân biệt zero detection với class chưa xử lý. Không lưu 618 record count rỗng nữa. Reader vẫn đọc được JSON cũ; khi resume nhánh object sẽ chuyển cached JSON cũ sang dạng gọn, không chạy lại model. Elasticsearch giữ đúng `processed_labels` để filter zero không bị sai.
 
-Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. 08 hiện tạo map ASR khi chuẩn bị dữ liệu để sync lên HF.
+Drive đã rà metadata bằng rclone remote `iamtro`: `map_shot` ID `1s89-1CM4zp7ESqg_eFx5gS-TmVFWNTPT` (đổi tên từ map_shots, giữ ID), `map_asr` ID `18sW-SGtGoZ6cwALmnM6moQ2NJlViD2ql`, ASR embedding ID `1_crWV225c0NOpV97V-8vmmyOcrWBAiej`, backend bundle ID `1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8`. Các ID được lưu trong `configs/drive_sources.json`. 08 hiện tạo map ASR khi chuẩn bị dữ liệu để sync lên S3.
 
 Folder mới không đồng nghĩa artifact đã sinh xong: cần chạy 07 để có ASR vector trước 08. Rà này chỉ đọc metadata folder/file, không chạy lại extraction/index hay benchmark.
 
@@ -563,5 +563,8 @@ artifact mới phải chạy lại 04 và build lại index object ở 08.
 
 - Run 00_download_mvk with the HKUST password prompt. Both source branches are scanned. All groups are selected by default. Videos are uploaded to Drive in batches of 10 using the Google Drive API and iamtro OAuth credentials. Flat video names use the original group and six-digit source number.
 - 02_embed_keyframe uses the tan remote for MVK. Use a fresh GPU runtime because pip installs vLLM directly. The upload pool sends completed ZIPs and deletes a workspace only after rclone succeeds.
-- For visual retrieval choose mvk in 09 and 10. For hierarchical retrieval use 08 and 11 only after the required OCR, object, segment and embedding sources are available. Put videos under videos/MVK on the media host.
+- Use 08 with DATASET set to mvk, lhe or v3c. MODE=data uploads WebP and MP4 from Drive to S3. MODE=build publishes a checkpoint. MODE=merge combines adjacent checkpoints of the same dataset and index mode.
+- Với V3C, LHE và MVK, build dùng map và embedding keyframe theo từng video. Bật hoặc tắt Shot, ASR, OCR và Object riêng. Manifest lưu từng đoạn liên tục theo thứ tự catalog, kể cả khi còn lỗ trống.
+- Chạy update với đúng dataset và hai đầu khoảng của ZIP đã có để bổ sung video hoặc nguồn còn thiếu. Tắt BUILD_KEYFRAME khi chỉ cập nhật nguồn phụ. Update giữ dữ liệu đã có, kể cả khi tắt một nguồn. Khi dữ liệu thay đổi, notebook đóng gói lại ZIP và thay bản cùng tên trên S3. Chỉ dùng một tiến trình ghi cho cùng checkpoint.
+- Merge chỉ nối các khoảng kề nhau. Chọn một ZIP cho mỗi dataset trong CHECKPOINTS của 11. Chỉ các chỉ mục Elasticsearch có trong manifest mới được khôi phục. Configure AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and, for temporary credentials, AWS_SESSION_TOKEN in notebook secrets. Never put AWS credentials in the browser.
 - Ranges are one-based positions in the sorted 3192-ID inventory. configs/mvk_groups.json records the highest suffix and omitted numbers per group. Reconcile any changed inventory before publishing new checkpoints.

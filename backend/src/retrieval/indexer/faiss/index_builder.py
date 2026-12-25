@@ -277,9 +277,9 @@ def create_faiss_index(
 	matrix: np.ndarray,
 	metric: str = "cosine",
 	index_type: str = "hnsw",
-	hnsw_m: int = 32,
-	ef_construction: int = 200,
-	ef_search: int = 64,
+	hnsw_m: int = 64,
+	ef_construction: int = 320,
+	ef_search: int = 512,
 ):
 	"""Build Flat or HNSW index. Cosine uses normalized vectors + inner product."""
 	if matrix.ndim != 2:
@@ -410,7 +410,7 @@ def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
 		raise ValueError(f'Expected {expected_dimension}-dimensional source files, got {dimension}. Convert old vectors before building.')
 	kind = str(index_cfg.get('type', 'hnsw')).lower()
 	metric = str(index_cfg.get('metric', 'cosine')).lower()
-	m = int(index_cfg.get('hnsw_m', 32))
+	m = int(index_cfg.get('hnsw_m', 64))
 	index_bytes = total * (dimension * 4 + (8 * m + 192 if kind == 'hnsw' else 0))
 	# Allow for index capacity growth, temporary batches and Python overhead.
 	estimated_ram = int(index_bytes * 1.5) + min(batch_size, total) * dimension * 4 * 5 + 256 * 2**20
@@ -450,8 +450,8 @@ def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
 							raise ValueError(f'Invalid vector batch in {folder}')
 						if index is None:
 							index = create_faiss_index(batch, metric=metric, index_type=kind,
-								hnsw_m=m, ef_construction=index_cfg.get('ef_construction', 200),
-								ef_search=index_cfg.get('ef_search', 64))
+								hnsw_m=m, ef_construction=index_cfg.get('ef_construction', 320),
+								ef_search=index_cfg.get('ef_search', 512))
 						else:
 							if metric == 'cosine':
 								faiss.normalize_L2(batch)

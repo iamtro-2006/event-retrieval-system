@@ -51,7 +51,7 @@ class BaseSearchRequest(BaseModel):
 
     query: str = Field(..., min_length=1, description="Câu query gốc (tiếng Việt hoặc tiếng Anh).")
     dataset: str = Field(..., pattern="^(?i:v3c|lhe|mvk)$", description="Physical dataset collection: v3c, lhe or mvk.")
-    top_k: int = Field(10, ge=1, le=500)
+    top_k: int = Field(30, ge=1, le=500)
 
 
 class SemanticSearchRequest(BaseSearchRequest):

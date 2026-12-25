@@ -36,6 +36,6 @@ index:
   expected_dimension: 1024  # Qwen application output; native model output is 2048.
   type: hnsw
   metric: cosine
-  hnsw_m: 32
-  ef_construction: 820
+  hnsw_m: 64
+  ef_construction: 320
   ef_search: 512

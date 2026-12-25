@@ -1,8 +1,10 @@
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useMemo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CarFront, ChevronRight, Circle, CircleAlert, CircleCheck, Image, LoaderCircle, Pause, Plus, ScanText, Sparkles, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
 import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline, assistantText } from "../utils/agentActivity";
 import { mergePlans, planProgress } from "../utils/agentPools";
+import KeyframeImage from "./KeyframeImage";
+import { normalizeResults } from "../api/retrievalAPI";
 import AssistantMarkdown from "./AssistantMarkdown";
 import "./AgentChat.css";
 
@@ -11,6 +13,23 @@ const suggestions = [
   { Icon: CarFront, title: 'Find an action', detail: 'Someone opening a car door', query: 'Tìm một cảnh có người đang mở cửa xe' },
   { Icon: ScanText, title: 'Find text in video', detail: 'Look for text on a sign', query: 'Tìm cảnh có chữ trên biển hiệu' },
 ];
+
+function FinalPreview({ pool, dataset, onOpen }) {
+  const frames = useMemo(() => normalizeResults(pool?.results?.slice(0, 3), dataset), [pool, dataset]);
+  if (!frames.length) return null;
+  return <button type="button" className="agent-final-preview" onClick={() => onOpen(pool)}
+    aria-label={`Mở ${pool.results.length} ảnh đã chọn`}>
+    <span className={`agent-final-frames count-${frames.length}`}>{frames.map((frame, index) =>
+      <span key={frame.id} title={`Video ${frame.video_id} · Ảnh ${frame.frame_id}`}>
+        <KeyframeImage src={frame.image_url} loading="lazy" alt={`Video ${frame.video_id}, ảnh ${frame.frame_id}`} />
+        <small>#{index + 1}</small>
+      </span>)}</span>
+    <span className="agent-final-caption">
+      <strong>{pool.fallback ? "Combined Results" : "Final Picks"}</strong>
+      <span>{pool.results.length} ảnh</span><ChevronRight size={14} />
+    </span>
+  </button>;
+}
 
 function StatusIcon({ status, size = 13 }) {
   const Icon = status === 'running' ? LoaderCircle : status === 'completed' ? CircleCheck
@@ -58,7 +77,7 @@ function displayToolArguments(value, key = "") {
 }
 
 // Transport/history live here; SearchBar is the sole input/send/stop surface.
-export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provider, model, workers, reasoningEffort,
+export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provider, model, workers, depth, reasoningEffort,
   open, onOpenChange, onConnection, onCompose, onAccepted, onResults, onBusyChange, onNewChat }) {
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -128,7 +147,13 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (!saved || JSON.stringify(saved.video_ids || []) !== filterKey) {
         setPlans([]); setRestoringActive(false); return;
       }
-      session.current = id; setPlans(saved.plans || []); setRestoringActive(Boolean(saved.running));
+      if (!active.current && saved.history?.length) {
+        setMessages(saved.history.map((entry, index) => ({ ...entry, id: `${id}-history-${index}`, tools: [], steps: [], workers: [] })));
+      }
+      session.current = id;
+      feedbackParentPool.current = saved.selected_pool_id || null;
+      setPoolSelection(saved.selected_pool_id || null);
+      setPlans(saved.plans || []); setRestoringActive(Boolean(saved.running));
     });
     return () => { cancelled = true; };
   }, [dataset, provider, filterKey]);
@@ -161,19 +186,18 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       feedbackParentPool.current = plan.id;
     }
     setPoolSelection(plan.id);
-    onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.plan?.mode, plan.id);
+    onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.final ? "final_picks" : plan.plan?.mode, plan.id);
   }
 
   async function send(text, { files = [], frameIds = [], searchMode = "semantic", colorCells = [], objectPins = [] } = {}) {
-    const message = text.trim() || (files.length ? "Phân tích ảnh đính kèm và tìm các frame liên quan." : "");
+    const message = text.trim() || (files.length || frameIds.length ? "Phân tích ảnh đính kèm và tìm các frame liên quan." : "");
     if (!message || active.current || !enabled) return;
     const controller = new AbortController();
     active.current = controller;
     const id = crypto.randomUUID();
     const selectedPoolId = feedbackParentPool.current;
-    feedbackParentPool.current = null;
-    selectedPool.current = null;
-    setPoolSelection(null);
+    let previewShown = false;
+    // Keep the selection across analysis-only turns.
     followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
     follow.current = true;
     onOpenChange(true);
@@ -185,17 +209,22 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       const images = await readImages(files);
       if (controller.signal.aborted) return;
       setMessages((items) => [...items.slice(-30), { id: `${id}-user`, role: "user", text: message,
-        imageCount: images.length, frameCount: frameIds.length },
-        { id, role: "assistant", text: "", status: 'running', tools: [], workers: [], steps: [] }]);
+        references: images },
+        { id, role: "assistant", text: "", deep: depth === "deep" && provider !== "demo", status: 'running', tools: [], workers: [], steps: [] }]);
       if (!objectPins.length) onAccepted();
       await streamAgentChat({ message, dataset, provider, model: provider === "codex" ? model || null : null,
         session_id: session.current, ...(provider === 'demo'
           ? { parent_pool_id: selectedPoolId, top_k: topK, max_workers: workers }
-          : { selected_pool_id: selectedPoolId }), top_k_limit: topK, video_ids: videoIds,
+          : { selected_pool_id: selectedPoolId, depth }), top_k_limit: topK, video_ids: videoIds,
         reasoning_effort: reasoningEffort || null,
         images, context_frame_ids: frameIds, search_mode: searchMode, color_cells: colorCells,
         ...(objectPins.length ? { object_pins: objectPins } : {}) }, {
         signal: controller.signal,
+        onReferences(frames) {
+          if (active.current !== controller || controller.signal.aborted) return;
+          setMessages(items => items.map(item => item.id === `${id}-user`
+            ? { ...item, references: [...images, ...frames] } : item));
+        },
         onEvent(event) {
           if (active.current !== controller || controller.signal.aborted || !mounted.current) return;
           if (event.type === "session") {
@@ -206,7 +235,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             setPlans(old => mergePlans(old, event.plans));
             if (objectPins.length) {
               updateAssistant((item) => {
-                const index = item.tools.findLastIndex(tool => tool.name === "register_plans");
+                const index = item.tools.findLastIndex(tool => ["search", "register_plans"].includes(tool.name));
                 if (index < 0) return item;
                 const tools = item.tools.map((tool, i) => {
                   if (i !== index) return tool;
@@ -224,7 +253,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           }
           else if (event.type === 'plan_status') {
             setPlans(old => mergePlans(old, [event]));
-            if (event.status === 'running') setPhase(`Searching: ${event.plan?.label || 'next result pool'}`);
+            if (event.status === 'running') setPhase(`Đang tìm · ${event.plan?.label || 'nhóm kết quả tiếp theo'}`);
           }
           else if (event.type === "pool") {
             if (event.id) {
@@ -232,8 +261,16 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             }
             if (event.status === "completed") {
               latestPool.current = event;
-              if (followLatestPool.current) showPool(event, { automatic: true });
-              setPhase('New results ready · continuing search');
+              if (event.final) {
+                updateAssistant(item => ({ ...item, finalPoolId: event.id }));
+                feedbackParentPool.current = event.id;
+                showPool(event, { automatic: true });
+              } else if (followLatestPool.current && (!event.intermediate || (!previewShown && event.results?.length))) {
+                previewShown = true;
+                feedbackParentPool.current = event.intermediate ? event.id : null;
+                showPool(event, { automatic: true });
+              }
+              setPhase(event.final ? 'Đã tổng hợp ứng viên' : 'New results ready · continuing search');
             }
             updateAssistant((item) => {
               const tools = [...item.tools];
@@ -270,7 +307,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             setPhase(toolTitle(event.name));
             updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));
           } else if (event.type === "tool_end") {
-            setPhase(event.success === false ? 'Adjusting search request' : 'Continuing search');
+            setPhase(event.success === false ? 'Đang điều chỉnh truy vấn' :
+              depth === 'deep' ? 'Đang đánh giá kết quả vừa nhận' : 'Continuing search');
             updateAssistant((item) => {
               const index = item.tools.findIndex((tool) => tool.name === event.name && tool.running);
               return { ...item, tools: item.tools.map((tool, i) => i === index ? { ...tool, running: false,
@@ -340,8 +378,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           return <button key={entry.id} type="button" className={poolSelection === entry.id ? "is-selected" : ""}
             aria-label={`Plan #${index + 1}: ${entry.plan?.label || 'Search results'}`}
             aria-pressed={poolSelection === entry.id} disabled={entry.status !== "completed"} onClick={() => showPool(entry)}>
-            <span className="agent-pool-symbol agent-plan-number" aria-hidden="true">#{index + 1}</span>
-            <span className="agent-pool-copy"><span className="agent-pool-title">{entry.plan?.label || "Search results"}</span><small>{scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`} title={planStatus(entry.status)} aria-label={planStatus(entry.status)}><StatusIcon status={entry.status} size={11} /></span></small></span>
+            <span className="agent-pool-symbol agent-plan-number" aria-hidden="true">{entry.final ? <Sparkles size={14} /> : `#${index + 1}`}</span>
+            <span className="agent-pool-copy"><span className="agent-pool-title">{entry.final && !entry.fallback ? "Final Picks" : entry.plan?.label || "Search results"}</span><small title={entry.plan?.query}>{entry.final ? (entry.plan?.query || "Deep Search") : scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`} title={planStatus(entry.status)} aria-label={planStatus(entry.status)}><StatusIcon status={entry.status} size={11} /></span></small></span>
             <span className="agent-pool-end"><span className="agent-result-count">{entry.results?.length ?? entry.count ?? ""}</span><ChevronRight size={13} /></span>
           </button>;
         })}</div>
@@ -363,13 +401,15 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         </div>}
         {messages.map((item) => <article key={item.id} className={`agent-message is-${item.role}`}>
           <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy && item.id === messages.at(-1)?.id ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}</span>
-          {(item.imageCount > 0 || item.frameCount > 0) && <small className="agent-message-label">{item.imageCount || 0} images · {item.frameCount || 0} frame references</small>}
-          {busy && item.id === messages.at(-1)?.id && !item.tools?.length && !item.steps?.length && <div className="agent-waiting" role="status">
+          {item.role === "user" && item.references?.length > 0 && <div className="agent-reference-images">
+            {item.references.map((src, index) => <img key={index} src={src} alt={`Search reference ${index + 1}`} />)}
+          </div>}
+          {busy && item.id === messages.at(-1)?.id && (item.deep || (!item.tools?.length && !item.steps?.length)) && <div className="agent-waiting" role="status">
             <span>{phase || 'Processing request'}</span><span className="agent-waiting-dots" aria-hidden="true"><i /><i /><i /></span>
           </div>}
           {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy && item.id === messages.at(-1)?.id ? ' is-working' : ''}`}>
             <summary><StatusIcon status={item.status || (busy && item.id === messages.at(-1)?.id ? 'running' : 'completed')} />
-              <span>{busy && item.id === messages.at(-1)?.id ? phase : "Search activity"}</span><ChevronRight size={14} /></summary>
+              <span>{busy && !item.deep && item.id === messages.at(-1)?.id ? phase : "Search activity"}</span><ChevronRight size={14} /></summary>
             <div className="agent-timeline">
               {activityTimeline(item).map(({ kind, data, key }) => {
                 const running = kind === "tool" ? data.running : data.status === "running";
@@ -397,6 +437,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           {item.text && (item.role === "user"
             ? <p className="agent-message-text">{item.text}</p>
             : <AssistantMarkdown>{displayAssistantText(item.text)}</AssistantMarkdown>)}
+          {item.finalPoolId && <FinalPreview pool={plans.find(p => p.id === item.finalPoolId)}
+            dataset={dataset} onOpen={showPool} />}
           {item.results && <button type="button" className="agent-show-results" disabled={busy}
             onClick={() => onCompose("Hiển thị lại nhóm ảnh này và giải thích lựa chọn.", { frameIds: item.results.map((row) => row.id) })}>
             Show {item.results.length} frames in main results ↗</button>}

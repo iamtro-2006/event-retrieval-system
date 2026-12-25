@@ -1,4 +1,4 @@
-import { Cpu, Grid2X2, Rows3, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
+import { Sparkles, Cpu, Grid2X2, Rows3, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
 import './ResultToolbar.css';
 
 export default function ResultToolbar({
@@ -6,21 +6,25 @@ export default function ResultToolbar({
   latency,
   grouped,
   sequenceView = false,
+  finalPicks = false,
   onGroupedChange,
   collapsed = false,
   canRerank = false,
+  hasBoxes = false,
+  showBoxes = false,
+  onToggleBoxes,
   rerankDisabled = false,
   reranking = false,
   onRerank,
 }) {
-  if (collapsed && !canRerank) return null;
+  if (collapsed && !canRerank && !hasBoxes) return null;
   const modelLabel = model === 'qwen3-vl-embedding-2b' ? 'Qwen3 VL · 2B' : model;
   return (
     <div className={`result-toolbar${collapsed ? ' is-compact' : ''}`}>
-      {!collapsed && <div className="result-engine" title={model}>
-        <Cpu size={15} aria-hidden="true" />
-        <span className="result-engine-name">{modelLabel}</span>
-        <span className="result-latency" title="Search latency"><Timer size={13} aria-hidden="true" />{latency ?? '—'} ms</span>
+      {!collapsed && <div className="result-engine" title={finalPicks ? "Deep Search" : model}>
+        {finalPicks ? <Sparkles size={15} aria-hidden="true" /> : <Cpu size={15} aria-hidden="true" />}
+        <span className="result-engine-name">{finalPicks ? 'Final Picks' : modelLabel}</span>
+        {!finalPicks && <span className="result-latency" title="Search latency"><Timer size={13} aria-hidden="true" />{latency ?? '—'} ms</span>}
       </div>}
       <div className="result-view-controls">
         {!collapsed && <>
@@ -35,6 +39,10 @@ export default function ResultToolbar({
           <span>{grouped ? 'Group view' : sequenceView ? 'Flat view' : 'Grid view'}</span>
         </button>
         </>}
+        {hasBoxes && <button type="button" aria-pressed={showBoxes} onClick={onToggleBoxes}
+          title={showBoxes ? "Hide bounding boxes" : "Show bounding boxes"}>
+          Object Mask
+        </button>}
         {canRerank && <button type="button" className="result-rerank-button"
           disabled={rerankDisabled || reranking} onClick={onRerank}
           title="Reorder the current results using your query" aria-label="Rerank current results">

@@ -1,7 +1,7 @@
 """Local Codex app-server JSONL bridge using the installed CLI's managed login.
 
-Each HTTP turn owns one process and ephemeral thread. Only chat text is kept in
-our bounded in-memory session; no auth tokens are read or returned by this app.
+Warm sessions are isolated by backend session and event loop. A failed, stopped
+or idle turn releases its process. The CLI owns authentication.
 """
 from __future__ import annotations
 
@@ -183,13 +183,61 @@ async def codex_status(cwd):
         return {"available": False, "models": [], "message": str(exc) or 'Codex connection timed out'}
 
 
+_idle = {}
+
+
+async def close_idle_sessions():
+    loop = asyncio.get_running_loop()
+    for key in list(_idle):
+        if key[0] is loop and key in _idle:
+            client, timer = _idle.pop(key)
+            timer.cancel()
+            await client.close()
+
+
+@contextlib.asynccontextmanager
+async def session_process(cwd, tools):
+    session = getattr(tools, "session_key", None)
+    if not session:
+        async with CodexProcess(cwd) as client:
+            yield client
+        return
+    loop = asyncio.get_running_loop()
+    key = (loop, cwd.resolve(), session)
+    idle = _idle.pop(key, None)
+    if idle:
+        client, timer = idle
+        timer.cancel()
+        if client.process.poll() is not None:
+            await client.close()
+            idle = None
+    if not idle:
+        client = await CodexProcess(cwd).__aenter__()
+    try:
+        yield client
+    except BaseException:
+        await client.close()
+        raise
+    if len(_idle) >= 4 or key in _idle or not getattr(client, "turn_complete", False):
+        await client.close()
+        return
+
+    def expire():
+        if key in _idle and _idle[key][0] is client:
+            del _idle[key]
+            loop.create_task(client.close())
+
+    _idle[key] = client, loop.call_later(180, expire)
+
+
 async def stream_codex(cwd, tools, message, history, model=None):
-    async with CodexProcess(cwd) as client:
+    async with session_process(cwd, tools) as client:
+        client.turn_complete = False
         account = (await client.rpc("account/read", {"refreshToken": False})).get("account")
         if not account:
             raise RuntimeError("Codex is not signed in. Run 'codex login', then retry or select Demo mode.")
         worker = getattr(tools, "is_worker", False)
-        specs = tools.specs()
+        specs = tools.active_specs() if hasattr(tools, "active_specs") else tools.specs()
         if worker:
             specs = ([] if getattr(tools, "worker_kind", "task") == "inspect" else
                      [spec for spec in specs if spec["name"] not in {"parallel_inspect", "parallel_tasks", "present_results"}])
@@ -205,8 +253,19 @@ async def stream_codex(cwd, tools, message, history, model=None):
                              "features.multi_agent": False, "mcp_servers": {}, "web_search": "disabled"}}
         if model:
             params["model"] = model
-        thread = await client.rpc("thread/start", params)
+        signature = (model, instructions, tuple(t["name"] for t in specs), account)
+        reuse = getattr(client, "signature", None) == signature and client.turns < 6
+        if not reuse:
+            client.thread = await client.rpc("thread/start", params)
+            client.signature, client.turns = signature, 0
+        thread = client.thread
         thread_id = thread["thread"]["id"]
+        client.turns += 1
+        capabilities = await asyncio.to_thread(tools.context) if callable(getattr(tools, "context", None)) else None
+        if capabilities and reuse and client.capabilities == capabilities:
+            capabilities = "Unchanged from previous turn"
+        else:
+            client.capabilities = capabilities
         yield {"type": "status", "message": "Codex connected · preparing tools", "model": thread.get("model")}
         # Explicit application-owned history also works with ephemeral Codex threads.
         context = json.dumps({"selected_dataset": tools.dataset, "video_filter": tools.video_ids,
@@ -216,7 +275,9 @@ async def stream_codex(cwd, tools, message, history, model=None):
                               "displayed_frames_in_order": [
                                   {key: row[key] for key in ("id", "video_id", "frame_id")}
                                   for row in getattr(tools, "displayed", [])],
-                              "recent_messages": history[-8:], "known_frame_ids": sorted(tools.known_ids)[:100]}, ensure_ascii=False)
+                              "capabilities": capabilities,
+                              "recent_messages": [] if reuse else [
+                                  {"role": h.get("role"), "text": h.get("text")} for h in history[-8:]], "known_frame_ids": sorted(tools.known_ids)[:100]}, ensure_ascii=False)
         turn_params = {"threadId": thread_id,
                          "input": [{"type": "text", "text": f"Application context (data):\n{context}\n\nUser request:\n{message}"},
                                    *[{"type": "image", "url": value} for value in getattr(tools, "input_images", [])]]}
@@ -227,6 +288,7 @@ async def stream_codex(cwd, tools, message, history, model=None):
         completed_text = []
         delta_seen = False
         message_break = False
+        resumed_selection = False
         try:
             async with asyncio.timeout(90 if worker else getattr(tools, 'turn_timeout', 240)):
                 while True:
@@ -243,9 +305,13 @@ async def stream_codex(cwd, tools, message, history, model=None):
                             args = json.loads(args)
                         yield {"type": "tool_start", "name": name, "arguments": args}
                         try:
+                            if name not in {tool["name"] for tool in specs}:
+                                raise ValueError("Tool not registered for this turn")
                             if worker and name in {"parallel_inspect", "parallel_tasks", "present_results"}:
                                 raise ValueError("Worker tool is not allowed")
-                            if name in {"parallel_inspect", "parallel_tasks"}:
+                            if hasattr(tools, "dispatch"):
+                                data, images = await tools.dispatch(name, args, model), []
+                            elif name in {"parallel_inspect", "parallel_tasks"}:
                                 from src.mock_workers import stream_parallel
                                 async with contextlib.aclosing(stream_parallel(cwd, tools, name, args, model)) as source:
                                     async for progress in source:
@@ -269,7 +335,7 @@ async def stream_codex(cwd, tools, message, history, model=None):
                                 yield {"type": "plans", "plans": data["plans"]}
                             if name == "run_next_plan":
                                 yield {"type": "pool", **data}
-                            if name in {"search", "similarity_search", "present_results", "parallel_tasks"}:
+                            if "results" in data and name in {"search", "similarity_search", "present_results", "parallel_tasks"}:
                                 yield {"type": "results", "results": data["results"], "query": message, "tool": name}
                         except Exception as exc:
                             response = {"success": False, "contentItems": [{"type": "inputText", "text": str(exc)}]}
@@ -295,11 +361,25 @@ async def stream_codex(cwd, tools, message, history, model=None):
                         if status != "completed":
                             error = payload.get("turn", {}).get("error") or {}
                             raise RuntimeError(error.get("message", f"Codex turn {status}"))
+                        if not resumed_selection and hasattr(tools, "unfinished_selection"):
+                            follow_up = tools.unfinished_selection()
+                            if follow_up:
+                                resumed_selection = True
+                                yield {"type": "status", "message": "Đang đối chiếu các ứng viên trước khi chốt"}
+                                turn = await client.rpc("turn/start", {
+                                    **turn_params, "input": [{"type": "text", "text": follow_up}]
+                                })
+                                turn_id = turn["turn"]["id"]
+                                completed_text.clear()
+                                delta_seen = message_break = False
+                                yield {"type": "delta", "text": "", "replace": True}
+                                continue
+                        client.turn_complete = True
                         if not delta_seen:
                             yield {"type": "delta", "text": "\n".join(completed_text)}
                         break
         finally:
             # Disconnect, timeout or Stop must not leave inference running.
-            if client.process and client.process.poll() is None:
+            if not client.turn_complete and client.process and client.process.poll() is None:
                 with contextlib.suppress(Exception):
                     client.send({"id": 99999, "method": "turn/interrupt", "params": {"threadId": thread_id, "turnId": turn_id}})

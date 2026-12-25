@@ -24,6 +24,71 @@ def cells(name):
 
 
 class NotebookArtifactTests(unittest.TestCase):
+    def test_drive_inventory_pairs_each_source_before_download(self):
+        import shutil
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from tqdm.auto import tqdm
+        from scripts.backend_bundle import SOURCE_FILES
+        source = next(c for c in cells("08_build_backend.ipynb") if "def download_range" in c)
+        downloaded = {}
+        class Drive:
+            oauth = True
+            def root(self, dataset, key, override):
+                if key == "ocr":
+                    raise FileNotFoundError("Set DRIVE_FOLDER_IDS for ocr")
+                return key
+
+            def lookup(self, folder, key, selected, bar):
+                suffix = {"object": ".json", "map_keyframes": ".csv"}.get(key, ".zip")
+                ids = selected[:1] if key == "keyframe_embeddings" else selected
+                return [dict(Name=v + suffix, Size=1) for v in ids]
+
+            def download(self, entries, folder, title, pool):
+                downloaded[folder.parent.name] = [e["Name"] for e in entries]
+
+        ns = dict(Path=Path, tqdm=tqdm, ThreadPoolExecutor=ThreadPoolExecutor, as_completed=as_completed,
+                  GoogleDrive=Drive, runtime=Drive(), DRIVE_FOLDER_IDS={}, SOURCE_WORKERS=2,
+                  TRANSFER_WORKERS=2, DATA=BACKEND, RUN=BACKEND, ARCHIVES=BACKEND, shutil=shutil)
+        exec(source[source.index("raw_sources ="):source.index("import configparser")], ns)
+        exec(source[source.index("def parallel("):source.index("class RangeDrive")], ns)
+        exec(source[source.index("def download_range("):source.index("runtime = (GoogleDrive")], ns)
+        old = {k: set() for k in SOURCE_FILES}
+        requests = {k: {"00001", "00002"} for k in ("keyframe_embeddings", "map_keyframes", "object", "ocr")}
+        ns["download_range"]("v3c", requests, previous=old)
+        self.assertEqual(downloaded, {"objects": ["00001.json"], "map_keyframe": ["00001.csv"],
+                                      "keyframe_embeddings": ["00001.zip"]})
+
+    def test_visual_checkpoint_ranges_and_exclusions(self):
+        from scripts.backend_bundle import checkpoint_ids, checkpoint_name
+        self.assertEqual(checkpoint_name("mvk", 1, 3192), "000001-003192.zip")
+        self.assertEqual(checkpoint_ids("mvk", 1, 1), ["Ambon_Apr2012_000001"])
+        self.assertEqual(checkpoint_ids("lhe", 19, 21, {"lhe": ["LHE20"]}), ["LHE19", "LHE21"])
+        with self.assertRaises(ValueError):
+            checkpoint_ids("lhe", 20, 20, {"lhe": ["LHE20"]})
+
+    def test_visual_manifest_can_share_a_host_with_full_checkpoint(self):
+        from scripts.backend_bundle import ES_VERSION, MANIFEST, join_host_checkpoints, load_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = []
+            for ds in ("mvk", "v3c"):
+                root = Path(tmp) / ds
+                roots.append(root)
+                root.mkdir()
+                (root / ds).write_text("test")
+                visual = ds == "mvk"
+                (root / MANIFEST).write_text(json.dumps(dict(
+                    format=2, bundle_id="a"*32, faiss_version="test", runtime_scoring={},
+                    ranges={ds: [1, 1]}, files={ds: {}}, sources=[] if visual else ["asr", "shot"],
+                    visual_only=[ds] if visual else [],
+                    elasticsearch=dict(version=ES_VERSION, name="retrieval",
+                                       indices={} if visual else {"ocr_v3c": 1, "objects_v3c": 1}))))
+            dest = Path(tmp) / "host"
+            join_host_checkpoints(roots, dest)
+            manifest = load_manifest(dest)
+            self.assertEqual(manifest["visual_only"], ["mvk"])
+            self.assertEqual(list(manifest["repositories"]), ["v3c"])
+            self.assertEqual(manifest["sources"], ["asr", "shot"])
+
     def test_checkpoint_groups_keep_gaps_and_reject_overlap(self):
         from scripts.backend_bundle import checkpoint_groups
         groups = checkpoint_groups("v3c", ["000009-000010.zip", "000003-000005.zip", "000001-000002.zip"])
@@ -31,23 +96,22 @@ class NotebookArtifactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Overlapping"):
             checkpoint_groups("lhe", ["LHE01-LHE10.zip", "LHE10-LHE25.zip"])
 
-    def test_media_skips_existing_masks_and_does_not_fetch_disabled_sources(self):
+    def test_media_skips_existing_videos_and_does_not_fetch_masks(self):
         import shutil
         from tqdm.auto import tqdm
         source = next(s for s in cells("08_build_backend.ipynb") if "def unpack_webp" in s)
         jobs = []
         def download(dataset, request):
             jobs.append(request)
-            (ns["DATA"] / "masks/V3C").mkdir(parents=True)
+            (ns["DATA"] / "videos/V3C").mkdir(parents=True)
         with tempfile.TemporaryDirectory() as tmp:
             ns = dict(MODE="data", DATASET="v3c", UPPER="V3C", VIDEOS=["00001", "00002"],
-                      SKIP_EXISTING=True, UPLOAD_MASKS=True, UPLOAD_VIDEOS=False, UPLOAD_KEYFRAMES=False,
+                      SKIP_EXISTING=True, VIDEO_EXTENSIONS={".mp4"}, UPLOAD_VIDEOS=True, UPLOAD_KEYFRAMES=False,
                       BATCH_SIZE=50, RUN=Path(tmp), Path=Path, tempfile=tempfile, tqdm=tqdm,
-                      bucket_json=lambda *a: {"masks/V3C/00001.npz": [53, "x"]},
-                      HF_ROOT="hf://buckets/test/test", hf_sync=lambda *a: None,
-                      select_operations=lambda *a: (0, 0), download_range=download, shutil=shutil)
+                      list_objects=lambda prefix: [("videos/V3C/00001.mp4", (53, "x"))],
+                      download_range=download, shutil=shutil)
             exec(source, ns)
-            self.assertEqual(jobs, [{"mask": {"00002"}}])
+            self.assertEqual(jobs, [{"videos": {"00002"}}])
 
     def test_bucket_masks_roundtrip_non_byte_aligned_frames(self):
         from PIL import Image
@@ -206,8 +270,8 @@ class NotebookArtifactTests(unittest.TestCase):
 
     def test_visual_packager_uses_canonical_map_and_vector_source(self):
         source = "\n".join(cells("09_build_visual_index.ipynb"))
-        self.assertIn("runtime.root('v3c','keyframe_embeddings'", source)
-        self.assertIn("runtime.root('v3c','map_keyframes'", source)
+        self.assertIn("runtime.root(DATASET,'keyframe_embeddings'", source)
+        self.assertIn("runtime.root(DATASET,'map_keyframes'", source)
         self.assertIn("MAPS = DATA / 'map_data/map_keyframe'", source)
         self.assertNotIn("DATA / 'map_keyframes", source)
 

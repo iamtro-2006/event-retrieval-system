@@ -104,10 +104,11 @@ def _dataset_runtime_config(base: dict[str, Any], dataset_key: str, spec: dict[s
     }
     cfg["color"] = {"index_path": spec["color_index_path"]}
 
+    cfg["coverage"] = spec.get("coverage")
     for feature in ("ocr",):
         feature_cfg = base.get(feature) or {}
         config_path = feature_cfg.get("config_path") if isinstance(feature_cfg, dict) else feature_cfg
-        if not config_path:
+        if not config_path or spec.get("visual_only") or (cfg["coverage"] and not cfg["coverage"]["ocr"]):
             cfg[feature] = None
             continue
         loaded = load_config(config_path)
@@ -191,11 +192,13 @@ async def lifespan(app: FastAPI):
             if parent.exists():
                 app.mount(f"/{kind}", StaticFiles(directory=str(parent)), name=f"media_{kind}")
 
-    if config.get("media_source") == "hf":
-        from src.api.hf_media import bind_media
+    if config.get("media_source") == "s3":
+        from src.api.s3_media import bind_media
         bind_media(app, systems)
     yield
 
+    from src.mock_codex import close_idle_sessions
+    await close_idle_sessions()
     app.state.retrieval_system = None
     app.state.retrieval_systems = {}
 
@@ -323,7 +326,7 @@ app.add_middleware(
 # Nhánh search MỚI (`/api/search/semantic`, `/temporal`, `/ocr`, `/asr`,
 # `/auto`, `/advanced`, `/models`).
 from src.api.routers.plans import router as plans_router
-from src.api.hf_media import router as media_router
+from src.api.s3_media import router as media_router
 app.include_router(media_router)
 app.include_router(plans_router)
 from src.api.routers.objects import router as objects_router

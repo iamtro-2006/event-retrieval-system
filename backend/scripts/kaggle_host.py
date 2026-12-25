@@ -110,20 +110,21 @@ async def serve(config):
 
     tunnel = None
     try:
-        es_home = Path(config["es_home"])
-        from scripts.elasticsearch_runtime import es_command, restore_snapshot
+        if manifest["elasticsearch"]["indices"]:
+            es_home = Path(config["es_home"])
+            from scripts.elasticsearch_runtime import es_command, restore_snapshot
 
-        command, environment = es_command(
-            es_home, Path(config["data_root"]) / "elasticsearch_snapshot"
-        )
-        es = launch("elasticsearch", command, environment)
-        await ready("http://127.0.0.1:9200", es)
-        await asyncio.to_thread(
-            restore_snapshot, config["data_root"], es_home, manifest
-        )
-        log.info(
-            "Loaded prebuilt Elasticsearch indexes; no source JSON indexing performed"
-        )
+            command, environment = es_command(
+                es_home, Path(config["data_root"]) / "elasticsearch_snapshot"
+            )
+            es = launch("elasticsearch", command, environment)
+            await ready("http://127.0.0.1:9200", es)
+            await asyncio.to_thread(
+                restore_snapshot, config["data_root"], es_home, manifest
+            )
+            log.info(
+                "Loaded prebuilt Elasticsearch indexes; no source JSON indexing performed"
+            )
         if config.get("vllm_command"):
             model = launch(
                 "visual-encoder",

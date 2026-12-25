@@ -1,6 +1,6 @@
 # Event Retrieval System
 
-Ứng dụng tìm kiếm sự kiện trong video gồm API Python/FastAPI và giao diện React/Vite. Cấu hình hiện tại có hai dataset V3C và LHE, mỗi dataset dùng một index Qwen3-VL-Embedding-2B qua vLLM. Dữ liệu và index cần được chuẩn bị riêng.
+Ứng dụng tìm kiếm sự kiện trong video gồm API Python/FastAPI và giao diện React/Vite. Cấu hình hiện tại có ba dataset V3C, LHE và MVK, mỗi dataset dùng một index Qwen3-VL-Embedding-2B qua vLLM. Dữ liệu và index cần được chuẩn bị riêng.
 
 Pipeline mới giữ FAISS + Elasticsearch, bổ sung Detic SwinB object/mask/màu/số lượng, composed ảnh + text và reranker Qwen trên GPU thứ hai. Chi tiết chuẩn bị và giới hạn kiểm chứng ở [contract hiện hành](backend/docs/HIERARCHICAL_SEARCH.md).
 
@@ -17,19 +17,19 @@ Pipeline mới giữ FAISS + Elasticsearch, bổ sung Detic SwinB object/mask/m�
 
 ```text
 data/
-├── keyframes/{V3C,LHE}/<video_id>/<frame>.jpg
-├── videos/{V3C,LHE}/<video_id>.*
-├── map_data/{map_keyframe,map_shot,map_asr}/{V3C,LHE}/<video_id>.csv
+├── keyframes/{V3C,LHE,MVK}/<video_id>/<frame>.jpg
+├── videos/{V3C,LHE,MVK}/<video_id>.*
+├── map_data/{map_keyframe,map_shot,map_asr}/{V3C,LHE,MVK}/<video_id>.csv
 ├── embeddings/embeddings_qwen3_vl_embedding_2b_vllm/
-│   ├── keyframe/{V3C,LHE}/<video_id>/<frame>.npy
-│   ├── asr/{V3C,LHE}/<video_id>/<segment_number>.npy
-│   └── shot/{V3C,LHE}/<video_id>/<segment_number>.npy
+│   ├── keyframe/{V3C,LHE,MVK}/<video_id>/<frame>.npy
+│   ├── asr/{V3C,LHE,MVK}/<video_id>/<segment_number>.npy
+│   └── shot/{V3C,LHE,MVK}/<video_id>/<segment_number>.npy
 └── database/
     ├── faiss_qwen3_vl_embedding_2b_vllm/       # V3C
     └── faiss_qwen3_vl_embedding_2b_lhe_vllm/   # LHE
 ```
 
-V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. Luồng hierarchical dùng [08 · chuẩn bị data/index](backend/notebooks/08_build_backend.ipynb), sau đó [11 · host từ bộ đã index](backend/notebooks/11_host_hierarchical.ipynb). Host chỉ restore/load, không build lại.
+V3C dùng `video_id` năm chữ số, ví dụ `00001`; LHE dùng `LHE01`, `LHE02`, v.v. [Notebook 08](backend/notebooks/08_build_backend.ipynb) đồng bộ file và index lên S3. [Host 11](backend/notebooks/11_host_hierarchical.ipynb) đọc ZIP checkpoint từ S3.
 
 Git chỉ lưu `.gitkeep` để giữ cấu trúc dữ liệu cho V3C/LHE. Video, ảnh,
 JSON/CSV, embedding, index và trạng thái runtime dưới `data/` được chuẩn bị

@@ -134,7 +134,7 @@ def restore_snapshot(data, es_home, manifest, client=None):
             return restore_snapshot(data, es_home, manifest, owned)
     if manifest.get("repositories"):
         for dataset, snapshot in manifest["repositories"].items():
-            if dataset not in ("v3c", "lhe", "mvk") or set(snapshot["indices"]) != {f"ocr_{dataset}", f"objects_{dataset}"}:
+            if dataset not in ("v3c", "lhe", "mvk") or not snapshot["indices"] or not set(snapshot["indices"]) <= {f"ocr_{dataset}", f"objects_{dataset}"}:
                 raise ValueError("Unexpected Elasticsearch dataset")
             restore_snapshot(data, es_home, {
                 "bundle_id": manifest["bundle_id"], "elasticsearch": snapshot,

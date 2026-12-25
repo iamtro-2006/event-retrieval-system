@@ -2,37 +2,23 @@
 
 Run `mock_server:app` on port **8001** and `npm run dev:mock -- --port 5174` in frontend. No GPU, vLLM server, Elasticsearch or corpus indexes are required. Codex CLI must be installed and signed in under the backend OS user for AI chat.
 
-## Private HF mock
+## Private S3 mock
 
-Use an ignored `backend/.env` with the following settings. Leave HF_TOKEN blank to use the
-signed-in HF CLI token file, or supply a private read token here only.
+Use the local AWS credential chain with a profile allowed to read the bucket. Set these values in the ignored backend/.env after uploading a checkpoint and matching media for V3C, LHE or MVK. The S3 mock selects one dataset from MOCK_S3_CHECKPOINT. Clear MOCK_VIDEO_IDS or use IDs from that checkpoint, for example Ambon_Apr2012_000001.
 
 ```dotenv
-MOCK_MEDIA_SOURCE=hf
-HF_BUCKET=iamtro/video-showdown-browser-collection
-MOCK_HF_CHECKPOINT=backend/V3C/000001-000200.zip
+MOCK_MEDIA_SOURCE=s3
+S3_BUCKET=video-showdown-browser
+AWS_REGION=ap-south-1
+MOCK_S3_CHECKPOINT=backend/V3C/000001-000005.zip
 MOCK_VIDEO_IDS=00001,00002,00003,00004,00005
-HF_TOKEN=
 ```
 
-From backend run `python -m uvicorn mock_server:app --env-file .env --host 127.0.0.1 --port 8001`.
-From frontend run `npm run dev:mock`. Check `/api/health` for `media_source=hf`.
-The trusted local mock proxies the private bucket. Keep it on loopback.
-The V3C checkpoint is cached by HF hash under ers-hf-mock in LOCALAPPDATA or ~/.cache.
-The mock frontend requests signed URLs in batches of up to 128 through /api/mock/keyframes.
-Two batches can resolve concurrently. The mock streams each signed URL as it becomes
-available and keeps expiring URLs in server memory for up to 15 minutes, stopping
-at least 60 seconds before expiry. On UI load, the HF mock preconnects to the CDN and
-warms signed URLs for samples up to 512 frames (64 concurrent, at most once per ten
-minutes). Larger catalogs resolve one URL for preconnect and the rest on demand.
-No image bytes are prefetched during this warmup. The frontend gives
-priority to the first 20 images and mounted cards, refilling each free slot immediately.
-It downloads WebP directly from HF CDN with up to 128 concurrent GETs, reusing the browser
-connection and caching up to 512 blobs. The browser negotiates HTTP/2 where available.
-If CDN access fails, images use the mock proxy. MP4 ranges and per-video NPZ come from HF. Missing media never falls back to data/.
-Object plans use checkpoint JSON and return instance PNG URLs. Explicit rerank fetches
-WebPs by ID and uses synthetic hash scores. Refine keeps the UI file attachment flow.
-Search scores and transcripts are simulated. Omit --env-file to use the local mock.
+Run `python -m uvicorn mock_server:app --env-file .env --host 127.0.0.1 --port 8001` from backend. Omit the env file for local mock data.
+The S3 mock caches the ZIP by bucket, key and ETag. It uses the production signing routes with its own indexed ID lookup.
+The UI requests the first 30 distinct keyframes at high priority with 36 in-flight slots.
+Ranking and rerank scores are simulated. Refine uses the indexed reference endpoint. Never put AWS secrets in Vite variables.
+Keep the mock on loopback.
 
 ## What is shared with production
 

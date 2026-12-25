@@ -1,6 +1,6 @@
-# Chuẩn bị dữ liệu và index cho V3C/LHE
+# Chuẩn bị dữ liệu và index cho V3C, LHE và MVK
 
-Hai dataset vật lý của API là `v3c` và `lhe`. CAM là tên nhánh cũ, không dùng trong cấu hình runtime. Mỗi dataset chỉ bật một model semantic: `Qwen/Qwen3-VL-Embedding-2B`, engine `vllm`. PE-Core trong notebook VLM dùng để **chọn keyframe**, không phải embedding cho FAISS retrieval.
+API hỗ trợ V3C, LHE và MVK. CAM là tên nhánh cũ, không dùng trong cấu hình runtime. Mỗi dataset chỉ bật một model semantic: `Qwen/Qwen3-VL-Embedding-2B`, engine `vllm`. PE-Core trong notebook VLM dùng để **chọn keyframe**, không phải embedding cho FAISS retrieval.
 
 ## Thứ tự chuẩn bị hiện hành
 
@@ -10,7 +10,7 @@ Video đầu vào cho shot embedding và ASR dùng cùng nguồn Google Drive v�
 2. `03_embed_shot.ipynb`: tải video gốc + scenes có sẵn + map keyframe theo range inclusive; kiểm tra frame_idx/timestamp của video khớp map_keyframe, lấy 8 frame theo thứ tự trong toàn bộ shot gốc, không chia cửa sổ, gửi một input Qwen. Ghi vector 1024 và map_shot CSV; không dùng caption/speed. Cài trực tiếp vào Python Kaggle, không tạo venv. Xử lý theo `BATCH_SIZE=10`: tải batch → embed → upload/verify ZIP → upload/verify CSV vào folder Drive riêng `map_shot` → dọn cache rồi mới tải batch tiếp theo. `CLEANUP_AFTER_UPLOAD=True` chỉ dọn bản local sau khi xác minh cả ZIP và CSV; nếu lỗi thì giữ batch. Nguồn Drive được giữ nguyên. Có progress dung lượng/tốc độ từng file tải và tổng số file trong batch.
 3. `04_extract_object.ipynb`: mặc định batch 10 video theo vòng tải keyframe song song → tải map/validate → extraction → upload/verify → cleanup local, rồi mới tải batch tiếp theo. Tự dùng tối đa hai GPU bằng hai worker độc lập giữ model xuyên suốt các batch; worker rảnh nhận video kế tiếp, log/progress có nhãn GPU. `INFERENCE_BATCH_SIZE=4` gom 4 frame trong một forward trên mỗi GPU, độc lập với batch video; trong mỗi video, detect hết frame trước rồi CPU mới lọc mask/lấy màu/ghi PNG-JSON. Raw output được lưu tạm dưới WORK/batch_data/object_spool bằng bit-pack mask lossless; chỉ giữ một microbatch raw trong RAM và xóa từng file tạm sau khi xuất frame thành công. GPU vẫn cần chuyển kết quả về CPU và ghi file tạm; worker chỉ nhận video mới sau cả hai pha. Worker báo xong video sau khi CPU writer hoàn tất; OOM dừng và giữ cache để giảm batch size chạy lại. `GPU_IDS=[0]` giới hạn một GPU; `CLEANUP_AFTER_UPLOAD=False` giữ cache. Data batch ở `WORK/batch_data`, weights/source/CLIP cache/log được giữ. Cài trực tiếp Python Kaggle và giữ Torch/Torchvision có sẵn. Với JPG + map, Detic SwinB LVIS+COCO+ImageNet-21K (confidence 0.355) với vocab trong `configs/vocabularies/objects.txt`; encode/cache toàn bộ class một lần, mỗi ảnh một prediction cho mọi class, mask ở kích thước ảnh gốc. K-means Lab chỉ dùng pixel trong mask; counts tính từ instance. Một nhãn có nhiều instance được đếm riêng; zero chỉ có nghĩa khi nhãn đã được xử lý. Không bảo đảm độ đếm tuyệt đối hay đồng nhất instance giữa các nhãn gần nghĩa.
 4. `06_extract_asr.ipynb` tạo transcript nếu chưa có; `07_embed_asr.ipynb` mặc định chỉ embed ASR. Nhánh caption bên trong chỉ phục vụ dữ liệu legacy. JSON OCR đã có có thể dùng lại; không chạy OCR lúc search.
-5. `08_build_backend.ipynb` tải song song từ Drive, giữ video gốc theo cấu hình, chuyển ảnh WebP Q75 và mask NPZ theo video, chuẩn hóa vector 1024d. BUILD_INDEX bật FAISS, FP32 cache, màu 5×5, map và snapshot Elasticsearch 8.18.0. Một lần HF Sync đưa nhóm file đã chọn lên bucket.
+5. Notebook 08 tải WebP, MP4 từ Drive theo batch hoặc build ZIP FAISS, map, JSON và snapshot Elasticsearch để đưa lên S3. NPZ giữ trên Drive.
 6. `11_host_hierarchical.ipynb`: hiện chỉ tải bundle ZIP cũ, kiểm SHA-256/FAISS/map/cache, restore ES snapshot rồi load và phục vụ API. Không build map, index, cache hay seed JSON. GPU 0 query embedding, GPU 1 reranker.
 
 Nguồn chung nằm ở [drive_sources.json](../configs/drive_sources.json); helper rclone chọn remote theo backend Drive, không buộc tên iamtro. Root ASR/OCR kế thừa notebook cũ, chưa xác minh quyền truy cập bằng token hiện tại. Folder ASR embeddings được producer tìm/tạo theo tên dưới V3C root; host chỉ đọc và báo thiếu nếu producer chưa chạy. Không cần nhập thêm root ID. Notebook không thay đổi dữ liệu Drive ngoài upload artifact đầu ra đã chọn.
@@ -31,17 +31,17 @@ Mapping gần biên khi segment không có frame đại diện là chủ đích;
 
 ```text
 data/
-├── videos/{V3C,LHE}/<video_id>.*
-├── keyframes/{V3C,LHE}/<video_id>/<frame>.jpg
-├── map_data/{map_keyframe,map_shot,map_asr}/{V3C,LHE}/<video_id>.csv
+├── videos/{V3C,LHE,MVK}/<video_id>.*
+├── keyframes/{V3C,LHE,MVK}/<video_id>/<frame>.jpg
+├── map_data/{map_keyframe,map_shot,map_asr}/{V3C,LHE,MVK}/<video_id>.csv
 ├── embeddings/embeddings_qwen3_vl_embedding_2b_vllm/
-│   ├── keyframe/{V3C,LHE}/<video_id>/<frame>.npy
-│   ├── asr/{V3C,LHE}/<video_id>/<segment_number>.npy
-│   └── shot/{V3C,LHE}/<video_id>/<segment_number>.npy
+│   ├── keyframe/{V3C,LHE,MVK}/<video_id>/<frame>.npy
+│   ├── asr/{V3C,LHE,MVK}/<video_id>/<segment_number>.npy
+│   └── shot/{V3C,LHE,MVK}/<video_id>/<segment_number>.npy
 └── database/faiss_qwen3_vl_embedding_2b_vllm/
-    ├── keyframe/{V3C,LHE}/keyframe.faiss
-    ├── shot/{V3C,LHE}/shot.faiss
-    └── asr/{V3C,LHE}/asr.faiss
+    ├── keyframe/{V3C,LHE,MVK}/keyframe.faiss
+    ├── shot/{V3C,LHE,MVK}/shot.faiss
+    └── asr/{V3C,LHE,MVK}/asr.faiss
 ```
 
 `01_extract_keyframe.ipynb` là notebook duy nhất cho luồng VLM/V3C hợp nhất, tạo keyframe, map và scene của V3C hoặc LHE. PKL PE-Core mà notebook tạo ra không thay cho file Qwen `.npy`. Dùng `02_embed_keyframe.ipynb` để tạo vector Qwen vLLM cho từng ảnh keyframe, và `07_embed_asr.ipynb` để tạo một vector riêng cho mỗi segment theo ordinal JSON: `asr/V3C/00001/000042.npy` hoặc `caption/V3C/00001/000042.npy`. Caption shot rỗng được map tới keyframe trước/sau gần nhất; chỉ segment text rỗng không tạo vector. Không trộn vector của V3C và LHE.
@@ -183,7 +183,7 @@ python -m scripts.retrieval.run --task build-vector-cache --config configs/app.y
 
 ## Trích xuất ASR
 
-Từ `backend/`, chạy Faster-Whisper trên video trong `../data/videos/{V3C,LHE}/`:
+Từ `backend/`, chạy Faster-Whisper trên video trong `../data/videos/{V3C,LHE,MVK}/`:
 
 ```bash
 python -m scripts.asr.extract.run --dataset v3c
@@ -273,11 +273,11 @@ Script in ra URL, index name và số document trước khi vào vòng nhập qu
 
 ## Chạy dịch vụ
 
-Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_build_backend.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Nếu thiếu index hoặc dịch vụ cần thiết, dataset tương ứng sẽ không sẵn sàng.
+Backend dùng vLLM server riêng cho Qwen; xem `requirements-vllm.txt`. Notebook `notebooks/08_build_backend.ipynb` tải dữ liệu theo dataset/range và build các index cần thiết trước khi khởi chạy API. Notebook 08 dùng map và embedding keyframe làm nền. Mỗi nguồn bổ sung có phạm vi riêng trong manifest. Chọn update với đúng khoảng hiện tại để bổ sung phần thiếu từ Drive. Merge giữ nguyên các khoảng trống theo từng nguồn.
 
 Frontend đọc danh sách dataset từ `/api/config`, cho phép chọn V3C hoặc LHE. URL media có dạng `/keyframes/LHE/...`, `/videos/LHE/...`, `/mapkeyframes/LHE/...` hoặc URL từ host media riêng. OCR, ASR và color là các nguồn tùy chọn với index tách riêng theo dataset; xem mục Elasticsearch ở trên để bật và seed.
 
-Map ASR được tạo từ alignment và đồng bộ cùng dữ liệu lên HF. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.
+Map ASR được tạo từ alignment và đồng bộ cùng dữ liệu lên S3. Map shot dùng `map_shot`, không dùng map_shots hoặc nhét CSV vào root shot embedding. ID folder được lấy từ rclone và cache vào catalog, không tự đoán.
 
 ## Runtime scoring và step plans
 
@@ -288,6 +288,6 @@ Notebook 00–11 now share `scripts/notebook_runtime.py` for stable workspaces,
 private Drive configuration, resolved rclone binaries, stamped environments and
 checked uploads. See `backend/notebooks/README.md` for paths and per-profile
 exceptions. Progress is rendered by `scripts/notebook_progress.py` using persistent
-notebook bars and bounded stage logs. Preparation 08 targets HF. Host 11
+notebook bars and bounded stage logs. Preparation 08 targets S3. Host 11
 only restores the prebuilt bundle. Reranking services may be warm on GPU 1, but
 inference happens only on an explicit rerank request.

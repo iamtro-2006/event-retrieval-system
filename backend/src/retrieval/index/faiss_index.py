@@ -128,7 +128,7 @@ class FaissIndex:
         device: str = "auto",
         precision: str = "fp32",
         normalize: bool = True,
-        ef_search: int = 64,
+        ef_search: int = 512,
         faiss_threads: int | None = None,
         cache_index_vectors: bool | None = None,
         vector_cache_mode: str | None = None,

@@ -1,3 +1,4 @@
+import { DEFAULT_TOP_K } from "../searchDefaults.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, ListPlus, Send, X } from "lucide-react";
 import { getFrameIdxAtTimestamp, getVideoKeyframes, getVideoPreview } from "../api/retrievalAPI";
@@ -7,7 +8,7 @@ import SequenceMatchTimeline from './SequenceMatchTimeline';
 import RefineButton from './RefineButton';
 import VideoSemanticSearch from './VideoSemanticSearch';
 import { attachVideoSource, playbackErrorMessage } from '../utils/videoPlayback';
-import { usesHfHost } from "../api/mediaUrls";
+import { usesS3Host } from "../api/mediaUrls";
 import "./VideoModal.css";
 
 export default function VideoModal({ open, result, dataset, ...props }) {
@@ -18,7 +19,7 @@ export default function VideoModal({ open, result, dataset, ...props }) {
 
 export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, layer = 40, autoPlay = true,
   embedded = false, seekRequest, sequenceMatches = [], selectedSequenceId, onSequenceSelect,
-  modelKey, searchTopK = 20, candidateMultiplier, useTranslate = true, onSimilaritySearch, onSurroundingImages }) {
+  modelKey, searchTopK = DEFAULT_TOP_K, candidateMultiplier, useTranslate = true, onSimilaritySearch, onSurroundingImages }) {
   const videoRef = useRef(null);
   const pendingSeek = useRef(initialMs);
   const copyTimer = useRef(null);
@@ -68,7 +69,7 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
   const frameIdx = fps > 0 ? Math.round(currentMs / 1000 * fps) : activeFrame?.frame_idx ?? result.frame_idx ?? result.raw?.frame_idx;
   const source = result.video_url && result.video_url !== "#" ? result.video_url : "";
   const [signedUrl, setSignedUrl] = useState("");
-  const remote = usesHfHost() && source.includes("/api/media/videos/");
+  const remote = usesS3Host() && source.includes("/api/media/videos/");
   const videoUrl = remote ? signedUrl : source;
 
   useEffect(() => {

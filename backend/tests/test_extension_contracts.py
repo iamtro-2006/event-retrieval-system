@@ -26,7 +26,7 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual([o['id'] for o in matching_instances(objects,
             [{'label':'car','minimum':2},{'label':'car','color':'red','minimum':1}])], [0,1,2])
 
-    def test_search_returns_only_matching_available_mask_annotations(self):
+    def test_search_returns_matching_boxes_without_mask_files(self):
         from src.api.routers import plans
         with tempfile.TemporaryDirectory() as tmp:
             store = ObjectStore('v3c', Path(tmp))
@@ -35,7 +35,6 @@ class ExtensionTests(unittest.TestCase):
             objects = []
             for i, label in enumerate(['car','car','person']):
                 mask = f'masks/V3C/00001/000003/{i}.png'
-                path = Path(tmp)/mask; path.parent.mkdir(parents=True, exist_ok=True); path.touch()
                 objects.append({'id':i,'label':label,'primary_color':'red','mask':mask,'bbox':[0,0,10,10],'score':.9})
             (folder/'000003.json').write_text(json.dumps({'image_size':{'width':20,'height':20},'objects':objects}))
             frame = pd.DataFrame([{'video_id':'00001','keyframe_id':'3'}])
@@ -46,10 +45,36 @@ class ExtensionTests(unittest.TestCase):
                 _, results = plans.execute(plan, system, SimpleNamespace(keyframes_root=tmp,backend_dir=tmp,dataset_key='v3c',videos_root=tmp))
             annotations = results[0]['mask_annotations']
             self.assertEqual([o['id'] for o in annotations['objects']], [0,1])
-            self.assertEqual(annotations['objects'][0]['mask_url'], '/api/object-masks/v3c/00001/3/0')
-            self.assertEqual(annotations['objects'][0]['mask_rel_path'], 'V3C/00001/000003/0.png')
+            self.assertEqual(annotations['objects'][0]['bbox'], [0,0,10,10])
+            self.assertNotIn('mask_url', annotations['objects'][0])
             self.assertNotIn('mask', annotations['objects'][0])
             store.es.client.close()
+
+    def test_plan_api_returns_video_json_boxes_without_npz(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from src.api.routers import plans
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'objects/V3C'
+            folder.mkdir(parents=True)
+            car = dict(id=0, label='car', primary_color='red', bbox=[12, 4, 36, 24], score=.91, mask_index=7)
+            frame = dict(image_size=dict(width=80, height=40), objects=[car, dict(car, id=1, label='person', mask_index=8)])
+            (folder / '00001.json').write_text(json.dumps({'000003': frame}))
+            store = object.__new__(ObjectStore)
+            store.root, store.dataset = root, 'v3c'
+            rows = pd.DataFrame([dict(video_id='00001', dataset='V3C', keyframe_id=3)])
+            system = SimpleNamespace(search_plan=lambda *a: rows, object_annotations=store.annotation)
+            paths = SimpleNamespace(keyframes_root=root/'keyframes', backend_dir=root, dataset_key='v3c', videos_root=root/'videos')
+            app = FastAPI()
+            app.include_router(plans.router)
+            with patch.object(plans, 'get_dataset_resources', return_value=(system, {}, paths)), TestClient(app) as client:
+                response = client.post('/api/search/plan', json=dict(dataset='v3c', mode='object',
+                    object_conditions=[dict(label='car', minimum=1)]))
+            self.assertEqual(response.status_code, 200, response.text)
+            overlay = response.json()['results'][0]['mask_annotations']
+            self.assertEqual(overlay['image_size'], frame['image_size'])
+            self.assertEqual(overlay['objects'], [{k:v for k,v in car.items() if k != 'mask_index'}])
 
     def test_mask_endpoint_returns_segmentation_pixels_not_a_box(self):
         import io

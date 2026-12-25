@@ -14,7 +14,7 @@ dependency bên dưới) — router không tự gọi `build_system(...)`.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -33,8 +33,9 @@ from src.api.schemas.search import (
     SemanticSearchRequest,
     TemporalSearchRequest,
 )
-from src.retrieval.retriever.common.orchestrator import QueryPlan
-from src.retrieval.system import RetrievalSystem
+if TYPE_CHECKING:
+    from src.retrieval.retriever.common.orchestrator import QueryPlan
+    from src.retrieval.system import RetrievalSystem
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 

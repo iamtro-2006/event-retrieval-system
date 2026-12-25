@@ -18,7 +18,7 @@ import { buildSurroundingFrames } from "../utils/surroundingFrames";
 import VideoModal from "./VideoModal";
 import RefineButton from './RefineButton';
 import ObjectOverlay from './ObjectOverlay';
-import { usesHfHost } from "../api/mediaUrls";
+import { usesS3Host } from "../api/mediaUrls";
 import { getFrameInfo, getFrameIdxAtTimestamp, getSurroundingFrames } from "../api/retrievalAPI";
 
 export default function DetailPanel({ result, dataset, onClose, onSubmit, videoSearchOptions }) {
@@ -29,7 +29,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
   const [neighbors, setNeighbors] = useState(null);
   const video = activeResult?.video_id;
   const frameId = Number(activeResult?.frame_id ?? activeResult?.keyframe_id);
-  const indexed = usesHfHost() && Boolean(video) && Number.isSafeInteger(frameId);
+  const indexed = usesS3Host() && Boolean(video) && Number.isSafeInteger(frameId);
   const radius = 10;
   const rows = neighbors?.video === video && neighbors?.dataset === dataset ? neighbors.rows : null;
   const center = rows?.findIndex(row => Number(row.frame_id) === frameId) ?? -1;

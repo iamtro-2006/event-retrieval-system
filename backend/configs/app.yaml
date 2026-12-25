@@ -62,7 +62,7 @@ semantic:
       device: auto
       precision: fp16
       normalize: false  # The Qwen adapter returns L2-normalized vectors.
-      ef_search: 399
+      ef_search: 512
       faiss_threads: 8
       vector_cache_mode: memmap
       vector_cache_dtype: float32
@@ -85,7 +85,7 @@ paths:
 
 search:
   candidate_multiplier: 4
-  default_top_k: 20
+  default_top_k: 30
   max_top_k: 500
 
 ui:

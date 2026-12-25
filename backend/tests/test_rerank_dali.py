@@ -104,33 +104,27 @@ class RerankDaliTests(unittest.TestCase):
 
         self.assertIn("RERANK_GPU = 0 if COLAB else 1", source)
 
-    def test_hf_cdn_reuses_async_session_and_keeps_frame_ids(self):
-        import asyncio
-        from types import SimpleNamespace
-        from src.api.hf_media import Media
-        media = Media("test/test", "unused", 128, 32)
+    def test_s3_rerank_preserves_ids_and_reuses_pool_and_cache(self):
+        from io import BytesIO
+        import boto3
+        from src.api.s3_media import Media
+        session = boto3.Session(region_name="ap-south-1", aws_access_key_id="test", aws_secret_access_key="test")
+        media = Media("test-bucket", session)
         self.addCleanup(media.close)
-        rows = [{"video_id": "00001", "keyframe_id": i} for i in range(200)]
-        loops = set()
+        rows = [{"video_id": "00001", "keyframe_id": i} for i in range(65)]
 
-        async def fetch(url, headers, allow_redirects):
-            self.assertTrue(url.startswith("https://huggingface.co/buckets/test/test/resolve/keyframes/"))
-            self.assertEqual(headers, {"Authorization": "Bearer unused"})
-            self.assertTrue(allow_redirects)
-            loops.add(asyncio.get_running_loop())
-            await asyncio.sleep(0)
-            return SimpleNamespace(status_code=200, content=b"RIFF1234WEBP" + url.encode())
+        def fetch(*, Bucket, Key):
+            self.assertEqual(Bucket, "test-bucket")
+            return {"Body": BytesIO(b"RIFF1234WEBP" + Key.encode())}
 
-        with patch.object(media, "sign", side_effect=AssertionError("Unexpected separate URL resolution")), \
-             patch.object(media.cdn, "get", side_effect=fetch) as get:
+        with patch.object(media.client, "get_object", side_effect=fetch) as get:
             for _ in range(2):
                 batches = list(media.batches("v3c", rows))
-                self.assertEqual([len(ids) for ids, _ in batches], [32] * 6 + [8])
+                self.assertEqual([len(ids) for ids, _ in batches], [32, 32, 1])
                 for ids, images in batches:
                     for i, image in zip(ids, images, strict=True):
                         self.assertTrue(image.endswith(f"/{i:06d}.webp".encode()))
-            self.assertEqual(get.call_count, 200)
-            self.assertEqual(loops, {media.loop})
+            self.assertEqual(get.call_count, 65)
 
     def test_webp_to_jpeg(self):
         import io, base64
@@ -140,7 +134,7 @@ class RerankDaliTests(unittest.TestCase):
         data = buf.getvalue()
         self.assertTrue(get_rerank_images().prepare([data])[0].startswith("data:image/jpeg;base64,"))
 
-    def test_hf_chunks_keep_identity_and_fail_atomically(self):
+    def test_s3_chunks_keep_identity_and_fail_atomically(self):
         from types import SimpleNamespace
         model = QwenReranker("http://test")
         self.addCleanup(model.client.close)

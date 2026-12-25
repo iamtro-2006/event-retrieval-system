@@ -5,6 +5,7 @@
 .virtual-rows-spacer { position:relative; width:100%; }
 .virtual-row { position:absolute; top:0; left:0; width:100%; padding-bottom:1px; }
 .virtual-result-grid { padding:12px 16px; }
+.result-list > .virtual-rows-spacer > .virtual-row { padding-bottom:0; }
 .virtual-result-row { display:grid; gap:8px; align-items:start; }
 .virtual-result-row .result-card { height:auto; animation:none; content-visibility:visible; contain-intrinsic-size:none; }
 .virtual-result-row .thumbnail-box { flex:none; aspect-ratio:16/9; }
@@ -41,13 +42,12 @@
 .theme-light .bottom-search-zone .search-inner { background:#fff; border-color:#b9c8db; box-shadow:0 8px 28px #17263c12; }
 
 /* Only the visible rows animate once, after the initial images are ready. */
-.result-list[aria-busy="true"] { opacity: 0; }
 .result-list .result-card,
 .result-list .temporal-sequence-block,
 .result-list .video-strip-group { animation: none; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .result-list:not([aria-busy]) .result-reveal {
+  .main-layout .result-list .result-reveal {
     animation: reveal-cascade 420ms var(--spring) var(--reveal-delay, 0ms) backwards;
   }
 }

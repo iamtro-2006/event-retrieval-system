@@ -16,6 +16,15 @@
     "asr_embeddings": "1_crWV225c0NOpV97V-8vmmyOcrWBAiej",
     "backend": "1Q9YOVwnD8zxHCnWq0sPtqLb6C0_SSOC8"
   },
+  "lhe": {
+    "root": "11__IfRj1eLK4GZWEeNLs1SQK-DowEU1K",
+    "keyframes": "1bkdxzoK1xMkH3w1z4eWOoJqFqAaoCOYu",
+    "resized_keyframe": "1bkdxzoK1xMkH3w1z4eWOoJqFqAaoCOYu",
+    "map_keyframes": "1d870wCPiMANSHR0Bd5kOvYxag5d-Kb7k",
+    "scenes": "1f1OthhYu9LKWclXB3HoluQwE87UDQymT",
+    "keyframe_embeddings": "1OWNsn_bIu-V0lXl2z9lmpIph_6SHKEAG",
+    "videos": "1lfT3s_0Uc5BQUnPwDQ4bX2CRrmU9Q3Zv"
+  },
   "mvk": {
     "root": "1qjvSFyrPUc9b2wJ6WjmhucWJPQn23Qsv",
     "keyframes": "1Ad2WULEQQnYb5LjfwgoR4l6ikWq2iNga",
