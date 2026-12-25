@@ -20,7 +20,7 @@ from src.api.legacy.video_keyframes import finite_number
 
 DATASETS = ("v3c", "lhe", "mvk")
 MODEL = "qwen3-vl-embedding-2b"
-MODES = ("semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity")
+MODES = ("semantic", "temporal", "ocr", "asr", "caption", "hierarchical", "auto", "fusion", "color", "similarity")
 
 
 class ToolArgs(BaseModel):
@@ -33,7 +33,7 @@ class CapabilitiesArgs(ToolArgs):
 
 class SearchArgs(ToolArgs):
     query: str = Field(min_length=1, max_length=4000)
-    mode: Literal["semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
+    mode: Literal["semantic", "temporal", "ocr", "asr", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
     top_k: int = Field(default=30, ge=1, le=100)
 
 
@@ -205,9 +205,8 @@ class MockCatalog:
         if video_ids:
             allowed = set(video_ids)
             rows = [row for row in rows if row["video_id"] in allowed]
-        if mode in ('shot', 'asr'):
-            # Fixed synthetic shots, each with one ordinal and up to four frames.
-            # Sample shots rather than anchors so a shot cannot appear twice.
+        if mode == 'asr':
+            # Fixed synthetic ASR segments, each with one ordinal and up to four frames.
             rows = [frame for (group_dataset, video), frames in self.by_video.items()
                     if group_dataset == dataset and (not video_ids or video in video_ids)
                     for frame in frames[::4]]
@@ -215,13 +214,13 @@ class MockCatalog:
         results = []
         for index, row in enumerate(chosen):
             score = round(1 - index / max(len(chosen), 1) * .65, 4)
-            if mode in {"asr", "shot", "caption"}:
+            if mode in {"asr", "caption"}:
                 # Model each matched segment as 1-4 adjacent frames from the
                 # same video. Keep the sampled hit inside its sequence as the
                 # representative frame shown in the result header/card.
                 video_frames = self.by_video[(dataset, row["video_id"])]
                 center = next(i for i, frame in enumerate(video_frames) if frame["id"] == row["id"])
-                if mode in ('shot', 'asr'):
+                if mode == 'asr':
                     first = (center // 4) * 4
                     sequence_size = min(4, len(video_frames) - first)
                 else:
@@ -239,12 +238,12 @@ class MockCatalog:
                 start = float(sequence[0]["timestamp_sec"])
                 end = float(sequence[-1]["timestamp_sec"])
                 segment_id = f"mock:{mode}:{row['video_id']}:{first}-{first + sequence_size - 1}"
-                if mode in ('shot', 'asr'):
+                if mode == 'asr':
                     segment_id = f"{dataset}:{row['video_id']}:{mode}:{first // 4:06d}"
                 result = {**anchor, "segment_id": segment_id, "matched_sequence": sequence, "matched_texts": [text],
                           "caption": text, "temporal_start_time": start,
                           "temporal_end_time": end, "temporal_duration_sec": max(0.0, end - start)}
-                if mode in {"asr", "shot"}:
+                if mode == "asr":
                     result["playback_start"] = start
             else:
                 result = dict(row)

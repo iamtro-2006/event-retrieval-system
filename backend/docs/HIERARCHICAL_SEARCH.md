@@ -1,6 +1,6 @@
 # Retrieval plans, source artifacts and scope
 
-This is the current runtime contract. The real agent is api/routers/plans.py; mock_server.py is a separate synthetic demo. The bridge loads only .agents/skills/hierarchical-video-search/SKILL.md.
+This is the current runtime contract. The real agent is `api/routers/plans.py` backed by `src/antigravity_bridge.py` (`agy` CLI using cached Google Account OAuth); `mock_server.py` is a separate synthetic demo. The bridge loads only `.agents/skills/video-agentic-search/SKILL.md`. Shot embedding search has been removed from backend, frontend, and Notebook 08/11 checkpoints; segment context uses ASR (`top_down` ASR → map → visual scoring/filtering, or `bottom_up` frame → attach ASR context → fuse/rank/select).
 
 ## Primary sources
 

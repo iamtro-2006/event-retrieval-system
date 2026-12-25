@@ -2,7 +2,7 @@ export const DEFAULT_RESULT_VIEWS = { frames: false, sequences: true, picks: fal
 
 export function resultViewFamily(mode, results = []) {
   if (mode === 'final_picks') return 'picks';
-  if (['temporal', 'asr', 'shot', 'caption'].includes(mode)
+  if (['temporal', 'asr', 'caption'].includes(mode)
     || results.some(result => result.matched_sequence?.length)) return 'sequences';
   return 'frames';
 }

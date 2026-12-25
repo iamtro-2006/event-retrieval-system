@@ -15,7 +15,7 @@ function makeFrameResult(result, frame, idx) {
     ...frame,
     search_mode: frame.search_mode ?? result.search_mode,
     matched_texts: frame.matched_texts ?? result.matched_texts ?? [],
-    caption: ["asr", "shot", "caption"].includes(result.search_mode)
+    caption: ["asr", "caption"].includes(result.search_mode)
       ? (result.matched_texts?.join(" ") || result.caption || frame.caption || "")
       : (frame.caption || result.caption || ""),
     id: `${result.id}_q${frame.sub_query_idx ?? idx}_${frameId}`,
@@ -71,8 +71,8 @@ const TemporalSequence = memo(function TemporalSequence({
     );
   }
   const segmentId = result.segment_id ?? result.raw?.segment_id;
-  const isSegment = ["shot", "asr", "caption"].includes(result.search_mode);
-  const segmentKind = result.search_mode === "shot" ? "Shot" : result.search_mode === "asr" ? "ASR" : "Segment";
+  const isSegment = ["asr", "caption"].includes(result.search_mode);
+  const segmentKind = result.search_mode === "asr" ? "ASR" : "Segment";
   const segmentNumber = segmentId ? String(segmentId).split(":").at(-1) : null;
   const startTime = Number(result.temporal?.start_time ?? result.timestamp ?? 0).toFixed(2);
   const endTime = Number(result.temporal?.end_time ?? result.timestamp ?? 0).toFixed(2);

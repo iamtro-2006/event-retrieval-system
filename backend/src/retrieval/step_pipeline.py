@@ -127,7 +127,7 @@ def run_steps(plan, system, scope, session=None, image_paths=None):
             pool.rows = list({identity(r): r for r in rows}.values())
             report["input_count"] = len(rows)
         elif step.action == "retrieve":
-            if step.source in ("shot", "asr", "caption"):
+            if step.source in ("asr", "caption"):
                 pool = Pool(
                     "segment",
                     [

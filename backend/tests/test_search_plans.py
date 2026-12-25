@@ -41,7 +41,7 @@ class SearchPlanTests(unittest.TestCase):
         async def bridge(cwd, tools, message, history, model):
             self.assertEqual([s["name"] for s in tools.active_specs()], ["search"])
             self.assertNotIn("base64", json.dumps(history))
-            args = {"plans": [dict(query="car"), dict(mode="shot", query="driving")]}
+            args = {"plans": [dict(query="car"), dict(mode="asr", query="driving")]}
             result = await tools.dispatch("search", args, None)
             self.assertEqual(result["count"], 2)
             self.assertNotIn("results", result["pools"][0])
@@ -56,7 +56,7 @@ class SearchPlanTests(unittest.TestCase):
         system = SimpleNamespace(orchestrator=SimpleNamespace(index=index))
         app.state.plan_resources = lambda ds: (system, {}, None)
         with tempfile.TemporaryDirectory() as tmp, patch.object(plans, "ROOT", Path(tmp)), patch(
-                "src.mock_codex.stream_codex", bridge), TestClient(app) as client:
+                "src.antigravity_bridge.stream_antigravity", bridge), TestClient(app) as client:
             reply = client.post("/api/agent/chat", json=dict(dataset="v3c", message="find", images=[image],
                                 context_frame_ids=["00001_0"], context_frame_images=[image]))
             events = [json.loads(line) for line in reply.text.splitlines()]
@@ -111,7 +111,7 @@ class SearchPlanTests(unittest.TestCase):
         tools.goal, tools.reasoning_effort = "red", "low"
         events = []
         tools.progress_sink = events.append
-        with patch("src.mock_codex.stream_codex", reviewer):
+        with patch("src.antigravity_bridge.stream_antigravity", reviewer):
             def review(pages):
                 return asyncio.run(tools.review("overview", dict(pool_id="p", pages=pages), "test"))
             for invalid in ([1, 1], [4], [0]):
@@ -155,7 +155,7 @@ class SearchPlanTests(unittest.TestCase):
         app.state.s3_media = object()
         app.state.plan_resources = lambda ds: (SimpleNamespace(), {}, None)
         with tempfile.TemporaryDirectory() as tmp, patch.object(plans, "ROOT", Path(tmp)), patch(
-                "src.mock_codex.stream_codex", bridge), TestClient(app) as client:
+                "src.antigravity_bridge.stream_antigravity", bridge), TestClient(app) as client:
             def send(message, **kwargs):
                 reply = client.post("/api/agent/chat", json=dict(dataset="v3c", depth="deep",
                                     message=message, **kwargs))
@@ -266,7 +266,7 @@ class SearchPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(plans,'ROOT',Path(tmp)), \
              patch.object(plans,'execute',execute), \
              patch.object(plans,'get_dataset_resources',return_value=(SimpleNamespace(),{},SimpleNamespace())), \
-             patch('src.mock_codex.stream_codex',bridge), TestClient(app) as client:
+             patch('src.antigravity_bridge.stream_antigravity',bridge), TestClient(app) as client:
             response = client.post('/api/agent/chat',json={'dataset':'v3c','message':'find'})
             self.assertEqual(response.status_code,200)
             events = [json.loads(line) for line in response.text.splitlines()]

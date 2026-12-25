@@ -78,7 +78,7 @@ class NotebookArtifactTests(unittest.TestCase):
                 visual = ds == "mvk"
                 (root / MANIFEST).write_text(json.dumps(dict(
                     format=2, bundle_id="a"*32, faiss_version="test", runtime_scoring={},
-                    ranges={ds: [1, 1]}, files={ds: {}}, sources=[] if visual else ["asr", "shot"],
+                    ranges={ds: [1, 1]}, files={ds: {}}, sources=[] if visual else ["asr"],
                     visual_only=[ds] if visual else [],
                     elasticsearch=dict(version=ES_VERSION, name="retrieval",
                                        indices={} if visual else {"ocr_v3c": 1, "objects_v3c": 1}))))
@@ -87,7 +87,7 @@ class NotebookArtifactTests(unittest.TestCase):
             manifest = load_manifest(dest)
             self.assertEqual(manifest["visual_only"], ["mvk"])
             self.assertEqual(list(manifest["repositories"]), ["v3c"])
-            self.assertEqual(manifest["sources"], ["asr", "shot"])
+            self.assertEqual(manifest["sources"], ["asr"])
 
     def test_checkpoint_groups_keep_gaps_and_reject_overlap(self):
         from scripts.backend_bundle import checkpoint_groups

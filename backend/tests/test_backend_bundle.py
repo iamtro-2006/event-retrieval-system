@@ -39,10 +39,11 @@ class BackendBundleTests(unittest.TestCase):
             old = {k: set() for k in SOURCE_FILES}
             old.update(keyframe={a}, object={a})
             jobs = plan_additions(dict(map_keyframes={b, c}, keyframe_embeddings={b},
-                                       object={a, b, c}, ocr={a, c}, map_shot={a}, shot_embeddings={b}), old)
+                                       object={a, b, c}, ocr={a, c}, asr={a}, asr_embeddings={b}), old)
             self.assertEqual(jobs["object"], {b})
             self.assertEqual(jobs["ocr"], {a})
-            self.assertFalse(jobs["shot_embeddings"])
+            self.assertEqual(jobs["asr"], {a})
+            self.assertFalse(jobs["asr_embeddings"])
 
         with tempfile.TemporaryDirectory() as tmp:
             base, extra, output = [Path(tmp) / name / "data" for name in ("base", "extra", "merged")]
@@ -70,7 +71,7 @@ class BackendBundleTests(unittest.TestCase):
             self.assertEqual(coverage["ocr"], [[1, 1]])
             self.assertEqual(coverage["object"], [])
 
-    def test_adjacent_merge_with_shots_on_one_side_only(self):
+    def test_adjacent_merge_with_asr_on_one_side_only(self):
         from scripts.backend_bundle import merge_checkpoint_indexes
         with tempfile.TemporaryDirectory() as tmp:
             parts = []
@@ -82,25 +83,23 @@ class BackendBundleTests(unittest.TestCase):
                 maps.mkdir(parents=True)
                 (maps / f"{video}.csv").write_text(
                     f"keyframe_id,video_id,frame_idx,timestamp_sec,fps\n0,{video},0,0,25\n")
-                sources = ["shot"] if i == 2 else []
+                sources = ["asr"] if i == 2 else []
                 for kind in ["keyframe", *sources]:
                     folder = root / VECTOR_ROOT / kind / "V3C" / video
                     folder.mkdir(parents=True)
                     np.save(folder / "000000.npy", np.ones(1024, dtype="float32") / 32)
                 if sources:
-                    (folder / "extraction.meta").write_text(json.dumps({"profile": SHOT_PROFILE}))
-                    shot = root / "map_data/map_shot/V3C"
-                    shot.mkdir(parents=True)
-                    (shot / f"{video}.csv").write_text(
-                        f"segment_id,start_time,end_time,keyframe_id,relation\nv3c:{video}:shot:000000,0,2,,unmapped\n")
+                    asr = root / "asr/V3C"
+                    asr.mkdir(parents=True)
+                    (asr / f"{video}.json").write_text(json.dumps([{"start": 0.0, "end": 1.5, "text": "hello"}]))
                 build_indexes(root, {"v3c": [i, i]}, sources, build_color=False, verify=False)
             output = Path(tmp) / "merged/data"
             merge_checkpoint_indexes(parts, output, "v3c")
             es = dict(name="retrieval", version=ES_VERSION, indices={})
-            package_bundle(output, Path(tmp) / "merged.zip", {"v3c": [1, 2]}, ["shot"], es,
+            package_bundle(output, Path(tmp) / "merged.zip", {"v3c": [1, 2]}, ["asr"], es,
                            checkpoint=True, partial_sources=True)
             actual = verify_bundle(output)["coverage"]["v3c"]
-            self.assertEqual(actual["shot"], [[2, 2]])
+            self.assertEqual(actual["asr"], [[2, 2]])
             self.assertEqual(actual["keyframe"], [[1, 2]])
 
     def test_prepare_mixed_qwen_vectors_is_scoped_atomic_and_idempotent(self):
@@ -254,7 +253,7 @@ class BackendBundleTests(unittest.TestCase):
                         }
                     ),
                 )
-            ranges, sources = {"v3c": [1, 1]}, ["shot", "asr"]
+            ranges, sources = {"v3c": [1, 1]}, ["asr"]
             if include_media:
                 build_indexes(data, ranges, sources)
             else:
@@ -311,10 +310,6 @@ class BackendBundleTests(unittest.TestCase):
             (destination / "data/ocr/V3C/00001.json").write_text("corrupt")
             with self.assertRaisesRegex(ValueError, "missing/corrupt"):
                 verify_bundle(destination / "data")
-
-    def test_legacy_windows_are_packaged_with_their_actual_profile(self):
-        with patch(__name__ + '.SHOT_PROFILE', 'six_ordered_frames_12_seconds'):
-            self.test_build_package_relocate_verify_without_building_at_host()
 
     def test_artifact_bundle_loads_without_any_source_jpg_or_video(self):
         self.test_build_package_relocate_verify_without_building_at_host(include_media=False)

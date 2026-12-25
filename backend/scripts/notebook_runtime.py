@@ -269,6 +269,7 @@ class NotebookRuntime:
         transfers=8,
         total_bytes=0,
         label="Drive",
+        tpslimit=None,
     ):
         """One parallel rclone transfer, live byte/file stats, no readback check."""
         from tqdm.auto import tqdm
@@ -303,8 +304,14 @@ class NotebookRuntime:
                 "--no-traverse",
                 "--ignore-times",
                 "--ignore-checksum",
+                "--drive-pacer-min-sleep",
+                "100ms",
+                "--drive-pacer-burst",
+                "20",
+                "--low-level-retries",
+                "10",
                 "--retries",
-                "3",
+                "5",
                 "--retries-sleep",
                 "5s",
                 "--use-json-log",
@@ -313,6 +320,13 @@ class NotebookRuntime:
                 "--stats-log-level",
                 "NOTICE",
             ]
+            if tpslimit:
+                command.extend([
+                    "--tpslimit",
+                    str(tpslimit),
+                    "--tpslimit-burst",
+                    str(max(2, int(tpslimit))),
+                ])
             log_path = self.logs / ("upload.log" if upload else "download.log")
             with (
                 tqdm(
@@ -385,6 +399,7 @@ class NotebookRuntime:
         entries=None,
         transfers=8,
         label="Download",
+        tpslimit=None,
     ):
         """Reuse a single source listing across batches."""
         entries = self.listing(folder_id) if entries is None else entries
@@ -403,6 +418,7 @@ class NotebookRuntime:
             transfers=transfers,
             total_bytes=sum(entry.get("Size", 0) for entry in chosen),
             label=label,
+            tpslimit=tpslimit,
         )
         return names
 

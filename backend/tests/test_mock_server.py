@@ -12,7 +12,7 @@ from PIL import Image
 
 import mock_server
 from src.mock_tools import MockCatalog, MockTools
-from src import mock_codex
+from src import antigravity_bridge
 from src.mock_workers import stream_parallel
 
 
@@ -41,28 +41,27 @@ class MockServerTests(unittest.TestCase):
 
     def test_all_search_modes_and_dataset_isolation(self):
         for dataset in ("v3c", "lhe"):
-            for mode in ("semantic", "temporal", "ocr", "asr", "shot", "auto", "fusion", "color", "advanced"):
+            for mode in ("semantic", "temporal", "ocr", "asr", "auto", "fusion", "color", "advanced"):
                 response = self.client.post(f"/api/search/{mode}", json={"dataset": dataset, "query": "test", "top_k": 4})
                 self.assertEqual(response.status_code, 200, response.text)
                 rows = response.json()["results"]
-                self.assertEqual(len(rows), 2 if mode in ('shot', 'asr') else 4)
+                self.assertEqual(len(rows), 2 if mode == 'asr' else 4)
                 self.assertEqual({row["dataset"] for row in rows}, {dataset})
                 self.assertTrue(all(f"/keyframes/{dataset.upper()}/" in row["image_url"] for row in rows))
                 self.assertTrue(all("keyframe_path" not in row for row in rows))
 
-    def test_mock_shot_ids_are_stable_ordinals_not_frame_ranges(self):
+    def test_mock_asr_ids_are_stable_ordinals_not_frame_ranges(self):
         catalog = self.client.app.state.catalog
+        mode = 'asr'
         snapshots = []
-        for mode in ('shot', 'asr'):
-            snapshots = []
-            for _ in range(2):
-                rows = catalog.search('v3c', 'test', mode, top_k=100)['results']
-                self.assertEqual(len(rows), 2)
-                self.assertEqual({row['segment_id'] for row in rows},
-                                 {f'v3c:same_video:{mode}:000000', f'v3c:same_video:{mode}:000001'})
-                snapshots.append({row['segment_id']: [frame['frame_id'] for frame in row['matched_sequence']]
-                                  for row in rows})
-            self.assertEqual(snapshots[0], snapshots[1])
+        for _ in range(2):
+            rows = catalog.search('v3c', 'test', mode, top_k=100)['results']
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row['segment_id'] for row in rows},
+                             {f'v3c:same_video:{mode}:000000', f'v3c:same_video:{mode}:000001'})
+            snapshots.append({row['segment_id']: [frame['frame_id'] for frame in row['matched_sequence']]
+                              for row in rows})
+        self.assertEqual(snapshots[0], snapshots[1])
 
     def test_filters_and_invalid_inputs(self):
         response = self.client.post("/api/search", json={"dataset": "lhe", "video_ids": ["does-not-exist"]})
@@ -123,12 +122,12 @@ class MockServerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertFalse(self.client.app.state.sessions[identifier]["busy"])
 
-    def test_codex_failure_is_visible_without_demo_fallback(self):
+    def test_antigravity_failure_is_visible_without_demo_fallback(self):
         async def failing(*args):
             raise RuntimeError("test authentication failure")
             yield  # pragma: no cover
-        with patch.object(mock_server, "stream_codex", failing):
-            response = self.client.post("/api/demo/agent/chat", json={"dataset": "v3c", "provider": "codex", "message": "test"})
+        with patch.object(mock_server, "stream_antigravity", failing):
+            response = self.client.post("/api/demo/agent/chat", json={"dataset": "v3c", "provider": "antigravity", "message": "test"})
         events = [json.loads(line) for line in response.text.splitlines()]
         self.assertEqual(events[-1], {"type": "error", "message": "test authentication failure"})
         self.assertFalse(any(event["type"] == "tool_start" for event in events))
@@ -169,22 +168,7 @@ class MockServerTests(unittest.TestCase):
         self.assertEqual(response.headers["access-control-allow-origin"], "http://127.0.0.1:5174")
 
 
-class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
-    async def test_catalog_timeout_does_not_erase_verified_login(self):
-        class Client:
-            async def __aenter__(self):
-                return self
-            async def __aexit__(self, *args):
-                pass
-            async def rpc(self, method, arguments):
-                if method == 'account/read':
-                    return {'account': {'type': 'chatgpt'}}
-                raise TimeoutError()
-        with patch.object(mock_codex, 'CodexProcess', return_value=Client()):
-            status = await mock_codex.codex_status(Path('.'))
-        self.assertTrue(status['available'])
-        self.assertEqual(status['models'], [])
-        self.assertIn('catalog unavailable', status['message'])
+class AntigravityWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_worker_slots_limit_multiple_coordinators(self):
         shared = asyncio.Semaphore(2)
@@ -204,7 +188,7 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
         async def collect(tool):
             return [event async for event in stream_parallel(Path("."), tool, "parallel_tasks", {"tasks": [
                 {"instruction": "one"}, {"instruction": "two"}, {"instruction": "three"}]})]
-        with patch.object(mock_codex, "stream_codex", fake_child):
+        with patch.object(antigravity_bridge, "stream_antigravity", fake_child):
             results = await asyncio.gather(*(collect(tool) for tool in tools))
         self.assertEqual(peak, 2)
         self.assertTrue(all(events[-1]["data"]["successful_workers"] == 3 for events in results))
@@ -238,7 +222,7 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     active -= 1
                     closed.append(True)
-            with patch.object(mock_codex, "stream_codex", fake_child):
+            with patch.object(antigravity_bridge, "stream_antigravity", fake_child):
                 events = [event async for event in stream_parallel(root, tools, "parallel_inspect", {"frame_ids": ids})]
             self.assertEqual(peak, 3)
             self.assertEqual(len(closed), 3)
@@ -247,7 +231,7 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             # A lower configured limit must constrain actual worker overlap.
             tools.max_workers = 1
             peak = 0
-            with patch.object(mock_codex, "stream_codex", fake_child):
+            with patch.object(antigravity_bridge, "stream_antigravity", fake_child):
                 _ = [event async for event in stream_parallel(root, tools, "parallel_inspect", {"frame_ids": ids})]
             self.assertEqual(peak, 1)
 
@@ -261,7 +245,7 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
                 yield {"type": "delta", "text": "never reached"}
             finally:
                 closed.append(True)
-        with patch.object(mock_codex, "stream_codex", waiting_child):
+        with patch.object(antigravity_bridge, "stream_antigravity", waiting_child):
             source = stream_parallel(Path("."), tools, "parallel_tasks", {"tasks": [
                 {"instruction": "task one"}, {"instruction": "task two"}, {"instruction": "task three"}]})
             await anext(source)
@@ -274,13 +258,13 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
         async def failed_child(*args):
             raise RuntimeError("worker quota exhausted")
             yield
-        with patch.object(mock_codex, "stream_codex", failed_child):
+        with patch.object(antigravity_bridge, "stream_antigravity", failed_child):
             events = [event async for event in stream_parallel(Path("."), tools, "parallel_tasks",
                       {"tasks": [{"instruction": "find scenes"}]})]
         self.assertEqual(events[-1]["data"]["successful_workers"], 0)
         self.assertIn("worker quota exhausted", events[-1]["data"]["reports"][0]["error"])
 
-    async def test_disconnect_closes_codex_generator_and_releases_session(self):
+    async def test_disconnect_closes_antigravity_generator_and_releases_session(self):
         closed = []
         async def fake_stream(*args):
             try:
@@ -288,78 +272,16 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(60)
             finally:
                 closed.append(True)
-        state = SimpleNamespace(catalog=MockCatalog(Path(".")), sessions={}, codex_slots=asyncio.Semaphore(2))
+        state = SimpleNamespace(catalog=MockCatalog(Path(".")), sessions={}, agent_slots=asyncio.Semaphore(2))
         request = SimpleNamespace(app=SimpleNamespace(state=state), base_url="http://localhost/")
-        with patch.object(mock_server, "stream_codex", fake_stream):
-            response = await mock_server.chat(mock_server.ChatPayload(dataset="lhe", provider="codex", message="test"), request)
+        with patch.object(mock_server, "stream_antigravity", fake_stream):
+            response = await mock_server.chat(mock_server.ChatPayload(dataset="lhe", provider="antigravity", message="test"), request)
             await anext(response.body_iterator)  # Session event.
             await anext(response.body_iterator)  # Model status, then disconnect.
             await response.body_iterator.aclose()
         self.assertEqual(closed, [True])
         self.assertFalse(next(iter(state.sessions.values()))["busy"])
-        self.assertFalse(state.codex_slots.locked())
-
-    async def test_dynamic_tool_roundtrip_and_final_message(self):
-        class Tools:
-            reasoning_effort = "high"
-            dataset = "lhe"
-            known_ids = set()
-            video_ids = []
-            calls = 0
-            max_calls = 12
-            def specs(self): return [{"name": "search"}]
-            def execute(self, name, args):
-                self.calls += 1
-                return {"results": [{"id": "lhe:1", "dataset": "lhe"}], "count": 1}, []
-        class FakeClient:
-            instance = None
-            def __init__(self, cwd):
-                FakeClient.instance = self
-                self.sent = []
-                self.process = None
-                self.events = iter([
-                    {"id": 8, "method": "item/tool/call", "params": {"tool": "search", "arguments": {"query": "test"}}},
-                    {"method": "item/agentMessage/delta", "params": {"delta": "mock reply"}},
-                    {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
-                ])
-            async def __aenter__(self): return self
-            async def __aexit__(self, *args): pass
-            async def rpc(self, method, params):
-                if method == "turn/start":
-                    self.turn_params = params
-                if method == "account/read": return {"account": {"type": "chatgpt"}}
-                if method == "thread/start": return {"thread": {"id": "thread-test"}}
-                return {"turn": {"id": "turn-test"}}
-            async def receive(self): return next(self.events)
-            def send(self, message): self.sent.append(message)
-        with patch.object(mock_codex, "CodexProcess", FakeClient):
-            events = [event async for event in mock_codex.stream_codex(Path("."), Tools(), "test", [])]
-        self.assertTrue(FakeClient.instance.sent[0]["result"]["success"])
-        self.assertEqual(FakeClient.instance.turn_params["effort"], "high")
-        self.assertEqual(FakeClient.instance.sent[0]["result"]["contentItems"][0]["type"], "inputText")
-        self.assertTrue(any(event["type"] == "results" for event in events))
-        self.assertEqual(events[-1], {"type": "delta", "text": "mock reply"})
-        Tools.reasoning_effort = None
-        with patch.object(mock_codex, "CodexProcess", FakeClient):
-            _ = [event async for event in mock_codex.stream_codex(Path("."), Tools(), "test", [])]
-        self.assertNotIn("effort", FakeClient.instance.turn_params)
-
-        class EarlyStopClient(FakeClient):
-            async def rpc(self, method, params):
-                if method == "turn/start" and hasattr(self, "turn_params"):
-                    self.events = iter([
-                        {"method": "item/agentMessage/delta", "params": {"delta": "selected"}},
-                        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
-                    ])
-                return await super().rpc(method, params)
-
-        tools = Tools()
-        tools.unfinished_selection = lambda: "finish"
-        with patch.object(mock_codex, "CodexProcess", EarlyStopClient):
-            events = [event async for event in mock_codex.stream_codex(Path("."), tools, "test", [])]
-        self.assertEqual(sum(bool(e.get("replace")) for e in events), 1)
-        self.assertEqual(events[-1]["text"], "selected")
-        self.assertEqual(tools.calls, 1)
+        self.assertFalse(state.agent_slots.locked())
 
 
 class MockVideoMappingTests(unittest.TestCase):

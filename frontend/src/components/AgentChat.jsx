@@ -130,14 +130,15 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     onConnection({ checking: true });
     try {
       const next = await getAgentStatus(controller.signal);
-      if (!controller.signal.aborted) onConnection({ ...next.codex, checking: false });
+      const status = next.antigravity ?? next.codex;
+      if (!controller.signal.aborted) onConnection({ ...status, checking: false });
     } catch (err) {
       if (err.name !== "AbortError") onConnection({ available: false, message: err.message, checking: false });
     }
   }
 
   useEffect(() => {
-    if (provider !== "codex") return;
+    if (provider === "demo") return;
     let cancelled = false;
     session.current = null; selectedPool.current = null; feedbackParentPool.current = null;
     const id = localStorage.getItem(`ers-search-${dataset}`);
@@ -212,7 +213,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         references: images },
         { id, role: "assistant", text: "", deep: depth === "deep" && provider !== "demo", status: 'running', tools: [], workers: [], steps: [] }]);
       if (!objectPins.length) onAccepted();
-      await streamAgentChat({ message, dataset, provider, model: provider === "codex" ? model || null : null,
+      await streamAgentChat({ message, dataset, provider, model: provider !== "demo" ? model || null : null,
         session_id: session.current, ...(provider === 'demo'
           ? { parent_pool_id: selectedPoolId, top_k: topK, max_workers: workers }
           : { selected_pool_id: selectedPoolId, depth }), top_k_limit: topK, video_ids: videoIds,
@@ -358,7 +359,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   return <>
     {open && <section className="agent-panel" aria-label="AI search assistant">
       <header className="agent-header">
-        <div><span className="agent-avatar"><Sparkles size={19} /></span><div><strong>Search assistant</strong><small><span className="agent-dataset">{dataset.toUpperCase()}</span>{provider === "demo" ? "Demo" : "Codex"}</small></div></div>
+        <div><span className="agent-avatar"><Sparkles size={19} /></span><div><strong>Search assistant</strong><small><span className="agent-dataset">{dataset.toUpperCase()}</span>{provider === "demo" ? "Demo" : "Antigravity"}</small></div></div>
         <div><button type="button" title="New chat" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
           <button type="button" aria-label="Close AI chat" onClick={() => onOpenChange(false)}><X size={17} /></button></div>
       </header>

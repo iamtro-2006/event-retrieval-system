@@ -319,9 +319,6 @@ class RetrievalSystem:
     def search_caption(self, query, top_k=30):
         return self._orchestrator.run_search(query, mode="caption", top_k=top_k)
 
-    def search_shot(self, query, top_k=30):
-        return self._orchestrator.run_search(query, mode="shot", top_k=top_k)
-
     def search_advanced(
         self,
         query: str,

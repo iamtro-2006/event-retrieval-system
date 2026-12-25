@@ -1,4 +1,4 @@
-const SOURCES = { visual: 'visuals', shot: 'shot context', asr: 'speech', ocr: 'on-screen text', object: 'objects', context: 'context' };
+const SOURCES = { visual: 'visuals', asr: 'speech', ocr: 'on-screen text', object: 'objects', context: 'context' };
 
 export function assistantText(previous, event) {
   return event.replace ? event.text : previous + event.text;

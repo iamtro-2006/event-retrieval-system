@@ -73,8 +73,8 @@ class MockObjects:
 class MockMappedSearch(HierarchicalSearch):
     def __init__(self, system):
         self.system, self.orchestrator = system, system.orchestrator
-        self.sources, self.errors, self.context_source = {}, {}, 'shot'
-        for source in ('shot', 'asr'):
+        self.sources, self.errors, self.context_source = {}, {}, 'asr'
+        for source in ('asr',):
             records, forward, reverse, relations = [], {}, {}, {}
             for (dataset, video), frames in system.catalog.by_video.items():
                 if dataset != system.dataset:

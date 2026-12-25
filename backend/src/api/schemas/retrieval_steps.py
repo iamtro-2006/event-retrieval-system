@@ -96,7 +96,7 @@ class RetrievalStep(BaseModel):
     inputs: list[str] = Field(default_factory=list, max_length=8, description='Earlier step IDs within this plan. Saved session pools use load.pool_id instead.')
     pool_id: str | None = Field(default=None, description='load only: completed same-session pool to read; plan scope still restricts its frames. Not a step ID.')
     source: (
-        Literal["visual", "shot", "asr", "caption", "ocr", "object", "context"] | None
+        Literal["visual", "asr", "caption", "ocr", "object", "context"] | None
     ) = None
     queries: list[str] = Field(default_factory=list, max_length=8,
         description='Text for this step. OCR retrieve/filter requires exactly one text. Visual/context can use several descriptions. Object predicates use object_conditions, not text queries.')
@@ -104,8 +104,8 @@ class RetrievalStep(BaseModel):
     source_queries: dict[str, list[str]] | None = None
     source_weights: dict[str, float] | None = None
     source_query_weights: dict[str, list[float]] | None = None
-    sources: list[Literal["shot", "asr", "caption"]] = Field(
-        default_factory=list, max_length=3
+    sources: list[Literal["asr", "caption"]] = Field(
+        default_factory=list, max_length=2
     )
     object_conditions: list[ObjectCondition] = Field(default_factory=list, max_length=12,
         description='Structured class/color/count predicates for object retrieve/filter steps. Same predicate structure as plan.object_conditions; missing extraction is unknown.')
@@ -230,8 +230,8 @@ class RetrievalStep(BaseModel):
             ):
                 raise ValueError("Context queries belong in source_queries")
         if self.source_queries:
-            if set(self.source_queries) - {"shot", "asr", "caption"}:
-                raise ValueError("Context sources must be shot/asr/caption")
+            if set(self.source_queries) - {"asr", "caption"}:
+                raise ValueError("Context sources must be asr/caption")
             if any(
                 not qs or len(qs) > 8 or any(not q.strip() or len(q) > 4000 for q in qs)
                 for qs in self.source_queries.values()
@@ -318,7 +318,7 @@ def validate_steps(steps, direction):
             loaded_scores = True
         if step.action == "retrieve":
             loaded_scores = False
-            kind = "segment" if step.source in ("shot", "asr", "caption") else "frame"
+            kind = "segment" if step.source in ("asr", "caption") else "frame"
             if direction == "bottom_up" and kind == "segment":
                 raise ValueError("bottom_up retrieves frames, then attaches context")
             if direction == "top_down" and kind == "frame":

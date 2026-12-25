@@ -79,8 +79,8 @@ class HierarchicalSearch:
         self.orchestrator = orchestrator
         self.root, self.dataset = Path(root), dataset
         self.sources, self.errors = {}, {}
-        self.context_source = 'shot' if any((self.root / 'map_data/map_shot' / dataset.upper()).glob('*.csv')) else 'caption'
-        for source in ('asr', self.context_source):
+        self.context_source = 'asr'
+        for source in ('asr',):
             try:
                 self.sources[source] = SegmentIndex(self.root, dataset, source)
             except Exception as exc:
@@ -90,7 +90,7 @@ class HierarchicalSearch:
     def health(self):
         return {s: {'backend': 'embedding', 'configured': True, 'available': s in self.sources,
                     'documents': len(self.sources[s].records) if s in self.sources else 0,
-                    'error': self.errors.get(s)} for s in ('asr', self.context_source)}
+                    'error': self.errors.get(s)} for s in ('asr',)}
 
     def encode(self, source, queries):
         if source not in self.sources:

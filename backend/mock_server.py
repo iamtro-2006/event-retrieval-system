@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.mock_codex import codex_status, stream_codex
+from src.antigravity_bridge import antigravity_status, stream_antigravity
 from src.mock_tools import DATASETS, MODEL, MODES, MockCatalog, MockTools
 from src.mock_workers import stream_parallel
 from src.api.legacy.video_keyframes import build_video_keyframes
@@ -61,18 +61,18 @@ async def lifespan(app):
     app.state.plan_executor = execute_mock_plan
     app.state.mock = True
     app.state.sessions = {}
-    app.state.codex_slots = asyncio.Semaphore(2)
+    app.state.agent_slots = asyncio.Semaphore(2)
     app.state.worker_slots = asyncio.Semaphore(3)
     try:
         yield
     finally:
-        from src.mock_codex import close_idle_sessions
+        from src.antigravity_bridge import close_idle_sessions
         await close_idle_sessions()
         if S3_MODE:
             app.state.s3_media.close()
 
 
-app = FastAPI(title="Dataset Mock + Codex Playground", lifespan=lifespan)
+app = FastAPI(title="Dataset Mock + Antigravity Playground", lifespan=lifespan)
 app.add_middleware(CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
@@ -122,7 +122,7 @@ def health(request: Request):
 
 @app.get("/api/config")
 def config(request: Request):
-    return {"mock": True, "media_source": "s3" if S3_MODE else "local", "agent": {"available": True, "providers": ["demo", "codex"]},
+    return {"mock": True, "media_source": "s3" if S3_MODE else "local", "agent": {"available": True, "providers": ["demo", "antigravity"]},
             "datasets": {"default": catalog(request).datasets[0], "available": catalog(request).capabilities()["datasets"]},
             "search": {"default_top_k": 30, "max_top_k": 500, "candidate_multiplier": 4,
                        "available_modes": list(MODES), "default_model_key": MODEL},
@@ -320,8 +320,8 @@ def agent_tools():
 
 @app.get("/api/demo/agent/status")
 async def agent_status(request: Request):
-    status = await codex_status(STATE_ROOT)
-    return {"mock": True, "demo_available": True, "codex": status,
+    status = await antigravity_status(STATE_ROOT)
+    return {"mock": True, "demo_available": True, "antigravity": status, "codex": status,
             "capabilities": catalog(request).capabilities()}
 
 
@@ -336,7 +336,7 @@ class ChatPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1, max_length=4000)
     dataset: Dataset
-    provider: Literal["demo", "codex"] = "demo"
+    provider: Literal["demo", "antigravity", "codex"] = "demo"
     model: str | None = Field(default=None, max_length=120, pattern=r"^[a-zA-Z0-9._:/-]+$")
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] | None = None
     session_id: str | None = Field(default=None, max_length=100)
@@ -345,7 +345,7 @@ class ChatPayload(BaseModel):
     top_k_limit: int = Field(default=200, ge=1, le=500)
     video_ids: list[str] = Field(default_factory=list, max_length=10000)
     max_workers: int = Field(default=3, ge=1, le=3)
-    search_mode: Literal["semantic", "temporal", "ocr", "asr", "shot", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
+    search_mode: Literal["semantic", "temporal", "ocr", "asr", "caption", "hierarchical", "auto", "fusion", "color", "similarity"] = "semantic"
     context_frame_ids: list[str] = Field(default_factory=list, max_length=100)
     color_cells: list[ColorCell] = Field(default_factory=list, max_length=25)
     images: list[Annotated[str, Field(max_length=3_000_000,
@@ -377,7 +377,7 @@ async def demo_stream(tools, payload):
         yield {"type": "tool_end", "name": "inspect_frames", "success": True, "count": len(ids)}
     inspection_tool = "parallel_inspect" if len(rows) > 6 and payload.max_workers > 1 else "inspect_frames"
     text = (f"Đã lấy {len(rows)} ảnh ngẫu nhiên từ {payload.dataset.upper()} và chạy thử tool {inspection_tool}. "
-            "Đây là demo theo kịch bản, không có model đánh giá ảnh. Chọn Codex để chat và gọi tool bằng AI thật. "
+            "Đây là demo theo kịch bản, không có model đánh giá ảnh. Chọn Antigravity để chat và gọi tool bằng AI thật. "
             "Thứ hạng và thời điểm đều là dữ liệu mô phỏng.")
     if not rows:
         text = f"Chưa có ảnh phù hợp bộ lọc trong {payload.dataset.upper()}. Kiểm tra thư mục dataset hoặc bỏ bộ lọc video."
@@ -417,8 +417,9 @@ async def chat(payload: ChatPayload, request: Request):
         sessions[identifier] = session
     if session["busy"]:
         raise HTTPException(409, detail="This chat already has a running turn.")
-    if payload.provider == "codex" and request.app.state.codex_slots.locked():
-        raise HTTPException(429, detail="Two Codex turns are already running. Retry after one finishes.")
+    use_antigravity = payload.provider in ("antigravity", "codex")
+    if use_antigravity and request.app.state.agent_slots.locked():
+        raise HTTPException(429, detail="Two Antigravity turns are already running. Retry after one finishes.")
     session["busy"] = True
 
     async def events():
@@ -433,9 +434,9 @@ async def chat(payload: ChatPayload, request: Request):
         answer = ""
         try:
             yield {"type": "session", "session_id": identifier, "provider": payload.provider, "dataset": payload.dataset}
-            if payload.provider == "codex":
-                async with request.app.state.codex_slots:
-                    async with aclosing(stream_codex(STATE_ROOT, tools, payload.message, session["history"], payload.model)) as source:
+            if use_antigravity:
+                async with request.app.state.agent_slots:
+                    async with aclosing(stream_antigravity(STATE_ROOT, tools, payload.message, session["history"], payload.model)) as source:
                         async for event in source:
                             if event["type"] == "delta":
                                 answer += event["text"]

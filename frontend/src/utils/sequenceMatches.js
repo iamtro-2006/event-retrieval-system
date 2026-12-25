@@ -27,7 +27,7 @@ export function sequenceLanes(matches) {
 
 export function sequenceLabel(result) {
   const source = result.search_mode;
-  const kind = source === 'shot' ? 'Shot' : source === 'asr' ? 'ASR' : 'Sequence';
+  const kind = source === 'asr' ? 'ASR' : 'Sequence';
   const id = result.segment_id ?? result.raw?.segment_id;
   return id ? `${kind} ${String(id).split(':').at(-1)}` : kind;
 }

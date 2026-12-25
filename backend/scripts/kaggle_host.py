@@ -16,17 +16,16 @@ log = logging.getLogger("ers.host")
 
 def validate_search_contract(backend):
     """Fail before GPU services start when the checkout has an outdated API/skill."""
-    from src.api.routers.plans import RealTools, ShotRequest, router
+    from src.api.routers.plans import RealTools
 
     modes = {
         branch['properties']['mode']['const']
         for branch in RealTools.specs()[1]['inputSchema']['$defs']['SearchPlan']['oneOf']
     }
-    required = {'semantic', 'temporal', 'shot', 'asr', 'pipeline'}
-    if required - modes or not any(route.path == '/api/search/shot' for route in router.routes):
-        raise RuntimeError('Host checkout lacks the current Shot/plan API; update REPO_REF and restart the kernel')
-    ShotRequest(dataset='v3c', query='scene')
-    skill = Path(backend).resolve().parent / '.agents/skills/hierarchical-video-search/SKILL.md'
+    required = {'semantic', 'temporal', 'asr', 'pipeline'}
+    if required - modes:
+        raise RuntimeError('Host checkout lacks the current plan API; update REPO_REF and restart the kernel')
+    skill = Path(backend).resolve().parent / '.agents/skills/video-agentic-search/SKILL.md'
     if not skill.is_file() or not skill.read_text(encoding='utf-8').strip():
         raise RuntimeError(f'Missing runtime planner skill: {skill}')
     return {'modes': sorted(modes), 'skill': str(skill)}

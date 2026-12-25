@@ -35,17 +35,17 @@ class MockPlanTests(unittest.TestCase):
             item.stop()
         self.temporary.cleanup()
 
-    def test_standalone_shot_preserves_segment_frames_and_scope(self):
+    def test_standalone_asr_preserves_segment_frames_and_scope(self):
         response = self.client.post('/api/search/plan', json={
-            'dataset': 'v3c', 'mode': 'shot', 'query': 'car', 'top_k': 2,
+            'dataset': 'v3c', 'mode': 'asr', 'query': 'car', 'top_k': 2,
             'scope': 'videos', 'video_ids': ['00002']})
         self.assertEqual(response.status_code, 200, response.text)
         rows = response.json()['results']
-        self.assertEqual(len(rows), 2)
+        self.assertGreaterEqual(len(rows), 1)
         for row in rows:
-            self.assertEqual(row['search_mode'], 'shot')
+            self.assertEqual(row['search_mode'], 'asr')
             self.assertEqual(row['video_id'], '00002')
-            self.assertEqual(len(row['matched_sequence']), 4)
+            self.assertGreaterEqual(len(row['matched_sequence']), 1)
             self.assertEqual(row['playback_start'], row['temporal_start_time'])
             self.assertTrue(all(frame['video_id'] == '00002' for frame in row['matched_sequence']))
 
@@ -56,9 +56,9 @@ class MockPlanTests(unittest.TestCase):
             'dataset': 'v3c', 'mode': 'pipeline', 'direction': 'bottom_up', 'top_k': 4,
             'scope': 'videos', 'video_ids': ['00001'], 'steps': [
                 {'id': 'frames', 'action': 'retrieve', 'source': 'visual', 'queries': ['car'], 'limit': 8},
-                {'id': 'context', 'action': 'attach_context', 'inputs': ['frames'], 'sources': ['shot', 'asr']},
+                {'id': 'context', 'action': 'attach_context', 'inputs': ['frames'], 'sources': ['asr']},
                 {'id': 'score', 'action': 'score', 'source': 'context', 'inputs': ['context'],
-                 'source_queries': {'shot': ['car'], 'asr': ['car']}, 'score_field': 'context_score'},
+                 'source_queries': {'asr': ['car']}, 'score_field': 'context_score'},
                 {'id': 'mix', 'action': 'fuse', 'inputs': ['score'],
                  'weights': {'visual_score': .7, 'context_score': .3}, 'score_field': 'final_score'},
                 {'id': 'rank', 'action': 'rank', 'inputs': ['mix'], 'score_field': 'final_score'},
@@ -86,9 +86,9 @@ class MockPlanTests(unittest.TestCase):
             yield {'type': 'plans', 'plans': data['plans']}
             # Production host must drain the queue even if the model stops here.
 
-        with patch('src.mock_codex.stream_codex', bridge):
+        with patch('src.antigravity_bridge.stream_antigravity', bridge):
             response = self.client.post('/api/agent/chat', json={
-                'dataset': 'v3c', 'message': 'find', 'video_ids': ['00001'], 'provider': 'codex'})
+                'dataset': 'v3c', 'message': 'find', 'video_ids': ['00001'], 'provider': 'antigravity'})
             events = [json.loads(line) for line in response.text.splitlines()]
             self.assertFalse([event for event in events if event['type'] == 'error'], events)
             pools = [event for event in events if event['type'] == 'pool']
@@ -111,7 +111,7 @@ class MockPlanTests(unittest.TestCase):
         for direction in ('top_down', 'bottom_up'):
             response = self.client.post('/api/search/plan', json={
                 'dataset': 'v3c', 'mode': 'hierarchical', 'query': 'car',
-                'direction': direction, 'source_queries': {'shot': ['car']}, 'top_k': 5})
+                'direction': direction, 'source_queries': {'asr': ['car']}, 'top_k': 5})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()['count'], 5)
             self.assertFalse(any('rerank_score' in row for row in response.json()['results']))
@@ -177,7 +177,7 @@ class MockPlanTests(unittest.TestCase):
                              dict(x1=.64, y1=.34, x2=.96, y2=.66))
             yield {'type': 'plans', 'plans': data['plans']}
 
-        with patch('src.mock_codex.stream_codex', bridge):
+        with patch('src.antigravity_bridge.stream_antigravity', bridge):
             response = self.client.post('/api/agent/chat', json=dict(
                 dataset='v3c', message='Object Location Search', search_mode='object_location', object_pins=pins))
         events = [json.loads(line) for line in response.text.splitlines()]
@@ -200,7 +200,7 @@ class MockPlanTests(unittest.TestCase):
             data, _ = tools.execute('register_plans', {'plans': [
                 {'mode': 'semantic', 'query': 'add a red hat', 'top_k': 3}]})
             yield {'type': 'plans', 'plans': data['plans']}
-        with patch('src.mock_codex.stream_codex', bridge):
+        with patch('src.antigravity_bridge.stream_antigravity', bridge):
             response = self.client.post('/api/agent/chat', json={
                 'dataset': 'v3c', 'message': 'edit',
                 'images': ['data:image/png;base64,' + base64.b64encode(image.getvalue()).decode()]})

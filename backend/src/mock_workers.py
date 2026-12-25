@@ -71,7 +71,7 @@ async def stream_parallel(cwd, tools, name, arguments, model=None, *, demo=False
                     text = f"[DEMO] Processed {len(rows) if rows else len(candidates)} frames; no AI visual assessment."
                     await queue.put({"type": "worker_delta", "worker_id": worker_id, "text": text})
                 else:
-                    from src.mock_codex import stream_codex
+                    from src.antigravity_bridge import stream_antigravity
                     metadata = [{key: row[key] for key in ("id", "video_id", "frame_id")} for row in rows]
                     message = ("You own ONLY this assigned batch/task, which is part of a larger request. "
                                "The coordinator owns scheduling and presentation. Do not repeat the larger workflow.\n"
@@ -80,7 +80,7 @@ async def stream_parallel(cwd, tools, name, arguments, model=None, *, demo=False
                                "Return concise per-frame evidence and uncertainties. Do not claim random retrieval scores prove relevance. "
                                "For a search task, use retrieval tools and inspect candidates as needed. Finish within 4 tool calls.")
                     text = ""
-                    async with aclosing(stream_codex(cwd / "workers" / worker_id, child, message, [], model)) as source:
+                    async with aclosing(stream_antigravity(cwd / "workers" / worker_id, child, message, [], model)) as source:
                         async for event in source:
                             if event["type"] == "delta":
                                 text += event["text"]

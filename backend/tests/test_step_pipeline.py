@@ -199,12 +199,12 @@ class StepPipelineTests(unittest.TestCase):
                     queries=["car"],
                     limit=20,
                 ),
-                dict(id="b", action="attach_context", sources=["shot"], inputs=["a"]),
+                dict(id="b", action="attach_context", sources=["asr"], inputs=["a"]),
                 dict(
                     id="c",
                     action="score",
                     source="context",
-                    source_queries={"shot": ["repair"]},
+                    source_queries={"asr": ["repair"]},
                     inputs=["b"],
                 ),
                 dict(

@@ -94,11 +94,10 @@ def validate_sources(root, ranges, sources, *, include_media=True):
     if (
         not ranges
         or set(ranges) - {"v3c", "lhe", "mvk"}
-        or "shot" not in sources
-        or set(sources) - {"asr", "shot"}
+        or set(sources) - {"asr"}
     ):
         raise ValueError(
-            "Full hierarchical preparation requires valid datasets and the original-shot source"
+            "Backend preparation requires valid datasets and supported segment sources (asr)"
         )
     for dataset, (start, end) in ranges.items():
         upper = dataset.upper()
@@ -106,7 +105,6 @@ def validate_sources(root, ranges, sources, *, include_media=True):
         for kind in (["keyframes"] if include_media else []) + [
             "objects",
             VECTOR_ROOT + "/keyframe",
-            VECTOR_ROOT + "/shot",
         ]:
             if {
                 p.name for p in (root / kind / upper).iterdir() if p.is_dir()
@@ -126,7 +124,6 @@ def validate_sources(root, ranges, sources, *, include_media=True):
             raise ValueError("Playback video directory differs from selected range")
         for kind, suffix in [
             ("map_data/map_keyframe", ".csv"),
-            ("map_data/map_shot", ".csv"),
             ("ocr", ".json"),
         ] + ([("asr", ".json")] if "asr" in sources else []):
             actual = {p.stem for p in (root / kind / upper).glob("*" + suffix)}
@@ -142,26 +139,6 @@ def validate_sources(root, ranges, sources, *, include_media=True):
                 and len(list((root / "videos" / upper).glob(video + ".*"))) != 1
             ):
                 raise ValueError(f"Missing/ambiguous playback video: {upper}/{video}")
-            if not (root / "scenes" / upper / f"{video}.scenes.txt").is_file():
-                raise FileNotFoundError(f"Missing source scenes for {video}")
-            shot_meta = json.loads(
-                (
-                    root / VECTOR_ROOT / "shot" / upper / video / "extraction.meta"
-                ).read_text()
-            )
-            if (
-                shot_meta["profile"] not in SUPPORTED_SHOT_PROFILES
-                or shot_meta["scene_sha256"]
-                != digest(root / "scenes" / upper / f"{video}.scenes.txt")
-                or (
-                    include_media
-                    and shot_meta["video_size"]
-                    != next((root / "videos" / upper).glob(video + ".*")).stat().st_size
-                )
-            ):
-                raise ValueError(
-                    f"{video}: shot embeddings belong to another video/scenes profile"
-                )
             ocr = json.loads(
                 (root / "ocr" / upper / f"{video}.json").read_text(encoding="utf-8")
             )
@@ -394,7 +371,6 @@ def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
 
 SOURCE_FILES = {
     "keyframe": ("map_data/map_keyframe", "*.csv"),
-    "shot": ("map_data/map_shot", "*.csv"),
     "asr": ("asr", "*.json"),
     "object": ("objects", "*.json"),
     "ocr": ("ocr", "*.json"),
@@ -403,7 +379,6 @@ SOURCE_FILES = {
 
 SOURCE_INPUTS = {
     "keyframe": ("map_keyframes", "keyframe_embeddings"),
-    "shot": ("map_shot", "shot_embeddings"),
     "asr": ("asr", "asr_embeddings"),
     "object": ("object",),
     "ocr": ("ocr",),
@@ -585,9 +560,9 @@ def verify_bundle(root):
             )
     if manifest["format"] == 2:
         for dataset, bounds in manifest["ranges"].items():
-            sources = [] if dataset in manifest.get("visual_only", []) else manifest["sources"]
+            sources = [] if dataset in manifest.get("visual_only", []) else [k for k in manifest["sources"] if k == "asr"]
             if dataset in manifest.get("coverage", {}):
-                sources = [k for k in ("asr", "shot") if manifest["coverage"][dataset][k]]
+                sources = ["asr"] if manifest["coverage"][dataset].get("asr") else []
             validate_checkpoint(root, {dataset: bounds}, sources, manifest.get("excluded"), manifest.get("coverage"))
         return manifest
     validate_sources(
@@ -610,10 +585,9 @@ def load_manifest(root):
         or not manifest["ranges"]
         or set(manifest["ranges"]) - {"v3c", "lhe", "mvk"}
         or not set(manifest.get("visual_only", [])) <= set(manifest["ranges"])
-        or (not manifest.get("coverage") and "shot" not in manifest["sources"] and not (manifest["format"] == 2 and manifest["sources"] == [] and set(manifest.get("visual_only", [])) == set(manifest["ranges"])))
-        or set(manifest["sources"]) - {"shot", "asr"}
+        or set(manifest["sources"]) - {"asr"}
     ):
-        raise ValueError("Unsupported/incomplete hierarchical backend bundle")
+        raise ValueError("Unsupported/incomplete backend bundle")
     for dataset, (start, end) in manifest["ranges"].items():
         video_ids(dataset, start, end)
     expected = {
@@ -630,8 +604,6 @@ def load_manifest(root):
 
 
 def _checkpoint_file(path):
-    if path.parts[0] == "embeddings":
-        return path.name == "extraction.meta" and path.parts[:3] == (*Path(VECTOR_ROOT).parts, "shot")
     return path.parts[0] in {"database", "asr", "ocr", "objects", "map_data", "elasticsearch_snapshot"}
 
 
@@ -649,13 +621,13 @@ def validate_checkpoint(root, ranges, sources, excluded=None, coverage=None):
                 raise ValueError("Source videos do not align with visual index")
             if coverage_ranges(dataset, bounds, present) != coverage[dataset]:
                 raise ValueError("Source files differ from recorded coverage")
-            if set(sources) != {k for k in ("shot", "asr") if present[k]}:
+            if set(sources) != ({"asr"} if present["asr"] else set()):
                 raise ValueError("Segment sources differ from coverage")
             validate_indexes(root, {dataset: bounds}, sources, color=False, coverage=present)
             continue
         kinds = ["map_data/map_keyframe"]
         if sources:
-            kinds.extend(["asr", "ocr", "objects", "map_data/map_shot"])
+            kinds.extend(["asr", "ocr", "objects"])
         for kind in kinds:
             ext = "*.csv" if kind.startswith("map_data") else "*.json"
             present = {p.stem for p in (root / kind / dataset.upper()).glob(ext)}
@@ -699,11 +671,9 @@ def merge_checkpoint_indexes(parts, root, dataset, *, visual_only=False, update=
     if len(parts) < 2:
         raise ValueError("Expected at least two checkpoints")
     for part in parts:
-        for prefix in ("asr", "ocr", "objects", "map_data", VECTOR_ROOT):
+        for prefix in ("asr", "ocr", "objects", "map_data"):
             for src in (part / prefix).rglob("*"):
                 if not src.is_file() or src.name == "manifest.json":
-                    continue
-                if prefix == VECTOR_ROOT and src.name != "extraction.meta":
                     continue
                 target = root / src.relative_to(part)
                 if target.exists():
@@ -714,7 +684,7 @@ def merge_checkpoint_indexes(parts, root, dataset, *, visual_only=False, update=
                 shutil.copyfile(src, target)
     if not visual_only:
         build_maps(root, dataset)
-    for kind in (["keyframe"] if visual_only else ["keyframe", "shot", "asr"]):
+    for kind in (["keyframe"] if visual_only else ["keyframe", "asr"]):
         visual = kind == "keyframe"
         def folder(base):
             return visual_folder(base, dataset) if visual else base / INDEX_ROOT / kind / upper
@@ -773,8 +743,6 @@ def merge_checkpoint_indexes(parts, root, dataset, *, visual_only=False, update=
                     if any(meta[k] != incoming[k] for k in ("model", "engine")):
                         raise ValueError("Incompatible embedding models")
                     meta["records"].extend(incoming["records"])
-                    if kind == "shot":
-                        meta["shot_profiles"].update(incoming["shot_profiles"])
         if meta:
             meta["source_hash"] = fingerprint(load_indexable_segments(root, dataset, kind))
             (output / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")

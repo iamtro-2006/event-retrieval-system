@@ -101,7 +101,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
   const { prev, current, next } = getNeighborFrames(keyframeId);
 
   const timestamp = Number(activeResult.timestamp ?? 0);
-  const isSegmentMode = ["asr", "shot", "caption"].includes(activeResult.search_mode);
+  const isSegmentMode = ["asr", "caption"].includes(activeResult.search_mode);
   const segmentText = Array.isArray(activeResult.matched_texts)
     ? activeResult.matched_texts.join(" ")
     : "";
@@ -328,10 +328,10 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit, videoS
         </div>
 
         <div className="detail-section">
-          <h4>{activeResult.search_mode === "asr" ? "Transcript" : activeResult.search_mode === "shot" ? "Shot" : "Caption"}</h4>
+          <h4>{activeResult.search_mode === "asr" ? "Transcript" : "Caption"}</h4>
 
           <p className="detail-caption">
-            {detailText || (activeResult.search_mode === "asr" ? "No transcript available for this segment." : activeResult.search_mode === "shot" ? "Shot segment" : "No caption available for this frame.")}
+            {detailText || (activeResult.search_mode === "asr" ? "No transcript available for this segment." : "No caption available for this frame.")}
           </p>
         </div>
       </aside>

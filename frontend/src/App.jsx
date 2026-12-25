@@ -277,7 +277,7 @@ function RetrievalApp() {
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentEpoch, setAgentEpoch] = useState(0);
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
-  const [agentSettings, setAgentSettings] = useState({ provider: "codex", model: "", reasoningEffort: "", depth: "fast", workers: 3 });
+  const [agentSettings, setAgentSettings] = useState({ provider: "antigravity", model: "", reasoningEffort: "", depth: "fast", workers: 3 });
   const [agentConnection, setAgentConnection] = useState({ models: [], checking: false });
   const [agentContextIds, setAgentContextIds] = useState([]);
 
@@ -513,7 +513,7 @@ function RetrievalApp() {
     return mode === "temporal" ||
       mode === "auto" ||
       mode === "ocr" ||
-      mode === "asr" || mode === "shot" || mode === "hierarchical" ||
+      mode === "asr" || mode === "hierarchical" ||
       mode === "fusion"
       || mode === "color"
       ? mode
@@ -734,8 +734,9 @@ function RetrievalApp() {
         setAgentAvailable(false);
         getAgentStatus().then((agentStatus) => {
           if (alive) {
-            setAgentAvailable(Boolean(agentStatus.codex?.available));
-            handleAgentConnection({ ...agentStatus.codex, checking: false });
+            const status = agentStatus.antigravity ?? agentStatus.codex;
+            setAgentAvailable(Boolean(status?.available));
+            handleAgentConnection({ ...status, checking: false });
           }
         }).catch(() => { if (alive) setAgentAvailable(false); });
         setSemanticModelRoles(config.semantic_model_roles || { local: null, global: null });
@@ -902,7 +903,7 @@ function RetrievalApp() {
 
       if (payload?.reasoning ?? reasoningEnabled) {
         if (!agentAvailable) {
-          pushToast("warning", "Assistant unavailable", "Codex is not ready. Check the agent status endpoint and sign in with `codex login` on the backend host.");
+          pushToast("warning", "Assistant unavailable", "Antigravity CLI is not ready. Check the agent status endpoint and sign in with `agy` on the backend host.");
           return;
         }
         await agentControllerRef.current?.send(cleanQuery, {

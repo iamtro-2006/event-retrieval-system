@@ -105,8 +105,8 @@ class PlanContractTests(unittest.TestCase):
             dict(mode='semantic', query='person'),
             dict(mode='semantic', visual_queries=['person', 'red shirt'], query_weights=[1, 2]),
             dict(mode='ocr', query='COFFEE', ocr_match='terms'),
-            dict(mode='asr', query='hello'), dict(mode='shot', query='car'), dict(mode='caption', query='car'),
-            dict(mode='hierarchical', query='car', source_queries={'shot': ['car']}, ocr_filter='COFFEE'),
+            dict(mode='asr', query='hello'), dict(mode='caption', query='car'),
+            dict(mode='hierarchical', query='car', source_queries={'asr': ['car']}, ocr_filter='COFFEE'),
             dict(mode='temporal', query='person >> car', duration_limit=20),
             dict(mode='object', object_conditions=[dict(label='car', minimum=2, maximum=2)]),
             dict(mode='similarity', reference_video='00001', reference_frame=1),
@@ -136,12 +136,12 @@ class PlanContractTests(unittest.TestCase):
             dict(mode='ocr', query='text', object_conditions=[dict(label='car')]),
             dict(mode='object', object_query='two cars'),
             dict(mode='object', object_conditions=[dict(label='car', minimum=2, maximum=1)]),
-            dict(mode='semantic', query='car', source_queries={'shot': ['car']}),
-            dict(mode='semantic', query='car', source_weights={'shot': 1}),
+            dict(mode='semantic', query='car', source_queries={'asr': ['car']}),
+            dict(mode='semantic', query='car', source_weights={'asr': 1}),
             dict(mode='semantic', query='car', direction='bottom_up'),
             dict(mode='semantic', query='car', ocr_filter='COFFEE'),
             dict(mode='ocr', query='car', query_weights=[1]),
-            dict(mode='hierarchical', query='car', source_queries={'shot': ['car']}, source_weights={'asr': 1}),
+            dict(mode='hierarchical', query='car', source_queries={'asr': ['car']}, source_weights={'caption': 1}),
             dict(mode='similarity', reference_video='00001', reference_frame=0, duration_limit=2),
             dict(mode='color', color_cells=[dict(row=5, col=0, color='red')]),
             dict(mode='semantic', query='car', scope='pool_frames'),
@@ -177,7 +177,6 @@ class PlanContractTests(unittest.TestCase):
         self.assertEqual(plans.SearchPlan(query='car', video_ids=['00001']).scope, 'videos')
         self.assertEqual(plans.HierarchicalRequest(dataset='v3c', query='car', ocr_filter='HOTEL').mode, 'hierarchical')
         self.assertEqual(plans.CaptionRequest(dataset='v3c', query='car').mode, 'caption')
-        self.assertEqual(plans.ShotRequest(dataset='v3c', query='car').mode, 'shot')
         with self.assertRaises(ValidationError):
             plans.HierarchicalRequest(dataset='v3c', query='car', mode='ocr')
 
@@ -185,7 +184,7 @@ class PlanContractTests(unittest.TestCase):
         schema = plans.RealTools.specs()[1]['inputSchema']
         branches = {(branch['properties']['action']['const'], branch['properties'].get('source', {}).get('const')): branch
                     for branch in schema['$defs']['RetrievalStep']['oneOf']}
-        self.assertEqual(len(branches), 18)
+        self.assertEqual(len(branches), 17)
         self.assertNotIn('limit', branches[('filter', 'ocr')]['properties'])
         self.assertNotIn('limit', branches[('rerank', None)]['properties'])
         self.assertNotIn('inputs', branches[('load', None)]['properties'])
@@ -260,7 +259,7 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
         request = Request({'type': 'http', 'app': app})
         with tempfile.TemporaryDirectory() as temporary, patch.object(plans, 'ROOT', Path(temporary)), \
              patch.object(plans, 'get_dataset_resources', return_value=(SimpleNamespace(), {}, SimpleNamespace())), \
-             patch('src.mock_codex.stream_codex', bridge):
+             patch('src.antigravity_bridge.stream_antigravity', bridge):
             response = await plans.chat(plans.ChatRequest(dataset='v3c', message='rerank'), request)
             events = []
             async for line in response.body_iterator:
@@ -301,7 +300,7 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
         request = Request({'type': 'http', 'app': app})
         with tempfile.TemporaryDirectory() as temporary, patch.object(plans, 'ROOT', Path(temporary)), \
              patch.object(plans, 'get_dataset_resources', return_value=(SimpleNamespace(), {}, SimpleNamespace())), \
-             patch.object(plans, 'execute', execute), patch('src.mock_codex.stream_codex', bridge):
+             patch.object(plans, 'execute', execute), patch('src.antigravity_bridge.stream_antigravity', bridge):
             response = await plans.chat(plans.ChatRequest(dataset='v3c', message='find'), request)
             self.assertEqual(response.headers['x-accel-buffering'], 'no')
             iterator = response.body_iterator
@@ -329,38 +328,32 @@ class IncrementalPoolTests(unittest.IsolatedAsyncioTestCase):
 
 class AgentAnswerTests(unittest.TestCase):
     def test_distinct_assistant_messages_keep_a_paragraph_boundary(self):
-        from src.mock_codex import stream_codex
+        import os, stat, sys
+        from src.antigravity_bridge import stream_antigravity
 
-        events = iter([
-            {'method': 'item/agentMessage/delta', 'params': {'delta': 'Bạn cần cảnh quán cà phê.'}},
-            {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Bạn cần cảnh quán cà phê.'}}},
-            {'method': 'item/agentMessage/delta', 'params': {'delta': '**Semantic Search**: '}},
-            {'method': 'item/agentMessage/delta', 'params': {'delta': 'query `coffee shop`; 5 kết quả.'}},
-            {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Final answer'}}},
-            {'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}},
-        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / 'fake_agy.py'
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import json, sys\n"
+                "sys.stdin.readline()\n"
+                "print(json.dumps({'event': 'init', 'init': {'model': 'gemini-4-neon-high'}}), flush=True)\n"
+                "print(json.dumps({'event': 'step_update', 'step_update': {'step_type': 'agent_response', 'state': 'ACTIVE', 'text_delta': 'Bạn cần cảnh quán cà phê.\\n\\n'}}), flush=True)\n"
+                "print(json.dumps({'event': 'step_update', 'step_update': {'step_type': 'agent_response', 'state': 'ACTIVE', 'text_delta': '**Semantic Search**: '}}), flush=True)\n"
+                "print(json.dumps({'event': 'step_update', 'step_update': {'step_type': 'agent_response', 'state': 'DONE', 'text_delta': 'query `coffee shop`; 5 kết quả.'}}), flush=True)\n"
+                "print(json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'done'}}), flush=True)\n",
+                encoding='utf-8',
+            )
+            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
 
-        class Client:
-            process = None
-            async def __aenter__(self):
-                return self
-            async def __aexit__(self, *args):
-                pass
-            async def rpc(self, method, params):
-                return {'account/read': {'account': {'type': 'chatgpt'}},
-                        'thread/start': {'thread': {'id': 'thread'}},
-                        'turn/start': {'turn': {'id': 'turn'}}}[method]
-            async def receive(self):
-                return next(events)
+            async def collect():
+                tools = SimpleNamespace(dataset='v3c', video_ids=None, known_ids=set(), specs=lambda: [])
+                with patch.dict(os.environ, {'ANTIGRAVITY_BIN': str(fake)}):
+                    return [event async for event in stream_antigravity(Path(tmp), tools, 'find', [], None)]
 
-        async def collect():
-            tools = SimpleNamespace(dataset='v3c', video_ids=None, known_ids=set(), specs=lambda: [])
-            with patch('src.mock_codex.CodexProcess', return_value=Client()):
-                return [event async for event in stream_codex(Path('.'), tools, 'find', [], None)]
-
-        output = asyncio.run(collect())
-        text = ''.join(event['text'] for event in output if event['type'] == 'delta')
-        self.assertEqual(text, 'Bạn cần cảnh quán cà phê.\n\n**Semantic Search**: query `coffee shop`; 5 kết quả.')
+            output = asyncio.run(collect())
+            text = ''.join(event['text'] for event in output if event['type'] == 'delta')
+            self.assertEqual(text, 'Bạn cần cảnh quán cà phê.\n\n**Semantic Search**: query `coffee shop`; 5 kết quả.')
 
     def test_lowercase_then_stays_inside_one_event_and_uppercase_splits(self):
         natural = "person picks up a cup then drinks"
@@ -379,7 +372,7 @@ class AgentAnswerTests(unittest.TestCase):
             "cầm cốc then uống",
             [
                 dict(
-                    plan={"mode": "shot", "query": "pick up a cup then drink"},
+                    plan={"mode": "asr", "query": "pick up a cup then drink"},
                     status="completed",
                     results=[{"keyframe_path": "private", "raw": "large"}],
                 ),
@@ -400,7 +393,7 @@ class AgentAnswerTests(unittest.TestCase):
 
     def test_final_explanation_is_after_host_queue_and_preserved_for_followup(self):
         requests = [
-            ("person picks up a cup then drinks", "shot"),
+            ("person picks up a cup then drinks", "asr"),
             ("person picks up a cup THEN person drinks", "temporal"),
         ]
         summaries, histories, executed = [], [], []
@@ -440,7 +433,7 @@ class AgentAnswerTests(unittest.TestCase):
                 return_value=(SimpleNamespace(), {}, SimpleNamespace()),
             ),
             patch.object(plans, "execute", execute),
-            patch("src.mock_codex.stream_codex", bridge),
+            patch("src.antigravity_bridge.stream_antigravity", bridge),
             TestClient(app) as client,
         ):
             identifier = None
@@ -482,7 +475,7 @@ class AgentAnswerTests(unittest.TestCase):
             calls.append(tools)
             data, _ = tools.execute(
                 "register_plans",
-                {"plans": [{"mode": "shot", "query": "pick then drink"}]},
+                {"plans": [{"mode": "asr", "query": "pick then drink"}]},
             )
             yield {"type": "plans", **data}
             data, _ = tools.execute("run_next_plan", {})
@@ -503,7 +496,7 @@ class AgentAnswerTests(unittest.TestCase):
                 return_value=(SimpleNamespace(), {}, SimpleNamespace()),
             ),
             patch.object(plans, "execute", return_value=([], [])),
-            patch("src.mock_codex.stream_codex", bridge),
+            patch("src.antigravity_bridge.stream_antigravity", bridge),
             TestClient(app) as client,
         ):
             response = client.post(
@@ -536,7 +529,7 @@ class AgentAnswerTests(unittest.TestCase):
                 "register_plans",
                 {
                     "plans": [
-                        {"mode": "shot", "query": "pick then drink"},
+                        {"mode": "asr", "query": "pick then drink"},
                         {"mode": "temporal", "query": "pick THEN drink"},
                     ]
                 },
@@ -561,7 +554,7 @@ class AgentAnswerTests(unittest.TestCase):
                     RuntimeError("source unavailable"),
                 ],
             ),
-            patch("src.mock_codex.stream_codex", bridge),
+            patch("src.antigravity_bridge.stream_antigravity", bridge),
             TestClient(app) as client,
         ):
             response = client.post(

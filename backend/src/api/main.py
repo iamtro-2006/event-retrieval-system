@@ -197,7 +197,7 @@ async def lifespan(app: FastAPI):
         bind_media(app, systems)
     yield
 
-    from src.mock_codex import close_idle_sessions
+    from src.antigravity_bridge import close_idle_sessions
     await close_idle_sessions()
     app.state.retrieval_system = None
     app.state.retrieval_systems = {}
