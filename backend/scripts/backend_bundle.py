@@ -1,10 +1,11 @@
 """Prepare and validate a complete, relocatable hierarchical backend data bundle."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 import copy
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path, PurePosixPath
@@ -183,42 +184,55 @@ def validate_sources(root, ranges, sources, *, include_media=True):
                             raise FileNotFoundError(f"Missing object mask: {mask}")
 
 
-def prepare_embeddings(root, ranges, sources):
-    """Migrate downloaded Qwen vectors using the query encoder's prefix policy."""
+def _prepare_video_embeddings(folder_str):
     from src.embedding_extraction.utils.similarity import convert_embedding_file
 
+    converted = unchanged = 0
+    for path in sorted(Path(folder_str).glob("*.npy")):
+        try:
+            status = convert_embedding_file(path)
+        except (ValueError, OSError) as exc:
+            raise ValueError(f"Cannot prepare Qwen embedding {path}: {exc}") from exc
+        if status == "converted":
+            converted += 1
+        else:
+            unchanged += 1
+    return converted, unchanged
+
+
+def prepare_embeddings(root, ranges, sources):
+    """Migrate downloaded Qwen vectors using the query encoder's prefix policy."""
     root = Path(root).resolve()
     summary = {}
     for dataset, (start, end) in ranges.items():
         videos = video_ids(dataset, start, end)
         for source in dict.fromkeys(["keyframe", *sources]):
             counts = {"converted": 0, "unchanged": 0}
-            def _prepare_video(video):
-                folder = root / VECTOR_ROOT / source / dataset.upper() / video
-                converted = unchanged = 0
-                for path in sorted(folder.glob("*.npy")):
-                    try:
-                        status = convert_embedding_file(path)
-                    except (ValueError, OSError) as exc:
-                        raise ValueError(
-                            f"Cannot prepare Qwen embedding {path}: {exc}"
-                        ) from exc
-                    if status == "converted":
-                        converted += 1
-                    else:
-                        unchanged += 1
-                return converted, unchanged
-
+            folders = [str(root / VECTOR_ROOT / source / dataset.upper() / video) for video in videos]
             with tqdm(
-                total=len(videos),
+                total=len(folders),
                 desc=f"{dataset}/{source}: prepare 1024d",
                 unit="video",
-            ) as progress, ThreadPoolExecutor(max_workers=8) as executor:
-                for converted, unchanged in executor.map(_prepare_video, videos):
-                    counts["converted"] += converted
-                    counts["unchanged"] += unchanged
-                    progress.set_postfix(counts, refresh=False)
-                    progress.update()
+                mininterval=1.0,
+            ) as progress:
+                if len(folders) > 8:
+                    workers = min(8, os.cpu_count() or 2)
+                    chunksize = min(32, max(1, len(folders) // 32))
+                    with ProcessPoolExecutor(max_workers=workers) as executor:
+                        for converted, unchanged in executor.map(
+                            _prepare_video_embeddings, folders, chunksize=chunksize
+                        ):
+                            counts["converted"] += converted
+                            counts["unchanged"] += unchanged
+                            progress.set_postfix(counts, refresh=False)
+                            progress.update()
+                else:
+                    for folder in folders:
+                        converted, unchanged = _prepare_video_embeddings(folder)
+                        counts["converted"] += converted
+                        counts["unchanged"] += unchanged
+                        progress.set_postfix(counts, refresh=False)
+                        progress.update()
             summary[f"{dataset}/{source}"] = counts
             print(
                 f"{dataset}/{source}: {counts['converted']} converted 2048→1024; "
@@ -277,33 +291,14 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True, exclu
                 raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
         if not sources:
             continue
-        cmd = [
-            sys.executable,
-            "-u",
-            "-m",
-            "scripts.build_segment_data",
-            "--dataset",
+        from scripts.build_segment_data import build_segment_indexes
+
+        build_segment_indexes(
+            root,
             dataset,
-            "--data-root",
-            str(root),
-            "--embeddings-root",
-            str(root / VECTOR_ROOT),
-            "--sources",
-            *sources,
-        ]
-        with subprocess.Popen(
-            cmd,
-            cwd=BACKEND,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        ) as proc:
-            for line in proc.stdout:
-                print(line, end="", flush=True)
-            code = proc.wait()
-        if code != 0:
-            raise subprocess.CalledProcessError(code, cmd)
+            sources,
+            embeddings_root=root / VECTOR_ROOT,
+        )
     if verify and build_color:
         validate_indexes(root, ranges, sources)
 

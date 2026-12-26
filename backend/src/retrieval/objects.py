@@ -304,7 +304,8 @@ class ObjectStore:
 
 def build_index(root, dataset, recreate=False):
     from src.object_extraction.schema import validate
-    from elasticsearch.helpers import streaming_bulk
+    from elasticsearch.helpers import parallel_bulk
+    from tqdm.auto import tqdm
     store = ObjectStore(dataset, root)
     if recreate and store.es.index_exists():
         store.es.delete_index()
@@ -314,19 +315,17 @@ def build_index(root, dataset, recreate=False):
         'counts': {'type': 'nested', 'properties': {'label': {'type': 'keyword'}, 'total': {'type': 'integer'},
             'colors': {'properties': {name: {'type': 'integer'} for name in colors}}}}}}
     store.es.create_index(mapping)
+    folder = Path(root) / "objects" / dataset.upper()
+    vocab = Path(__file__).resolve().parents[2] / "configs/vocabularies/objects.txt"
+    labels = [line.strip() for line in vocab.read_text(encoding="utf-8").splitlines() if line.strip()]
+    packed_paths = [p for p in sorted(folder.glob("*.json")) if p.name != "manifest.json"]
+    loose_paths = [p for p in sorted(folder.glob("*/*.json")) if not p.parent.with_suffix(".json").exists()]
     def actions():
-        folder = Path(root) / "objects" / dataset.upper()
-        vocab = Path(__file__).resolve().parents[2] / "configs/vocabularies/objects.txt"
-        labels = [line.strip() for line in vocab.read_text(encoding="utf-8").splitlines() if line.strip()]
-        for path in sorted(folder.glob("*.json")):
-            if path.name == "manifest.json":
-                continue
+        for path in tqdm(packed_paths, desc=f"{dataset}/objects: Index ES", unit="video", mininterval=1.0):
             for document in video_documents(root, dataset, path):
                 document["processed_labels"] = labels
                 yield {"_index": store.es.index_name, "_id": f"{path.stem}:{document['keyframe_id']}", "_source": document}
-        for path in sorted(folder.glob("*/*.json")):
-            if path.parent.with_suffix(".json").exists():
-                continue
+        for path in tqdm(loose_paths, desc=f"{dataset}/objects: Index ES (frames)", unit="frame", mininterval=1.0) if loose_paths else ():
             document = validate(json.loads(path.read_text(encoding='utf-8')))
             if (document['dataset'], document['video_id'], document['keyframe_id']) != (dataset.upper(), path.parent.name, int(path.stem)):
                 raise ValueError(f'Object identity differs from artifact path: {path}')
@@ -335,8 +334,22 @@ def build_index(root, dataset, recreate=False):
             document['processed_labels'] = document.get('processed_labels', [c['label'] for c in document['counts']])
             document['counts'] = [c for c in document['counts'] if c['total'] > 0]
             yield {'_index': store.es.index_name, '_id': f"{document['video_id']}:{document['keyframe_id']}", '_source': document}
+    indices_api = getattr(store.es.client, "indices", None)
+    put_settings = getattr(indices_api, "put_settings", None)
     count = 0
-    for ok, detail in streaming_bulk(store.es.client, actions(), chunk_size=100, raise_on_error=True):
-        count += int(ok)
+    if callable(put_settings):
+        put_settings(index=store.es.index_name, body={"index": {"refresh_interval": "-1"}})
+    try:
+        for ok, detail in parallel_bulk(
+            store.es.client,
+            actions(),
+            thread_count=4,
+            chunk_size=1000,
+            raise_on_error=True,
+        ):
+            count += int(ok)
+    finally:
+        if callable(put_settings):
+            put_settings(index=store.es.index_name, body={"index": {"refresh_interval": "1s"}})
     store.es.refresh()
     return count
