@@ -2,6 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { streamAgentChat } from "../src/api/agentAPI.js";
 import { assistantText } from "../src/utils/agentActivity.js";
+import { previewPool } from "../src/utils/agentPools.js";
+
+test("a ready branch appears while another is running and stays until final picks", () => {
+  const first = { id: "a", status: "running" };
+  const second = { id: "b", status: "completed", results: [1] };
+  assert.equal(previewPool([first, second]), second);
+  assert.equal(previewPool([{ ...first, status: "completed", results: [2] }, second], second), second);
+  for (const status of ["failed", "completed", "cancelled"]) {
+    assert.equal(previewPool([{ ...first, status, results: [] }, second]), second);
+  }
+  const emptyFinal = { id: "c", status: "completed", results: [], final: true };
+  assert.equal(previewPool([second, emptyFinal], second), second);
+  assert.equal(previewPool([emptyFinal]), emptyFinal);
+  const nonEmptyFinal = { id: "d", status: "completed", results: [3], final: true };
+  assert.equal(previewPool([second, nonEmptyFinal], second), nonEmptyFinal);
+});
 
 function mockFetch(t, text, { status = 200, bytewise = false } = {}) {
   const previous = globalThis.fetch;

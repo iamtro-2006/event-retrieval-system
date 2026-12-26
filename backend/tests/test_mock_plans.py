@@ -23,7 +23,9 @@ class MockPlanTests(unittest.TestCase):
             folder.mkdir(parents=True)
             for frame in range(8):
                 Image.new('RGB', (24, 16), 'blue').save(folder / f'{frame:06d}.jpg')
-        self.patches = [patch.object(mock_server, 'DATA_ROOT', self.root),
+        self.patches = [patch.dict('os.environ', MOCK_VIDEO_IDS='', MOCK_DATASETS='v3c'),
+                        patch.object(mock_server, 'S3_MODE', False),
+                        patch.object(mock_server, 'DATA_ROOT', self.root),
                         patch.object(plans, 'ROOT', self.root / 'state')]
         for item in self.patches:
             item.start()
@@ -48,6 +50,34 @@ class MockPlanTests(unittest.TestCase):
             self.assertGreaterEqual(len(row['matched_sequence']), 1)
             self.assertEqual(row['playback_start'], row['temporal_start_time'])
             self.assertTrue(all(frame['video_id'] == '00002' for frame in row['matched_sequence']))
+
+    def test_temporal_order_scope_and_duration(self):
+        payload = dict(dataset='v3c', mode='temporal', query='exit THEN enter THEN pay',
+                       top_k=3, scope='videos', video_ids=['00002'])
+        response = self.client.post('/api/search/plan', json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = response.json()['results']
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            frames = row['matched_sequence']
+            self.assertEqual([f['sub_query'] for f in frames], ['exit', 'enter', 'pay'])
+            self.assertEqual({f['video_id'] for f in frames}, {'00002'})
+            times = [f['timestamp_sec'] for f in frames]
+            self.assertEqual(times, sorted(set(times)))
+        limited = self.client.post('/api/search/plan', json=dict(payload, duration_limit=0.001))
+        self.assertEqual(limited.json()['results'], [])
+
+    def test_temporal_image_reference_respects_outer_scope(self):
+        from src.mock_plans import execute_mock_plan
+        system, _, paths = self.client.app.state.plan_resources('v3c')
+        image = self.root / 'keyframes/V3C/00001/000000.jpg'
+        plan = plans.SearchPlan(mode='temporal', query='bike THEN stop', image_event_indices=[1])
+        _, results = execute_mock_plan(plan, system, paths, ['00002'], image_paths=[image])
+        self.assertTrue(results)
+        self.assertEqual({r['video_id'] for r in results}, {'00002'})
+        plan.image_event_indices = [2]
+        with self.assertRaisesRegex(ValueError, 'image_event_indices'):
+            execute_mock_plan(plan, system, paths, ['00002'], image_paths=[image])
 
     def test_latest_tools_and_shared_step_executor(self):
         tools = self.client.get('/api/agent/tools').json()['tools']

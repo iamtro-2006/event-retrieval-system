@@ -108,7 +108,27 @@ export default function SearchBar({
   const textareaRef = useRef(null);
   const recognitionRef = useRef(null);
   const fileInputRef = useRef(null);
+  const addMenuRef = useRef(null);
   const committedTranscriptRef = useRef("");
+
+  useEffect(() => {
+    if (!addMenuOpen) return undefined;
+    const closeOutside = (event) => {
+      if (!addMenuRef.current?.contains(event.target)) setAddMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setAddMenuOpen(false);
+        addMenuRef.current?.querySelector("button")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [addMenuOpen]);
 
   const isTemporal = mode === "temporal";
   const isColor = mode === "color";
@@ -325,7 +345,7 @@ export default function SearchBar({
         <div className="search-chat-footer">
           <input ref={fileInputRef} className="query-image-input" type="file" accept="image/*" multiple
             onChange={(event) => { insertFiles(event.target.files); event.target.value = ""; }} />
-          <div className="search-add-menu-host">
+          <div className="search-add-menu-host" ref={addMenuRef}>
             <button type="button" className="search-icon-button" aria-label="Add image or search canvas"
               aria-expanded={addMenuOpen} title="Add query input" onClick={() => setAddMenuOpen((value) => !value)}>
               <Plus size={20} />

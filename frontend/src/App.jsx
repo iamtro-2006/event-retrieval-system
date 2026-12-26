@@ -237,6 +237,11 @@ function RetrievalApp() {
   const similarReqRef = useRef(0);
   const rerankRunRef = useRef(0);
   const resultListRef = useRef(null);
+  const [resultViewport, setResultViewport] = useState(null);
+  const attachResultList = useCallback((element) => {
+    resultListRef.current = element;
+    setResultViewport(element);
+  }, []);
 
   const [, startNonUrgentUpdate] = useTransition();
 
@@ -378,9 +383,6 @@ function RetrievalApp() {
         }
       }
     }
-    setSelected(null);
-    setRerankResultsData(null);
-    setGodModeResults([]);
     applyExternalResults(normalizedRows, chatQuery, resultMode === "final_picks" ? "final_picks" : "agent");
   }, [applyExternalResults, settings.dataset]);
 
@@ -396,8 +398,6 @@ function RetrievalApp() {
     normalizedAgentPoolsRef.current.clear();
     setAgentContextIds([]);
     applyExternalResults([], "");
-    setRerankResultsData(null);
-    setSelected(null);
   }, [applyExternalResults]);
 
   const handleAgentConnection = useCallback((value) => {
@@ -1429,7 +1429,7 @@ function RetrievalApp() {
                 </div>
 
                 <div className="result-body">
-                  <div className="result-list" ref={resultListRef}>
+                  <div className="result-list" ref={attachResultList}>
                     {visibleResults.length === 0 && activeIds.length > 0 ? (
                       <div className="filter-empty-state">No results in the cached video IDs.</div>
                     ) : grouped ? (
@@ -1448,6 +1448,7 @@ function RetrievalApp() {
                     ) : (
                       <ResultGrid
                         scrollRef={resultListRef}
+                        scrollElement={resultViewport}
                         revision={resultCommit}
                         results={visibleResults}
                         dataset={settings.dataset}

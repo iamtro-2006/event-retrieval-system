@@ -1,8 +1,8 @@
-import { useMemo, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { memo, useMemo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CarFront, ChevronRight, Circle, CircleAlert, CircleCheck, Image, LoaderCircle, Pause, Plus, ScanText, Sparkles, X } from "lucide-react";
 import { getAgentStatus, streamAgentChat, getSearchSession, stopSearchSession } from "../api/agentAPI";
 import { toolTitle, stepTitle, planStatus, phaseTitle, activityTimeline, assistantText } from "../utils/agentActivity";
-import { mergePlans, planProgress } from "../utils/agentPools";
+import { mergePlans, planProgress, previewPool } from "../utils/agentPools";
 import KeyframeImage from "./KeyframeImage";
 import { normalizeResults } from "../api/retrievalAPI";
 import AssistantMarkdown from "./AssistantMarkdown";
@@ -76,11 +76,71 @@ function displayToolArguments(value, key = "") {
   return value;
 }
 
+function formatLatency(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return "";
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+const AgentMessage = memo(function AgentMessage({
+  item, isLast, busy, phase, elapsed, provider, dataset, plans, showPool, onCompose,
+}) {
+  const phaseLabel = elapsed > 0 ? `${phase || "Processing request"} · ${elapsed}s` : (phase || "Processing request");
+  return <article className={`agent-message is-${item.role}`}>
+    <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy && isLast ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}</span>
+    {item.role === "user" && item.references?.length > 0 && <div className="agent-reference-images">
+      {item.references.map((src, index) => <img key={index} src={src} alt={`Search reference ${index + 1}`} />)}
+    </div>}
+    {busy && isLast && (item.deep || (!item.tools?.length && !item.steps?.length)) && <div className="agent-waiting" role="status">
+      <span>{phaseLabel}</span><span className="agent-waiting-dots" aria-hidden="true"><i /><i /><i /></span>
+    </div>}
+    {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy && isLast ? ' is-working' : ''}`}>
+      <summary><StatusIcon status={item.status || (busy && isLast ? 'running' : 'completed')} />
+        <span>{busy && !item.deep && isLast ? phaseLabel : "Search activity"}</span><ChevronRight size={14} /></summary>
+      <div className="agent-timeline">
+        {activityTimeline(item).map(({ kind, data, key }) => {
+          const branch = data.plan_id && plans.find(plan => plan.id === data.plan_id);
+          const linked = branch || (data.poolId && plans.find(plan => plan.id === data.poolId));
+          const running = kind === "tool" ? data.running : data.status === "running";
+          const success = kind === "tool" ? data.success : data.status === "completed";
+          const status = running ? 'running' : data.stopped || data.status === 'stopped' ? 'cancelled'
+            : success ? 'completed' : data.error || data.success === false || data.status === 'failed' ? 'failed' : 'queued';
+          return <div key={key} className={`agent-activity is-${status}`}>
+            <span className="agent-activity-mark"><StatusIcon status={status} size={13} /></span>
+            <div><span>{kind === "tool" ? toolTitle(data.name) : stepTitle(data)}</span>
+              {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "segments" : "frames"}</small>}
+              {linked?.status === "completed" && (!branch || data.id === "search" || data.action === "select") &&
+                <button type="button" className="agent-pool-link" onClick={() => showPool(linked)}>
+                  {linked.plan?.label || 'View results'} ({linked.results?.length ?? 0})<ChevronRight size={12} />
+                </button>}
+              {data.error && <p className="agent-inline-error">{data.error}</p>}
+              {kind === "tool" && <details className="agent-technical"><summary>Details</summary><pre>{JSON.stringify(displayToolArguments(data.args), null, 2)}</pre></details>}
+            </div>
+          </div>;
+        })}
+      </div>
+    </details>}
+    {item.workers?.length > 0 && <div className="agent-workers">{item.workers.map((worker) => <details key={worker.worker_id}>
+      <summary><StatusIcon status={worker.running ? 'running' : worker.stopped ? 'cancelled' : worker.success ? 'completed' : 'failed'} />
+        <span>{worker.label}</span><small>{worker.running ? "running" : worker.stopped ? "stopped" : worker.success ? "done" : "failed"}</small></summary>
+      <AssistantMarkdown>{worker.text || worker.error || "Waiting for report…"}</AssistantMarkdown>
+    </details>)}</div>}
+    {item.text && (item.role === "user"
+      ? <p className="agent-message-text">{item.text}</p>
+      : <AssistantMarkdown>{displayAssistantText(item.text)}</AssistantMarkdown>)}
+    {item.finalPoolId && <FinalPreview pool={plans.find(p => p.id === item.finalPoolId)}
+      dataset={dataset} onOpen={showPool} />}
+    {item.results && <button type="button" className="agent-show-results" disabled={busy}
+      onClick={() => onCompose("Hiển thị lại nhóm ảnh này và giải thích lựa chọn.", { frameIds: item.results.map((row) => row.id) })}>
+      Show {item.results.length} frames in main results ↗</button>}
+  </article>;
+});
+
 // Transport/history live here; SearchBar is the sole input/send/stop surface.
 export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provider, model, workers, depth, reasoningEffort,
   open, onOpenChange, onConnection, onCompose, onAccepted, onResults, onBusyChange, onNewChat }) {
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
   const session = useRef(null);
@@ -116,6 +176,13 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   }, [onConnection, onBusyChange]);
 
   useEffect(() => {
+    if (!busy) return;
+    const startedAt = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+
+  useEffect(() => {
     if (!follow.current || !messages.length) return;
     scrollFrame.current = requestAnimationFrame(() => {
       if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
@@ -146,6 +213,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (cancelled) return;
       setPoolSelection(null);
       if (!saved || JSON.stringify(saved.video_ids || []) !== filterKey) {
+        if (!active.current) setMessages([]);
         setPlans([]); setRestoringActive(false); return;
       }
       if (!active.current && saved.history?.length) {
@@ -163,7 +231,12 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     if (busy || !session.current || (!restoringActive && !plans.some((p) => ["queued", "running"].includes(p.status)))) return;
     let cancelled = false;
     const timer = setInterval(() => getSearchSession(session.current).then((saved) => {
-      if (!cancelled) { setPlans(old => mergePlans(old, saved.plans || [])); setRestoringActive(Boolean(saved.running)); }
+      if (cancelled || active.current) return;
+      setPlans(old => mergePlans(old, saved.plans || []));
+      setRestoringActive(Boolean(saved.running));
+      if (!saved.running && saved.history?.length) {
+        setMessages(saved.history.map((entry, index) => ({ ...entry, id: `restored-${index}`, tools: [], steps: [], workers: [] })));
+      }
     }).catch(() => {}), 1500);
     return () => { cancelled = true; clearInterval(timer); };
   }, [busy, plans, restoringActive]);
@@ -181,10 +254,10 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   function showPool(plan, { automatic = false } = {}) {
     if (plan.status !== "completed") return;
     selectedPool.current = plan.id;
+    feedbackParentPool.current = plan.id;
     if (!automatic) {
       followLatestPool.current = false;
       setFollowingPools(false);
-      feedbackParentPool.current = plan.id;
     }
     setPoolSelection(plan.id);
     onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.final ? "final_picks" : plan.plan?.mode, plan.id);
@@ -197,12 +270,12 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     active.current = controller;
     const id = crypto.randomUUID();
     const selectedPoolId = feedbackParentPool.current;
-    let previewShown = false;
+    let turnPlans = [];
     // Keep the selection across analysis-only turns.
     followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
     follow.current = true;
     onOpenChange(true);
-    setBusy(true); setError(""); setPhase("Processing request"); onBusyChange(true);
+    setBusy(true); setElapsed(0); setError(""); setPhase("Processing request"); onBusyChange(true);
     function updateAssistant(update) {
       setMessages((items) => items.map((item) => item.id === id ? update(item) : item));
     }
@@ -233,6 +306,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             localStorage.setItem(`ers-search-${dataset}`, event.session_id);
           }
           else if (event.type === "plans") {
+            turnPlans = mergePlans(turnPlans, event.plans);
             setPlans(old => mergePlans(old, event.plans));
             if (objectPins.length) {
               updateAssistant((item) => {
@@ -260,17 +334,14 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             if (event.id) {
               setPlans(old => mergePlans(old, [event]));
             }
+            turnPlans = mergePlans(turnPlans, [event]);
+            const preview = previewPool(turnPlans, latestPool.current);
+            if (preview && preview.id !== latestPool.current?.id) {
+              latestPool.current = preview;
+              if (followLatestPool.current) showPool(preview, { automatic: true });
+            }
             if (event.status === "completed") {
-              latestPool.current = event;
-              if (event.final) {
-                updateAssistant(item => ({ ...item, finalPoolId: event.id }));
-                feedbackParentPool.current = event.id;
-                showPool(event, { automatic: true });
-              } else if (followLatestPool.current && (!event.intermediate || (!previewShown && event.results?.length))) {
-                previewShown = true;
-                feedbackParentPool.current = event.intermediate ? event.id : null;
-                showPool(event, { automatic: true });
-              }
+              if (event.final) updateAssistant(item => ({ ...item, finalPoolId: event.id }));
               setPhase(event.final ? 'Đã tổng hợp ứng viên' : 'New results ready · continuing search');
             }
             updateAssistant((item) => {
@@ -302,8 +373,9 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             });
           }
           else if (event.type === "status") setPhase(phaseTitle(event.message));
-          else if (event.type === "delta") updateAssistant((item) => ({ ...item,
-            text: assistantText(item.text, event) }));
+          else if (event.type === "delta") {
+            updateAssistant((item) => ({ ...item, text: assistantText(item.text, event) }));
+          }
           else if (event.type === "tool_start") {
             setPhase(toolTitle(event.name));
             updateAssistant((item) => ({ ...item, tools: [...item.tools, { name: event.name, args: event.arguments, running: true, order: item.tools.length + (item.steps?.length || 0) }] }));
@@ -329,11 +401,6 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
           } else if (event.type === "done") {
             setPhase("Completed");
             updateAssistant(item => ({ ...item, status: 'completed' }));
-            const identifier = session.current;
-            if (identifier) getSearchSession(identifier).then((saved) => {
-              if ((!active.current || active.current === controller) && session.current === identifier && mounted.current)
-                setPlans(old => mergePlans(old, saved.plans || []));
-            }).catch(() => {});
           }
         },
       });
@@ -354,13 +421,14 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     }
   }
 
-  useImperativeHandle(ref, () => ({ send, stop: () => { if (session.current) stopSearchSession(session.current).catch(() => {}); active.current?.abort(); setPhase("Stopping after active inference…"); }, refresh: refreshStatus }));
+  useImperativeHandle(ref, () => ({ send, stop: () => { if (session.current) stopSearchSession(session.current).catch(() => {}); active.current?.abort(); setPhase("Đang dừng tìm kiếm…"); }, refresh: refreshStatus }));
 
   return <>
     {open && <section className="agent-panel" aria-label="AI search assistant">
       <header className="agent-header">
         <div><span className="agent-avatar"><Sparkles size={19} /></span><div><strong>Search assistant</strong><small><span className="agent-dataset">{dataset.toUpperCase()}</span>{provider === "demo" ? "Demo" : "Antigravity"}</small></div></div>
-        <div><button type="button" title="New chat" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
+        <div>
+          <button type="button" title="New chat" aria-label="New chat" onClick={clearChat}><Plus size={17} /></button>
           <button type="button" aria-label="Close AI chat" onClick={() => onOpenChange(false)}><X size={17} /></button></div>
       </header>
       {plans.length > 0 && <section className="agent-history" aria-label="Search plans">
@@ -380,12 +448,12 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             aria-label={`Plan #${index + 1}: ${entry.plan?.label || 'Search results'}`}
             aria-pressed={poolSelection === entry.id} disabled={entry.status !== "completed"} onClick={() => showPool(entry)}>
             <span className="agent-pool-symbol agent-plan-number" aria-hidden="true">{entry.final ? <Sparkles size={14} /> : `#${index + 1}`}</span>
-            <span className="agent-pool-copy"><span className="agent-pool-title">{entry.final && !entry.fallback ? "Final Picks" : entry.plan?.label || "Search results"}</span><small title={entry.plan?.query}>{entry.final ? (entry.plan?.query || "Deep Search") : scopeNames[scope.scope || "dataset"]}<span className={`agent-pool-state is-${entry.status}`} title={planStatus(entry.status)} aria-label={planStatus(entry.status)}><StatusIcon status={entry.status} size={11} /></span></small></span>
+            <span className="agent-pool-copy"><span className="agent-pool-title">{entry.final && !entry.fallback ? "Final Picks" : entry.plan?.label || "Search results"}</span><small title={entry.plan?.query}>{entry.final ? (entry.plan?.query || "Deep Search") : scopeNames[scope.scope || "dataset"]}{entry.status === "completed" && typeof entry.latency_ms === "number" ? ` · ${formatLatency(entry.latency_ms)}` : ""}<span className={`agent-pool-state is-${entry.status}`} title={planStatus(entry.status)} aria-label={planStatus(entry.status)}><StatusIcon status={entry.status} size={11} /></span></small></span>
             <span className="agent-pool-end"><span className="agent-result-count">{entry.results?.length ?? entry.count ?? ""}</span><ChevronRight size={13} /></span>
           </button>;
         })}</div>
         {!followingPools && busy && <button type="button" className="agent-follow-pools" onClick={() => {
-          followLatestPool.current = true; setFollowingPools(true); feedbackParentPool.current = null;
+          followLatestPool.current = true; setFollowingPools(true);
           if (latestPool.current) showPool(latestPool.current, { automatic: true });
         }}>Follow latest results</button>}
         </div>
@@ -400,50 +468,12 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             <button key={query} type="button" onClick={() => onCompose(query)}><span className="agent-suggestion-icon"><Icon size={18} strokeWidth={1.6} /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={14} /></button>)}
           </div>
         </div>}
-        {messages.map((item) => <article key={item.id} className={`agent-message is-${item.role}`}>
-          <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy && item.id === messages.at(-1)?.id ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}</span>
-          {item.role === "user" && item.references?.length > 0 && <div className="agent-reference-images">
-            {item.references.map((src, index) => <img key={index} src={src} alt={`Search reference ${index + 1}`} />)}
-          </div>}
-          {busy && item.id === messages.at(-1)?.id && (item.deep || (!item.tools?.length && !item.steps?.length)) && <div className="agent-waiting" role="status">
-            <span>{phase || 'Processing request'}</span><span className="agent-waiting-dots" aria-hidden="true"><i /><i /><i /></span>
-          </div>}
-          {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy && item.id === messages.at(-1)?.id ? ' is-working' : ''}`}>
-            <summary><StatusIcon status={item.status || (busy && item.id === messages.at(-1)?.id ? 'running' : 'completed')} />
-              <span>{busy && !item.deep && item.id === messages.at(-1)?.id ? phase : "Search activity"}</span><ChevronRight size={14} /></summary>
-            <div className="agent-timeline">
-              {activityTimeline(item).map(({ kind, data, key }) => {
-                const running = kind === "tool" ? data.running : data.status === "running";
-                const success = kind === "tool" ? data.success : data.status === "completed";
-                const status = running ? 'running' : data.stopped || data.status === 'stopped' ? 'cancelled'
-                  : success ? 'completed' : data.error || data.success === false || data.status === 'failed' ? 'failed' : 'queued';
-                return <div key={key} className={`agent-activity is-${status}`}>
-                  <span className="agent-activity-mark"><StatusIcon status={status} size={13} /></span>
-                  <div><span>{kind === "tool" ? toolTitle(data.name) : stepTitle(data)}</span>
-                    {data.output_count != null && <small>{data.output_count} {data.level === "segment" ? "segments" : "frames"}</small>}
-                    {data.poolId && <button type="button" className="agent-pool-link" onClick={() => { const plan = plans.find(candidate => candidate.id === data.poolId); if (plan) showPool(plan); }}>
-                      View results {data.count != null ? `(${data.count})` : ''}<ChevronRight size={12} /></button>}
-                    {data.error && <p className="agent-inline-error">{data.error}</p>}
-                    {kind === "tool" && <details className="agent-technical"><summary>Details</summary><pre>{JSON.stringify(displayToolArguments(data.args), null, 2)}</pre></details>}
-                  </div>
-                </div>;
-              })}
-            </div>
-          </details>}
-          {item.workers?.length > 0 && <div className="agent-workers">{item.workers.map((worker) => <details key={worker.worker_id}>
-            <summary><StatusIcon status={worker.running ? 'running' : worker.stopped ? 'cancelled' : worker.success ? 'completed' : 'failed'} />
-              <span>{worker.label}</span><small>{worker.running ? "running" : worker.stopped ? "stopped" : worker.success ? "done" : "failed"}</small></summary>
-            <AssistantMarkdown>{worker.text || worker.error || "Waiting for report…"}</AssistantMarkdown>
-          </details>)}</div>}
-          {item.text && (item.role === "user"
-            ? <p className="agent-message-text">{item.text}</p>
-            : <AssistantMarkdown>{displayAssistantText(item.text)}</AssistantMarkdown>)}
-          {item.finalPoolId && <FinalPreview pool={plans.find(p => p.id === item.finalPoolId)}
-            dataset={dataset} onOpen={showPool} />}
-          {item.results && <button type="button" className="agent-show-results" disabled={busy}
-            onClick={() => onCompose("Hiển thị lại nhóm ảnh này và giải thích lựa chọn.", { frameIds: item.results.map((row) => row.id) })}>
-            Show {item.results.length} frames in main results ↗</button>}
-        </article>)}
+        {messages.map((item, idx) => {
+          const isLast = idx === messages.length - 1;
+          return <AgentMessage key={item.id} item={item} isLast={isLast}
+            busy={busy && isLast} phase={busy && isLast ? phase : ""} elapsed={busy && isLast ? elapsed : 0}
+            provider={provider} dataset={dataset} plans={plans} showPool={showPool} onCompose={onCompose} />;
+        })}
       </div>
       {error && <footer className="agent-log-footer"><p className="agent-error" role="alert">{error}</p></footer>}
     </section>}

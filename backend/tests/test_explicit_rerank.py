@@ -1,5 +1,6 @@
 """Explicit rerank boundary: no inference during retrieval, preserve the chosen pool."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -32,6 +33,7 @@ class ExplicitRerankTests(unittest.TestCase):
     def client(self, rank):
         app = FastAPI()
         app.include_router(plans.router)
+        app.state.s3_media = object()
 
         def metadata(video, frame):
             if video != "00001" or frame not in ("1", "2"):
@@ -66,7 +68,7 @@ class ExplicitRerankTests(unittest.TestCase):
         ):
             response = client.post(
                 "/api/rerank",
-                json=dict(
+                data={"payload": json.dumps(dict(
                     dataset="v3c",
                     query="red car",
                     top_k=1,
@@ -79,7 +81,7 @@ class ExplicitRerankTests(unittest.TestCase):
                         )
                         for i in [1, 2]
                     ],
-                ),
+                ))},
             )
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["count"], 2)
@@ -102,6 +104,6 @@ class ExplicitRerankTests(unittest.TestCase):
                 ([dict(video_id="00001", frame_id=i) for i in [1, 2]], 502),
             ]:
                 response = client.post(
-                    "/api/rerank", json=dict(query="car", results=rows)
+                    "/api/rerank", data={"payload": json.dumps(dict(query="car", results=rows))}
                 )
                 self.assertEqual(response.status_code, expected, response.text)

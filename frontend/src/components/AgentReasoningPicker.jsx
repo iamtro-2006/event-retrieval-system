@@ -61,7 +61,7 @@ export default function AgentReasoningPicker({ config, disabled }) {
           </button>)}
         </div>
         <p className="agent-effort-description">{config.depth === "deep"
-          ? "Review S3 candidate images with Antigravity and refine the search."
+          ? "Review candidate image grids with Antigravity and pick the best matches."
           : "Run one search batch without visual review."}</p>
         <p className="agent-effort-description">{level?.description || "Uses the model’s default reasoning effort."}</p>
       </> : <>

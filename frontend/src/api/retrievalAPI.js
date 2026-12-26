@@ -45,8 +45,10 @@ function explicitQueryPlan(query) {
   return { clauses, connectors, events: events.filter((event) => event.length) };
 }
 
+const debugSearch = import.meta.env?.VITE_DEBUG_API_RESPONSES === "true";
+
 function logQueryInput(label, requestId, { query, mode, translate, multimodalClauses }) {
-  if (import.meta.env?.VITE_DEBUG_API_RESPONSES === "false") return;
+  if (!debugSearch) return;
   const plan = explicitQueryPlan(query);
   console.groupCollapsed(`[QUERY ${label} ${requestId}] explicit plan`);
   console.log("original_query", query);
@@ -64,12 +66,9 @@ function logQueryInput(label, requestId, { query, mode, translate, multimodalCla
   console.groupEnd();
 }
 
-// Temporary diagnostic trace for the search contract.  Keep this at the API
-// boundary so every POST response can be inspected before normalization and
-// compared with the shape consumed by the UI (frame vs sequence, including
-// ASR).  Disable with VITE_DEBUG_API_RESPONSES=false.
+// Enable with VITE_DEBUG_API_RESPONSES=true to inspect search responses before normalization.
 function logApiResponse(label, requestId, data) {
-  if (import.meta.env?.VITE_DEBUG_API_RESPONSES === "false") return;
+  if (!debugSearch) return;
   const results = Array.isArray(data?.results) ? data.results : [];
   console.groupCollapsed(`[API ${label} ${requestId}] response`);
   console.log("meta", {

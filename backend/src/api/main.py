@@ -195,6 +195,8 @@ async def lifespan(app: FastAPI):
     if config.get("media_source") == "s3":
         from src.api.s3_media import bind_media
         bind_media(app, systems)
+    from src.antigravity_bridge import ensure_agy_server
+    asyncio.create_task(ensure_agy_server(Path(os.environ.get("SEARCH_STATE_ROOT", REPO_ROOT / "data" / "mock-state"))))
     yield
 
     from src.antigravity_bridge import close_idle_sessions

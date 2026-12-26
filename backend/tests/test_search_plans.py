@@ -41,8 +41,20 @@ class SearchPlanTests(unittest.TestCase):
         async def bridge(cwd, tools, message, history, model):
             self.assertEqual([s["name"] for s in tools.active_specs()], ["search"])
             self.assertNotIn("base64", json.dumps(history))
-            args = {"plans": [dict(query="car"), dict(mode="asr", query="driving")]}
-            result = await tools.dispatch("search", args, None)
+            args = {"plans": [
+                dict(query="car"),
+                dict(mode="pipeline", direction="top_down", steps=[
+                    dict(id="speech", action="retrieve", source="asr", queries=["driving"], limit=10),
+                    dict(id="frames", action="map", inputs=["speech"]),
+                    dict(id="selected", action="select", inputs=["frames"], limit=5),
+                ]),
+            ]}
+            import asyncio
+            result, duplicate = await asyncio.gather(
+                tools.dispatch("search", args, None), tools.dispatch("search", args, None),
+                return_exceptions=True)
+            self.assertIsInstance(duplicate, ValueError)
+            self.assertEqual(tools.session["selected_pool_id"], result["pools"][0]["pool_id"])
             self.assertEqual(result["count"], 2)
             self.assertNotIn("results", result["pools"][0])
             with self.assertRaises(ValueError):
@@ -99,30 +111,37 @@ class SearchPlanTests(unittest.TestCase):
             Image.new("RGB", (16, 9)).save(buf, format="PNG")
             yield list(range(len(rows))), [buf.getvalue()] * len(rows)
 
-        async def reviewer(root, tools, *args):
-            self.assertEqual(len(tools.input_images), 3)
-            yield {"type": "delta", "text": "Candidate #72"}
-
-        rows = [dict(video_id="LHE01", frame_id=i) for i in range(72)]
+        rows_a = [dict(video_id="LHE01", frame_id=i) for i in range(72)]
+        rows_b = [dict(video_id="LHE02", frame_id=i) for i in range(72)]
+        rows_c = [dict(video_id="LHE03", frame_id=i) for i in range(10)]
         session = dict(id="test", dataset="lhe", video_ids=None, plans=[
-            dict(id="p", status="completed", results=rows)])
+            dict(id="p", status="completed", results=rows_a),
+            dict(id="p2", status="completed", results=rows_b),
+            dict(id="p3", status="completed", results=rows_c),
+        ])
         tools = plans.RealTools(session, None, None, [])
         tools.media = SimpleNamespace(batches=batches)
         tools.goal, tools.reasoning_effort = "red", "low"
         events = []
         tools.progress_sink = events.append
-        with patch("src.antigravity_bridge.stream_antigravity", reviewer):
-            def review(pages):
-                return asyncio.run(tools.review("overview", dict(pool_id="p", pages=pages), "test"))
-            for invalid in ([1, 1], [4], [0]):
-                with self.assertRaises(ValueError):
-                    review(invalid)
-            result = review([1, 2, 3])
-            self.assertEqual(result["frames"][72]["keyframe_id"], 71)
-            self.assertEqual(result["count"], 72)
-            self.assertIn("72", events[0]["message"])
+        def review(pool_id, pages):
+            return asyncio.run(tools.review("overview", dict(pool_id=pool_id, pages=pages), "test"))
+        for invalid in ([1, 1], [4], [0]):
             with self.assertRaises(ValueError):
-                review([1])
+                review("p", invalid)
+        result = review("p", [1, 2, 3])
+        self.assertEqual(result["frames"][72]["keyframe_id"], 71)
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["sheet_count"], 3)
+        self.assertEqual(len(result["_images"]), 3)
+        self.assertIn("72", events[0]["message"])
+        with self.assertRaisesRegex(ValueError, "already reviewed"):
+            review("p", [1])
+        # Second pool can use remaining 3 sheets (6 total per turn)
+        result2 = review("p2", [1, 2, 3])
+        self.assertEqual(result2["sheet_count"], 3)
+        with self.assertRaisesRegex(ValueError, "At most 6 overview grids per turn"):
+            review("p3", [1])
 
     def test_deep_selection_survives_analysis_and_next_turn(self):
         from src.retrieval.search_scope import pool_frame_keys
@@ -300,6 +319,132 @@ class SearchPlanTests(unittest.TestCase):
             self.assertEqual(second['status'],'completed')
             from src.retrieval.execution_progress import observer
             self.assertIsNone(observer.get())
+
+    def test_deep_search_preview_returns_page1_sheets(self):
+        import asyncio
+        import io
+        from PIL import Image
+
+        def batches(dataset, rows):
+            buf = io.BytesIO()
+            Image.new("RGB", (16, 9), "blue").save(buf, format="PNG")
+            yield list(range(len(rows))), [buf.getvalue()] * len(rows)
+
+        def execute(plan, *args):
+            return ([dict(video_id="00001", keyframe_id=i) for i in range(1, 5)],
+                    [dict(video_id="00001", frame_id=i) for i in range(1, 5)])
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(plans, "ROOT", Path(tmp)):
+            session = dict(id="prev", dataset="v3c", video_ids=None, plans=[], history=[])
+            plans.save(session)
+            tools = plans.RealTools(session, SimpleNamespace(), SimpleNamespace(), [], executor=execute)
+            tools.deep = True
+            tools.media = SimpleNamespace(batches=batches)
+            tools.goal = "blue"
+            result = asyncio.run(tools.search_batch({
+                "plans": [{"label": "A", "query": "a"}, {"label": "B", "query": "b"}],
+                "preview": True,
+            }))
+            self.assertEqual(len(result["_images"]), 2)
+            self.assertEqual(len(result["preview_sheets"]), 2)
+            self.assertEqual(result["preview_sheets"][0]["page"], 1)
+            self.assertEqual(result["preview_sheets"][0]["count"], 4)
+            self.assertIn("frames", result["preview_sheets"][0])
+            self.assertEqual(result["preview_sheets"][0]["frames"][1]["video_id"], "00001")
+            # Page 1 of the previewed pool is already marked reviewed
+            first_pool_id = result["pools"][0]["pool_id"]
+            with self.assertRaisesRegex(ValueError, "already reviewed"):
+                asyncio.run(tools.review("overview", {"pool_id": first_pool_id, "pages": [1]}, "test"))
+
+    def test_deep_allows_five_plans_and_rejects_sixth(self):
+        import asyncio
+        import tempfile
+        from unittest.mock import patch
+
+        def execute(plan, *args):
+            return ([dict(video_id="00001", keyframe_id=1)], [dict(video_id="00001", frame_id=1)])
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(plans, "ROOT", Path(tmp)):
+            session = dict(id="budget5", dataset="v3c", video_ids=None, plans=[], history=[])
+            plans.save(session)
+            tools = plans.RealTools(session, SimpleNamespace(), SimpleNamespace(), [], executor=execute)
+            tools.deep = True
+            r1 = asyncio.run(tools.search_batch({"plans": [{"label": "P1", "query": "a"}, {"label": "P2", "query": "b"}]}))
+            self.assertEqual(len(r1["pools"]), 2)
+            r2 = asyncio.run(tools.search_batch({"plans": [{"label": "P3", "query": "c"}, {"label": "P4", "query": "d"}, {"label": "P5", "query": "e"}]}))
+            self.assertEqual(len(r2["pools"]), 3)
+            with self.assertRaisesRegex(ValueError, "At most 5 plans per user request"):
+                asyncio.run(tools.search_batch({"plans": [{"label": "P6", "query": "f"}]}))
+
+            fast_session = dict(id="fast3", dataset="v3c", video_ids=None, plans=[], history=[])
+            plans.save(fast_session)
+            fast_tools = plans.RealTools(fast_session, SimpleNamespace(), SimpleNamespace(), [], executor=execute)
+            fast_tools.deep = False
+            with self.assertRaisesRegex(ValueError, "At most 3 plans per user request"):
+                asyncio.run(fast_tools.search_batch({"plans": [
+                    {"label": "F1", "query": "a"},
+                    {"label": "F2", "query": "b"},
+                    {"label": "F3", "query": "c"},
+                    {"label": "F4", "query": "d"},
+                ]}))
+
+    def test_overview_multi_pool_targets(self):
+        import asyncio
+        import io
+        from PIL import Image
+
+        def batches(dataset, rows):
+            buf = io.BytesIO()
+            Image.new("RGB", (16, 9), "green").save(buf, format="PNG")
+            yield list(range(len(rows))), [buf.getvalue()] * len(rows)
+
+        rows_a = [dict(video_id="LHE01", frame_id=i) for i in range(40)]
+        rows_b = [dict(video_id="LHE02", frame_id=i) for i in range(10)]
+        session = dict(id="multi", dataset="lhe", video_ids=None, plans=[
+            dict(id="pa", status="completed", results=rows_a),
+            dict(id="pb", status="completed", results=rows_b),
+        ])
+        tools = plans.RealTools(session, None, None, [])
+        tools.media = SimpleNamespace(batches=batches)
+        tools.goal = "green"
+        result = asyncio.run(tools.review("overview", {
+            "targets": [{"pool_id": "pa", "pages": [1, 2]}, {"pool_id": "pb", "pages": [1]}]
+        }, "test"))
+        self.assertEqual(len(result["_images"]), 3)
+        self.assertEqual(len(result["sheets"]), 3)
+        self.assertEqual([s["pool_id"] for s in result["sheets"]], ["pa", "pa", "pb"])
+        self.assertEqual([s["ranks"] for s in result["sheets"]], [[1, 30], [31, 40], [1, 10]])
+        with self.assertRaises(ValueError):
+            plans.Overview(targets=[{"pool_id": "pa", "pages": [1, 2, 3]}, {"pool_id": "pb", "pages": [1]}])
+
+    def test_stop_session_cancels_running_task(self):
+        import asyncio
+
+        async def run_check():
+            with tempfile.TemporaryDirectory() as tmp, patch.object(plans, "ROOT", Path(tmp)):
+                session = {"id": "stop-me", "dataset": "v3c", "video_ids": None, "plans": [], "history": []}
+                plans.save(session)
+                cancelled = False
+                async def long_running():
+                    nonlocal cancelled
+                    try:
+                        await asyncio.sleep(30)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                        raise
+                task = asyncio.create_task(long_running())
+                plans.TASKS["stop-me"] = task
+                await asyncio.sleep(0)
+                try:
+                    resp = await plans.stop_session("stop-me")
+                    self.assertTrue(resp["stopping"])
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                    self.assertTrue(cancelled)
+                finally:
+                    plans.TASKS.pop("stop-me", None)
+
+        asyncio.run(run_check())
 
 
 if __name__ == '__main__':

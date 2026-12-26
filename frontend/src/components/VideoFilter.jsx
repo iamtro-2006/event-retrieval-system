@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { History, Search, ThumbsDown, ThumbsUp, X } from "lucide-react";
-import { getVideoIds } from "../api/retrievalAPI";
+import { History, ThumbsDown, ThumbsUp, X } from "lucide-react";
 
 const VideoFilterContext = createContext(null);
 // Shared by the composer, sidebar and every frame, including modal frames.
@@ -46,51 +45,11 @@ export function VideoFilterProvider({ children }) {
   </VideoFilterContext.Provider>;
 }
 
-export function VideoFilterBar({ dataset = "v3c" }) {
-  const { ids, enabled, setEnabled, add, save, notify, open, setOpen, remove } = useVideoFilter();
-  const [catalog, setCatalog] = useState([]);
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
-  const load = async () => {
-    setLoading(true);
-    setError("");
-    try { const values = await getVideoIds(dataset); setCatalog(values); setLoaded(true); return values; }
-    catch (err) { setError(err.message); return null; }
-    finally { setLoading(false); }
-  };
-  const matches = useMemo(() => catalog.filter((id) => id.toLowerCase().includes(query.trim().toLowerCase())), [catalog, query]);
-  const submit = (event) => {
-    event.preventDefault();
-    const exact = catalog.find((id) => id.toLowerCase() === query.trim().toLowerCase());
-    const id = exact || (matches.length === 1 ? matches[0] : null);
-    if (!id) { notify("Select an exact video ID from the metadata, then press Enter."); return; }
-    add(id); setQuery("");
-  };
-  return <>
-    <div className="video-filter-bar">
-      <form onSubmit={submit}>
-        <Search size={13} />
-        <input aria-label="Search video ID metadata" placeholder="Search video ID…" value={query}
-          onFocus={() => { if (!loaded && !loading) void load(); }}
-          onChange={(event) => setQuery(event.target.value)} list="video-id-options" />
-        <datalist id="video-id-options">{matches.slice(0, 100).map((id) => <option key={id} value={id} />)}</datalist>
-      </form>
-      <button type="button" disabled={loading} onClick={async () => {
-        const values = await load();
-        if (values) { save((current) => [...new Set([...current, ...values])]); notify(`Imported ${values.length} video IDs from metadata.`); }
-      }}>{loading ? "Loading…" : "Import all"}</button>
-      <button type="button" className={enabled ? "is-active" : ""} aria-pressed={enabled}
-        title="Immediately filter visible results by the video ID cache. An empty cache shows all results."
-        onClick={() => setEnabled((value) => !value)}>
-        Filter{ids.length > 0 ? ` (${ids.length})` : ""}
-      </button>
-      <button type="button" onClick={() => save([])} disabled={!ids.length}>Clear all</button>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>Cache ({ids.length})</button>
-      {error && <span role="alert">{error}</span>}
-    </div>
-    {open && <div className="video-cache-backdrop" onClick={() => setOpen(false)}>
+export function VideoFilterBar() {
+  const { ids, open, setOpen, remove } = useVideoFilter();
+  if (!open) return null;
+  return (
+    <div className="video-cache-backdrop" onClick={() => setOpen(false)}>
       <section className="video-cache-panel" role="dialog" aria-modal="true" aria-label="Video ID cache" onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === "Escape") setOpen(false);
@@ -106,8 +65,8 @@ export function VideoFilterBar({ dataset = "v3c" }) {
         <p>The Filter button immediately limits visible results and future searches to cached video IDs. An empty cache shows all videos.</p>
         {!ids.length ? <p>The cache is empty.</p> : <ol>{ids.map((id) => <li key={id}><span>{id}</span><button type="button" onClick={() => remove(id)} aria-label={`Remove ${id}`}><X size={14} /></button></li>)}</ol>}
       </section>
-    </div>}
-  </>;
+    </div>
+  );
 }
 
 export function VideoVotes({ videoId }) {

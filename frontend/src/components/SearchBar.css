@@ -38,7 +38,6 @@
 
 /* Keep the floating composer readable above results. */
 .main-layout.has-results { min-width:0; gap:10px; padding-bottom:0; }
-.main-layout.has-results > .video-filter-bar { flex:0 0 auto; }
 .main-layout.has-results .display-area { flex:1 1 0; height:0 !important; min-height:0; overflow:hidden; }
 .main-layout.has-results .results-header { flex:0 0 auto; }
 .main-layout.has-results .result-body { min-height:0; overflow:hidden; }

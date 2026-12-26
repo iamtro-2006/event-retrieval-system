@@ -1,8 +1,8 @@
 import ResultCard from './ResultCard';
 import VirtualRows from './VirtualRows';
 
-export default function VirtualResultGrid({ results, columns = 2, selectedId, focusIndex, revision, scrollRef, ...actions }) {
-  return <VirtualRows scrollRef={scrollRef} count={Math.ceil(results.length / columns)} revision={revision}
+export default function VirtualResultGrid({ results, columns = 2, selectedId, focusIndex, revision, scrollRef, scrollElement, ...actions }) {
+  return <VirtualRows scrollRef={scrollRef} scrollElement={scrollElement} count={Math.ceil(results.length / columns)} revision={revision}
     focusIndex={focusIndex >= 0 ? Math.floor(focusIndex / columns) : undefined}
     className="virtual-result-grid" renderRow={row => <div className="virtual-result-row"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>

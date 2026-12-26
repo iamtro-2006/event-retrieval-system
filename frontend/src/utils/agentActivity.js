@@ -1,4 +1,7 @@
-const SOURCES = { visual: 'visuals', asr: 'speech', ocr: 'on-screen text', object: 'objects', context: 'context' };
+const SOURCES = {
+  visual: 'visuals', asr: 'speech', ocr: 'on-screen text', object: 'objects', context: 'context',
+  temporal: 'ordered events', hierarchical: 'frames and speech', caption: 'captions', color: 'colors',
+};
 
 export function assistantText(previous, event) {
   return event.replace ? event.text : previous + event.text;
@@ -38,6 +41,7 @@ export function planStatus(status) {
 export function phaseTitle(message) {
   const text = String(message || '');
   if (text.startsWith('Đang ')) return text;
+  if (text.startsWith('Visual review requires')) return 'Không có nguồn ảnh để xem, chỉ chạy tìm kiếm';
   if (/connect|prepar|start/i.test(text)) return 'Processing request';
   if (/complet|done/i.test(text)) return 'Completed';
   if (/stop|cancel/i.test(text)) return 'Stopped';

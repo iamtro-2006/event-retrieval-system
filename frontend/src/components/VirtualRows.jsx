@@ -3,13 +3,13 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 
 // Measure complete rows, including wrapped captions, instead of clipping them
 // to an assumed thumbnail height. Only nearby rows own images and card actions.
-export default function VirtualRows({ scrollRef, count, renderRow, className = '', estimateSize = 240, focusIndex, revision, getItemKey }) {
+export default function VirtualRows({ scrollRef, scrollElement, count, renderRow, className = '', estimateSize = 240, focusIndex, revision, getItemKey }) {
   'use no memo';
   const localViewport = useRef(null);
   const viewport = scrollRef ?? localViewport;
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
-    count, getScrollElement: () => viewport.current,
+    count, getScrollElement: () => scrollElement ?? viewport.current,
     estimateSize: () => estimateSize, getItemKey,
     overscan: 2, gap: 8,
   });

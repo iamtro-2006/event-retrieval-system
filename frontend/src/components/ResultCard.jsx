@@ -5,6 +5,11 @@ import { memo, useCallback } from "react";
 import { Play, Send, Search, Images, ListPlus } from "lucide-react";
 import { VideoVotes } from "./VideoFilter";
 import HighlightedSnippet from "./HighlightedSnippet";
+import { PRIORITY_IMAGES } from "../searchDefaults.js";
+
+function onImgLoad(e) {
+  e.currentTarget.classList.add("loaded");
+}
 
 const ResultCard = memo(function ResultCard({
   result,
@@ -54,11 +59,6 @@ const ResultCard = memo(function ResultCard({
     onSurroundingImages?.(result);
   }, [onSurroundingImages, result]);
 
-  // Image lazy-load fade
-  function onImgLoad(e) {
-    e.currentTarget.classList.add("loaded");
-  }
-
   return (
     <article
       className={`result-card${selected ? " selected" : ""}`}
@@ -69,7 +69,8 @@ const ResultCard = memo(function ResultCard({
         <KeyframeImage
           src={result.image_url}
           alt={label}
-          loading="lazy"
+          loading={index < PRIORITY_IMAGES ? "eager" : "lazy"}
+          fetchPriority={index < PRIORITY_IMAGES ? "high" : "auto"}
           decoding="async"
           onLoad={onImgLoad}
         />

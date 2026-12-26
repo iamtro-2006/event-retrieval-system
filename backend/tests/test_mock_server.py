@@ -16,6 +16,11 @@ from src import antigravity_bridge
 from src.mock_workers import stream_parallel
 
 
+def setUpModule():
+    unittest.enterModuleContext(patch.object(mock_server, 'S3_MODE', False))
+    unittest.enterModuleContext(patch.dict('os.environ', MOCK_VIDEO_IDS='', MOCK_DATASETS='v3c,lhe'))
+
+
 class MockServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

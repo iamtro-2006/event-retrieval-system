@@ -345,6 +345,11 @@ class AgentAnswerTests(unittest.TestCase):
                 encoding='utf-8',
             )
             fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+            if os.name == 'nt':
+                import sys
+                wrapper = Path(tmp) / 'fake_agy.cmd'
+                wrapper.write_text(f'@"{sys.executable}" -X utf8 "{fake}" %*\n', encoding='utf-8')
+                fake = wrapper
 
             async def collect():
                 tools = SimpleNamespace(dataset='v3c', video_ids=None, known_ids=set(), specs=lambda: [])

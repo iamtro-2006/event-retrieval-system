@@ -1,5 +1,12 @@
 const finished = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 
+export function previewPool(plans, previous) {
+  const final = plans.findLast(plan => plan.final && plan.status === 'completed');
+  if (final?.results?.length) return final;
+  if (previous?.results?.length) return previous;
+  return plans.find(plan => plan.status === 'completed' && plan.results?.length) || final || previous || null;
+}
+
 // Late polling/registration snapshots must not hide a pool already streamed.
 export function mergePlans(current, updates) {
   const plans = new Map(current.map(plan => [plan.id, plan]));

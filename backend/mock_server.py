@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.antigravity_bridge import antigravity_status, stream_antigravity
+from src.antigravity_bridge import antigravity_status, ensure_agy_server, stream_antigravity
 from src.mock_tools import DATASETS, MODEL, MODES, MockCatalog, MockTools
 from src.mock_workers import stream_parallel
 from src.api.legacy.video_keyframes import build_video_keyframes
@@ -63,6 +63,7 @@ async def lifespan(app):
     app.state.sessions = {}
     app.state.agent_slots = asyncio.Semaphore(2)
     app.state.worker_slots = asyncio.Semaphore(3)
+    asyncio.create_task(ensure_agy_server(STATE_ROOT))
     try:
         yield
     finally:

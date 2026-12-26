@@ -13,7 +13,7 @@
 .agent-dataset { padding:2px 5px; border-radius:4px; background:var(--agent-tile); color:var(--text-secondary); font-size:9px; letter-spacing:.04em; }
 .agent-header button { display:grid; place-items:center; flex-shrink:0; width:30px; height:30px; border:0; border-radius:50%; background:transparent; color:var(--text-secondary); cursor:pointer; }
 .agent-header button:hover { background:var(--bg-hover); color:var(--text-primary); }
-.agent-history { flex-shrink:0; margin:0 2px 8px; padding:0 0 8px; }
+.agent-history { flex-shrink:0; margin:0 2px 8px; padding:0 0 8px; border-bottom:1px solid var(--border-subtle); }
 .agent-history-heading { width:100%; display:flex; align-items:center; gap:7px; padding:8px 6px; border:0; background:transparent; color:var(--text-secondary); font:inherit; font-size:11px; font-weight:600; text-align:left; cursor:pointer; }
 .agent-history-heading > svg { flex-shrink:0; transition:transform .16s ease; color:var(--text-muted); }
 .agent-history-heading > svg.is-expanded { transform:rotate(90deg); }
@@ -23,7 +23,7 @@
 .agent-pool-progress { margin:0 8px 9px; color:var(--text-muted); font-size:10px; line-height:1.5; overflow-wrap:anywhere; }
 .agent-follow-pools { border:0; background:transparent; color:var(--accent-text); padding:5px 0; font-size:10px; cursor:pointer; }
 .agent-pool-list { display:flex; flex-direction:column; gap:5px; max-height:min(190px,23dvh); overflow:auto; padding:2px; overscroll-behavior:contain; }
-.agent-pool-list button { width:100%; border:1px solid transparent; border-radius:13px; background:var(--agent-tile); color:var(--text-secondary); display:flex; align-items:center; gap:9px; text-align:left; padding:11px 9px; font-size:11px; cursor:pointer; transition:background .16s ease,border-color .16s ease; }
+.agent-pool-list button { flex-shrink:0; width:100%; border:1px solid transparent; border-radius:13px; background:var(--agent-tile); color:var(--text-secondary); display:flex; align-items:center; gap:9px; text-align:left; padding:11px 9px; font-size:11px; cursor:pointer; transition:background .16s ease,border-color .16s ease; }
 .agent-pool-list button:hover { color:var(--text-primary); background:var(--agent-tile-hover); }
 .agent-pool-list button.is-selected { color:var(--agent-on-selected); background:var(--agent-selected); border-color:color-mix(in srgb,var(--agent-running) 28%,transparent); }
 .agent-pool-symbol { display:grid; place-items:center; flex:0 0 26px; color:var(--agent-running); }

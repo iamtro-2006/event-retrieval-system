@@ -17,7 +17,8 @@ from src.mock_tools import MODEL
 from src.retrieval.hierarchical import HierarchicalSearch, weighted_scores
 from src.retrieval.plan_search import search_plan
 from src.retrieval.objects import location_score, matching_groups, matching_instances
-from src.retrieval.retriever.common.candidate_filter import frame_allowed
+from src.retrieval.retriever.common.candidate_filter import frame_allowed, with_video_filter
+from src.retrieval.retriever.common.query_parser import parse_explicit_query
 from src.retrieval.search_scope import completed_pool, resolve_scope
 
 
@@ -149,7 +150,10 @@ class MockSemantic:
         return self.system.orchestrator.mapped_search.frame((video, int(frame)))
 
     def similarity_search_by_frame(self, video, frame, top_k, model_key=None):
-        return self.multi_query_search([f'{video}:{frame}'], top_k)
+        identity = (str(video), int(frame))
+        if identity not in self.system.rows:
+            raise ValueError("Unknown reference frame")
+        return self.multi_query_search([identity], top_k)
 
 
 class MockOCR:
@@ -212,11 +216,44 @@ class MockPlanSystem:
         return self.orchestrator.semantic_search.multi_query_search([text], top_k, query_embeddings=(text, image_paths))
 
     def run_search(self, query, mode, top_k, **kwargs):
-        # Temporal UI fixtures retain sequence-card shape; timing/order are not verified.
-        df = self.orchestrator.semantic_search.multi_query_search([query], top_k)
-        if mode == 'temporal' and len(df):
-            df['matched_sequence'] = [[dict(row)] for row in df.to_dict('records')]
-        return df, None
+        if mode != 'temporal':
+            return self.orchestrator.semantic_search.multi_query_search([query], top_k), None
+        events, _ = parse_explicit_query(query)
+        if not events:
+            raise ValueError("Missing temporal events")
+        limit = kwargs.get('duration_limit', -1)
+        groups = {}
+        for identity, row in self.rows.items():
+            if frame_allowed(*identity):
+                groups.setdefault(identity[0], []).append(row)
+        # Synthetic windows exercise ordering and duration, not real temporal relevance.
+        matches = []
+        event_vectors = [[vector(text) for text in event] for event in events]
+        paths = kwargs.get('image_paths') or []
+        targets = kwargs.get('image_event_indices') or [0] * len(paths)
+        if len(targets) != len(paths) or any(i < 0 or i >= len(events) for i in targets):
+            raise ValueError('image_event_indices must assign each image to an existing temporal event')
+        for path, target in zip(paths, targets):
+            event_vectors[target].append(vector(hashlib.sha256(Path(path).read_bytes()).hexdigest()))
+        queries = [np.mean(parts, axis=0) for parts in event_vectors]
+        for rows in groups.values():
+            rows.sort(key=lambda r: (r['timestamp_sec'], r['keyframe_id']))
+            features = [vector(key(row)) for row in rows]
+            for start in range(len(rows) - len(events) + 1):
+                window = rows[start:start + len(events)]
+                times = [row['timestamp_sec'] for row in window]
+                if any(a >= b for a, b in zip(times, times[1:])):
+                    continue
+                if limit >= 0 and times[-1] - times[0] > limit:
+                    continue
+                score = float(np.mean([q @ features[start+i] for i, q in enumerate(queries)]))
+                sequence = [dict(row, sub_query_idx=i, sub_query=' AND '.join(events[i]))
+                            for i, row in enumerate(window)]
+                matches.append(dict(window[0], matched_sequence=sequence, score=score,
+                                    retrieval_score=score, temporal_start_time=times[0],
+                                    temporal_end_time=times[-1]))
+        matches.sort(key=lambda r: -r['score'])
+        return pd.DataFrame(matches[:top_k]), None
 
     def rerank_results(self, query, df, image_paths=None):
         if getattr(self.catalog, "s3", False):
@@ -230,12 +267,22 @@ def execute_mock_plan(plan, system, paths, video_ids=None, session=None, image_p
     scope = resolve_scope(plan, session, video_ids)
     if plan.parent_pool_id and not image_paths:
         image_paths = completed_pool(session, plan.parent_pool_id).get('image_paths', [])
-    df = search_plan(plan, system, paths, scope, session, image_paths)
+    if plan.mode == 'temporal' and image_paths and not scope.empty:
+        # The production image path requires the FAISS index. Keep synthetic scoring scoped.
+        df, _ = with_video_filter(
+            scope.videos, system.run_search, plan.query, plan.mode, plan.top_k,
+            duration_limit=plan.duration_limit, image_paths=image_paths,
+            image_event_indices=plan.image_event_indices,
+        )
+    else:
+        df = search_plan(plan, system, paths, scope, session, image_paths)
     plan._execution_trace = df.attrs.get('step_trace', [])
     records = json.loads(df.to_json(orient='records'))
     results = deepcopy(records)
     for result in results:
         result.pop('keyframe_path', None)
+        for frame in result.get('matched_sequence', []):
+            frame.pop('keyframe_path', None)
         conditions = plan.object_conditions or result.get('matched_object_conditions') or []
         doc = system.objects.documents.get(key(result))
         if conditions and doc:

@@ -1,4 +1,4 @@
-"""Bounded application-owned workers. Each real worker owns a Codex process.
+"""Bounded application-owned workers. Each real worker owns an Antigravity process.
 
 No recursive delegation: inspection workers get image inputs, task workers get
 only retrieval tools. Closing this generator cancels and joins every child.

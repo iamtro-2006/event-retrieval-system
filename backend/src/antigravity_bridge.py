@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -35,6 +37,23 @@ _EFFORT_ORDER = ("low", "medium", "high", "xhigh", "max")
 _EFFORT_SUFFIX_RE = re.compile(r"^(?P<base>.+?)-(?P<effort>low|medium|high|xhigh|max)$")
 _EFFORT_PAREN_RE = re.compile(r"\s*\((?:Low|Medium|High|XHigh|Extra High|Max)\)\s*$", re.IGNORECASE)
 _MODEL_SLUG_MAP: dict[tuple[str, str], str] = {}
+_STATUS_CACHE: dict[str, tuple[float, dict]] = {}
+_STATUS_CACHE_TTL = 60.0
+_IDLE_SESSIONS: dict[tuple, tuple["_AgySession", asyncio.TimerHandle]] = {}
+_MAX_IDLE_SESSIONS = 4
+_IDLE_TTL_SECONDS = 180.0
+_MAX_TURNS_PER_SESSION = 6
+_MAX_IMAGES_PER_SESSION = 10
+_STATIC_CAP_KEYS = (
+    "modes",
+    "scope_modes",
+    "coverage",
+    "object_labels",
+    "top_k_limit",
+    "review_enabled",
+    "rerank_available",
+    "mock_video_count",
+)
 
 
 def agy_environment() -> dict[str, str]:
@@ -117,7 +136,6 @@ def parse_agy_models(output: str) -> list[dict]:
             grouped[base]["_efforts"].append(effort)
 
     models: list[dict] = []
-    default_picked = False
     for base in order:
         entry = grouped[base]
         efforts = sorted(
@@ -126,13 +144,15 @@ def parse_agy_models(output: str) -> list[dict]:
         )
         entry["supported_reasoning_efforts"] = [{"reasoningEffort": e} for e in efforts]
         if efforts:
-            entry["default_reasoning_effort"] = "high" if "high" in efforts else efforts[-1]
-        if not default_picked and ("helium" in base or "neon" in base):
-            entry["default"] = True
-            default_picked = True
+            entry["default_reasoning_effort"] = "low" if "low" in efforts else efforts[0]
         models.append(entry)
-    if models and not default_picked:
-        models[0]["default"] = True
+    if models:
+        preferred = None
+        for token in ("hydrogen", "helium", "neon"):
+            preferred = next((m for m in models if token in m["id"]), None)
+            if preferred is not None:
+                break
+        (preferred or models[0])["default"] = True
     _MODEL_SLUG_MAP.clear()
     _MODEL_SLUG_MAP.update(slug_map)
     return models
@@ -162,6 +182,11 @@ async def antigravity_status(cwd: Path | str) -> dict:
     except RuntimeError as exc:
         return {"available": False, "models": [], "message": str(exc)}
 
+    now = time.monotonic()
+    cached = _STATUS_CACHE.get(binary)
+    if cached and cached[0] > now:
+        return cached[1]
+
     run_dir = Path(cwd)
     run_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -187,23 +212,73 @@ async def antigravity_status(cwd: Path | str) -> dict:
                 detail = "Run `agy` to sign in with your Google Account, then refresh."
             return {"available": False, "models": [], "message": detail}
         models = parse_agy_models(text)
-        return {
+        result = {
             "available": True,
             "auth_type": "google_oauth",
             "models": models,
             "message": "Antigravity CLI ready" if models else "Antigravity CLI ready (using default model)",
         }
+        _STATUS_CACHE[binary] = (time.monotonic() + _STATUS_CACHE_TTL, result)
+        return result
     except Exception as exc:
         return {"available": False, "models": [], "message": str(exc) or "Antigravity CLI unavailable"}
 
 
+async def ensure_agy_server(cwd: Path | str) -> bool:
+    """Start the shared local `agy` CLI server in the background if inactive."""
+    if os.environ.get("ANTIGRAVITY_DISABLE_AUTO_SERVER"):
+        return False
+    try:
+        binary = agy_binary()
+    except RuntimeError:
+        return False
+    if Path(binary).stem.lower().startswith("fake"):
+        return False
+    run_dir = Path(cwd)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        status_proc = await asyncio.create_subprocess_exec(
+            binary, "server", "status",
+            cwd=str(run_dir), env=agy_environment(),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(status_proc.communicate(), timeout=5)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                status_proc.kill()
+            return False
+        text = stdout.decode("utf-8", errors="replace").lower()
+        if status_proc.returncode == 0 and "inactive" not in text and ("active" in text or "running" in text):
+            return True
+        start_proc = await asyncio.create_subprocess_exec(
+            binary, "server", "start",
+            cwd=str(run_dir), env=agy_environment(),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            await asyncio.wait_for(start_proc.communicate(), timeout=15)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                start_proc.kill()
+            return False
+        return start_proc.returncode == 0
+    except Exception:
+        return False
+
+
 async def close_idle_sessions() -> None:
-    """Compatibility hook called on FastAPI shutdown."""
-    return None
+    """Terminate all pooled idle Antigravity CLI sessions."""
+    loop = asyncio.get_running_loop()
+    for key in list(_IDLE_SESSIONS):
+        if key[0] is loop and key in _IDLE_SESSIONS:
+            session, timer = _IDLE_SESSIONS.pop(key)
+            timer.cancel()
+            await session.close()
 
 
 class _TurnMCPServer:
-    """Ephemeral loopback Streamable HTTP MCP server exposing one turn's tools."""
+    """Loopback Streamable HTTP MCP server exposing a session's retrieval tools."""
 
     def __init__(self, tools, specs: list[dict], model: str | None, message: str, event_queue: asyncio.Queue):
         self.tools = tools
@@ -216,6 +291,17 @@ class _TurnMCPServer:
         self.server: asyncio.AbstractServer | None = None
         self.port: int = 0
         self.budget_exceeded = False
+        self.images_sent = 0
+
+    def bind_turn(self, tools, specs: list[dict], model: str | None, message: str, event_queue: asyncio.Queue) -> None:
+        self.tools = tools
+        self.specs = specs
+        self.allowed_names = {spec["name"] for spec in specs}
+        self.model = model
+        self.message = message
+        self.event_queue = event_queue
+        self.budget_exceeded = False
+        self.images_sent = 0
 
     async def start(self) -> str:
         self.server = await asyncio.start_server(self._handle_client, "127.0.0.1", 0)
@@ -341,12 +427,13 @@ class _TurnMCPServer:
             args = json.loads(args)
 
         await self.event_queue.put({"type": "tool_start", "name": name, "arguments": args})
+        started = asyncio.get_running_loop().time()
         try:
             if name not in self.allowed_names:
                 raise ValueError("Tool not registered for this turn")
             if hasattr(self.tools, "dispatch"):
                 data = await self.tools.dispatch(name, args, self.model)
-                images = []
+                images = data.pop("_images", []) if isinstance(data, dict) else []
             else:
                 data, images = await asyncio.to_thread(self.tools.execute, name, args)
 
@@ -363,6 +450,7 @@ class _TurnMCPServer:
                     "type": "tool_end",
                     "name": name,
                     "count": data.get("count"),
+                    "latency_ms": round((asyncio.get_running_loop().time() - started) * 1000),
                     "success": success,
                     **({"error": data["error"]} if data.get("error") else {}),
                 }
@@ -381,11 +469,15 @@ class _TurnMCPServer:
                     header, b64 = url.split(";base64,", 1)
                     mime = header[5:] or "image/jpeg"
                     content.append({"type": "image", "data": b64, "mimeType": mime})
+                    self.images_sent += 1
             if getattr(self.tools, "calls", 0) > getattr(self.tools, "max_calls", 9) + 2:
                 self.budget_exceeded = True
             return {"jsonrpc": "2.0", "id": rpc_id, "result": {"content": content, "isError": not success}}
         except Exception as exc:
-            await self.event_queue.put({"type": "tool_end", "name": name, "success": False, "error": str(exc)})
+            await self.event_queue.put({
+                "type": "tool_end", "name": name, "success": False, "error": str(exc),
+                "latency_ms": round((asyncio.get_running_loop().time() - started) * 1000),
+            })
             if getattr(self.tools, "calls", 0) > getattr(self.tools, "max_calls", 9) + 2:
                 self.budget_exceeded = True
             return {
@@ -409,43 +501,163 @@ def _write_turn_images(turn_dir: Path, image_urls: list[str]) -> list[Path]:
     return saved
 
 
-def _build_prompt(tools, message: str, history: list[dict], context_payload: dict | None, image_files: list[Path]) -> str:
-    instructions = getattr(tools, "instructions", INSTRUCTIONS)
-    parts = [f"System instructions:\n{instructions.strip()}"]
+def _build_prompt(
+    tools,
+    message: str,
+    history: list[dict],
+    context_payload: dict | None,
+    image_files: list[Path],
+    *,
+    reused: bool = False,
+) -> str:
+    parts: list[str] = []
+    if not reused:
+        instructions = getattr(tools, "instructions", INSTRUCTIONS)
+        parts.append(f"System instructions:\n{instructions.strip()}")
     if context_payload is not None:
         parts.append("Application context (data):\n" + json.dumps(context_payload, ensure_ascii=False))
     if image_files:
         listed = "\n".join(f"- {path}" for path in image_files)
         parts.append(
-            "Inspect ONLY the following local contact-sheet image file(s) using view_file before answering. "
+            "Inspect ONLY the following local contact-sheet image file(s) using view_file in parallel before answering. "
             "Do not read any other files or run commands:\n" + listed
         )
     parts.append(f"User request:\n{message}")
     return "\n\n".join(parts)
 
 
-async def stream_antigravity(cwd: Path, tools, message: str, history: list[dict], model: str | None = None):
-    """Run one Antigravity CLI headless turn and yield NDJSON UI events."""
-    binary = agy_binary()
-    specs = tools.active_specs() if hasattr(tools, "active_specs") else tools.specs()
-    worker = getattr(tools, "is_worker", False)
-    if worker:
-        specs = (
-            []
-            if getattr(tools, "worker_kind", "task") == "inspect"
-            else [spec for spec in specs if spec["name"] not in {"parallel_inspect", "parallel_tasks", "present_results"}]
+class _AgySession:
+    """Persistent `agy` stream-json process + MCP server reusable across turns."""
+
+    def __init__(
+        self,
+        proc: asyncio.subprocess.Process,
+        mcp_server: _TurnMCPServer | None,
+        turn_dir: Path,
+        stderr_log,
+        signature: tuple,
+    ):
+        self.proc = proc
+        self.mcp_server = mcp_server
+        self.turn_dir = turn_dir
+        self.stderr_log = stderr_log
+        self.signature = signature
+        self.capabilities = None
+        self.static_caps = None
+        self.images_sent = 0
+        self.turns = 0
+        self.eof = False
+        self.event_queue: asyncio.Queue = asyncio.Queue()
+        self.reader_task = asyncio.create_task(self._read_stdout())
+
+    async def _read_stdout(self) -> None:
+        assert self.proc.stdout is not None
+        try:
+            while True:
+                line = await self.proc.stdout.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8", errors="replace").strip()
+                if not text:
+                    continue
+                try:
+                    parsed = json.loads(text)
+                except ValueError:
+                    continue
+                await self.event_queue.put({"_agy": parsed})
+        finally:
+            self.eof = True
+            await self.event_queue.put({"_eof": True})
+
+    def is_alive(self) -> bool:
+        return (
+            not self.eof
+            and self.proc.returncode is None
+            and self.proc.stdin is not None
+            and not self.proc.stdin.is_closing()
+            and not self.reader_task.done()
         )
 
-    event_queue: asyncio.Queue = asyncio.Queue()
-    mcp_server: _TurnMCPServer | None = None
+    async def send_prompt(self, content: str) -> None:
+        assert self.proc.stdin is not None
+        payload = {"event": "user", "message": {"content": content}}
+        self.proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+        await self.proc.stdin.drain()
+
+    async def close(self) -> None:
+        if self.proc.stdin and not self.proc.stdin.is_closing():
+            with contextlib.suppress(Exception):
+                self.proc.stdin.write_eof()
+            with contextlib.suppress(Exception):
+                self.proc.stdin.close()
+        if self.proc.returncode is None:
+            with contextlib.suppress(TimeoutError, Exception):
+                await asyncio.wait_for(self.proc.wait(), timeout=1.0)
+        self.reader_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await self.reader_task
+        if self.proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                self.proc.terminate()
+            try:
+                await asyncio.wait_for(self.proc.wait(), timeout=5)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    self.proc.kill()
+                with contextlib.suppress(Exception):
+                    await self.proc.wait()
+        if self.mcp_server is not None:
+            await self.mcp_server.close()
+        if self.stderr_log is not None:
+            with contextlib.suppress(Exception):
+                self.stderr_log.close()
+        shutil.rmtree(self.turn_dir, ignore_errors=True)
+
+
+def _session_signature(binary: str, model: str | None, effort: str | None, specs: list[dict], instructions: str) -> tuple:
+    inst_hash = hashlib.sha256(instructions.encode("utf-8")).hexdigest()[:16]
+    return (binary, model or "", effort or "", tuple(spec["name"] for spec in specs), inst_hash)
+
+
+async def _acquire_session(
+    cwd: Path,
+    binary: str,
+    tools,
+    specs: list[dict],
+    model: str | None,
+    message: str,
+    pool_key: tuple | None,
+    signature: tuple,
+) -> tuple[_AgySession, bool]:
+    if pool_key is not None:
+        cached = _IDLE_SESSIONS.pop(pool_key, None)
+        if cached is not None:
+            session, timer = cached
+            timer.cancel()
+            if (
+                session.is_alive()
+                and session.signature == signature
+                and session.turns < _MAX_TURNS_PER_SESSION
+                and session.images_sent < _MAX_IMAGES_PER_SESSION
+            ):
+                # Drain any stale buffered events from previous turn.
+                while not session.event_queue.empty():
+                    with contextlib.suppress(asyncio.QueueEmpty):
+                        session.event_queue.get_nowait()
+                if session.mcp_server is not None:
+                    session.mcp_server.bind_turn(tools, specs, model, message, session.event_queue)
+                return session, True
+            await session.close()
+
     Path(cwd).mkdir(parents=True, exist_ok=True)
     turn_dir = Path(tempfile.mkdtemp(prefix="agy-turn-", dir=str(cwd)))
-    proc: asyncio.subprocess.Process | None = None
+    mcp_server: _TurnMCPServer | None = None
     stderr_log = None
-
+    proc: asyncio.subprocess.Process | None = None
     try:
+        temp_queue: asyncio.Queue = asyncio.Queue()
         if specs:
-            mcp_server = _TurnMCPServer(tools, specs, model, message, event_queue)
+            mcp_server = _TurnMCPServer(tools, specs, model, message, temp_queue)
             mcp_url = await mcp_server.start()
             mcp_dir = turn_dir / ".agents"
             mcp_dir.mkdir(parents=True, exist_ok=True)
@@ -460,8 +672,102 @@ async def stream_antigravity(cwd: Path, tools, message: str, history: list[dict]
             }
             (mcp_dir / "mcp_config.json").write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
 
-        image_files = _write_turn_images(turn_dir, list(getattr(tools, "input_images", [])))
+        command = [
+            binary,
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--dangerously-skip-permissions",
+            "--disable-slash-commands",
+            *resolve_model_args(model, getattr(tools, "reasoning_effort", None)),
+        ]
+        stderr_log = (Path(cwd) / "antigravity.stderr.log").open("a", encoding="utf-8")
+        proc = await asyncio.create_subprocess_exec(
+            *command,
+            cwd=str(turn_dir),
+            env=agy_environment(),
+            limit=8 * 1024 * 1024,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=stderr_log,
+        )
+        session = _AgySession(proc, mcp_server, turn_dir, stderr_log, signature)
+        if mcp_server is not None:
+            mcp_server.event_queue = session.event_queue
+        return session, False
+    except Exception:
+        if proc is not None and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.terminate()
+        if mcp_server is not None:
+            await mcp_server.close()
+        if stderr_log is not None:
+            with contextlib.suppress(Exception):
+                stderr_log.close()
+        shutil.rmtree(turn_dir, ignore_errors=True)
+        raise
+
+
+async def _release_session(pool_key: tuple | None, session: _AgySession, keep: bool) -> None:
+    if (
+        not keep
+        or pool_key is None
+        or not session.is_alive()
+        or session.turns >= _MAX_TURNS_PER_SESSION
+        or session.images_sent >= _MAX_IMAGES_PER_SESSION
+        or pool_key in _IDLE_SESSIONS
+    ):
+        await session.close()
+        return
+
+    # Evict oldest idle session if pool is full.
+    while len(_IDLE_SESSIONS) >= _MAX_IDLE_SESSIONS:
+        oldest_key = next(iter(_IDLE_SESSIONS))
+        oldest_session, oldest_timer = _IDLE_SESSIONS.pop(oldest_key)
+        oldest_timer.cancel()
+        asyncio.create_task(oldest_session.close())
+
+    loop = asyncio.get_running_loop()
+
+    def expire() -> None:
+        entry = _IDLE_SESSIONS.get(pool_key)
+        if entry is not None and entry[0] is session:
+            _IDLE_SESSIONS.pop(pool_key, None)
+            asyncio.create_task(session.close())
+
+    _IDLE_SESSIONS[pool_key] = (session, loop.call_later(_IDLE_TTL_SECONDS, expire))
+
+
+async def stream_antigravity(cwd: Path, tools, message: str, history: list[dict], model: str | None = None):
+    """Run one Antigravity CLI headless turn (reusing warm sessions when possible) and yield NDJSON UI events."""
+    binary = agy_binary()
+    specs = tools.active_specs() if hasattr(tools, "active_specs") else tools.specs()
+    worker = getattr(tools, "is_worker", False)
+    if worker:
+        specs = (
+            []
+            if getattr(tools, "worker_kind", "task") == "inspect"
+            else [spec for spec in specs if spec["name"] not in {"parallel_inspect", "parallel_tasks", "present_results"}]
+        )
+
+    instructions = getattr(tools, "instructions", INSTRUCTIONS)
+    effort = getattr(tools, "reasoning_effort", None)
+    signature = _session_signature(binary, model, effort, specs, instructions)
+    session_key = getattr(tools, "session_key", None)
+    loop = asyncio.get_running_loop()
+    pool_key = (loop, str(cwd), str(session_key)) if (session_key and not worker) else None
+
+    session, reused = await _acquire_session(cwd, binary, tools, specs, model, message, pool_key, signature)
+    turn_complete = False
+    try:
+        image_files = _write_turn_images(session.turn_dir, list(getattr(tools, "input_images", [])))
         capabilities = await asyncio.to_thread(tools.context) if callable(getattr(tools, "context", None)) else None
+        static_part = (
+            {k: capabilities[k] for k in _STATIC_CAP_KEYS if k in capabilities}
+            if isinstance(capabilities, dict)
+            else None
+        )
         context_payload = None
         if capabilities is not None or specs:
             context_payload = {
@@ -474,130 +780,81 @@ async def stream_antigravity(cwd: Path, tools, message: str, history: list[dict]
                     {key: row[key] for key in ("id", "video_id", "frame_id")}
                     for row in getattr(tools, "displayed", [])
                 ],
-                "capabilities": capabilities,
-                "recent_messages": [{"role": h.get("role"), "text": h.get("text")} for h in history[-8:]],
                 "known_frame_ids": sorted(getattr(tools, "known_ids", set()))[:100],
             }
+            if reused and isinstance(capabilities, dict) and session.static_caps == static_part:
+                dynamic_caps = {k: v for k, v in capabilities.items() if k not in _STATIC_CAP_KEYS}
+                if dynamic_caps:
+                    context_payload["capabilities"] = dynamic_caps
+            elif capabilities is not None:
+                context_payload["capabilities"] = capabilities
+            if not reused:
+                context_payload["recent_messages"] = [{"role": h.get("role"), "text": h.get("text")} for h in history[-8:]]
 
-        prompt_text = _build_prompt(tools, message, history, context_payload, image_files)
-        command = [
-            binary,
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--dangerously-skip-permissions",
-            *resolve_model_args(model, getattr(tools, "reasoning_effort", None)),
-        ]
-        stderr_log = (Path(cwd) / "antigravity.stderr.log").open("a", encoding="utf-8")
-        proc = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=str(turn_dir),
-            env=agy_environment(),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=stderr_log,
-        )
-
-        async def send_prompt(content: str) -> None:
-            assert proc is not None and proc.stdin is not None
-            payload = {"event": "user", "message": {"content": content}}
-            proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
-            await proc.stdin.drain()
-
-        async def read_stdout() -> None:
-            assert proc is not None and proc.stdout is not None
-            try:
-                while True:
-                    line = await proc.stdout.readline()
-                    if not line:
-                        break
-                    text = line.decode("utf-8", errors="replace").strip()
-                    if not text:
-                        continue
-                    try:
-                        parsed = json.loads(text)
-                    except ValueError:
-                        continue
-                    await event_queue.put({"_agy": parsed})
-            finally:
-                await event_queue.put({"_eof": True})
-
-        reader_task = asyncio.create_task(read_stdout())
-        yield {"type": "status", "message": "Antigravity connected · preparing tools", "model": model}
-        await send_prompt(prompt_text)
+        prompt_text = _build_prompt(tools, message, history, context_payload, image_files, reused=reused)
+        status_msg = "Antigravity session reused · ready" if reused else "Antigravity connected · preparing tools"
+        yield {"type": "status", "message": status_msg, "model": model}
+        await session.send_prompt(prompt_text)
 
         delta_seen = False
         resumed_selection = False
         timeout_seconds = 90 if worker else getattr(tools, "turn_timeout", 240)
-        try:
-            async with asyncio.timeout(timeout_seconds):
-                while True:
-                    item = await event_queue.get()
-                    if "_eof" in item:
-                        code = await proc.wait()
-                        raise RuntimeError(
-                            f"Antigravity CLI exited unexpectedly (code={code}). "
-                            f"Check `agy models` and log: {Path(cwd) / 'antigravity.stderr.log'}"
-                        )
-                    if "_agy" not in item:
-                        yield item
-                        if mcp_server and mcp_server.budget_exceeded:
-                            raise RuntimeError("Antigravity exceeded the tool budget. Please narrow the request.")
-                        continue
+        async with asyncio.timeout(timeout_seconds):
+            while True:
+                item = await session.event_queue.get()
+                if "_eof" in item:
+                    try:
+                        code = await asyncio.wait_for(session.proc.wait(), timeout=2)
+                    except asyncio.TimeoutError as exc:
+                        raise RuntimeError("Antigravity stopped streaming before completing the turn") from exc
+                    raise RuntimeError(
+                        f"Antigravity CLI exited unexpectedly (code={code}). "
+                        f"Check `agy models` and log: {Path(cwd) / 'antigravity.stderr.log'}"
+                    )
+                if "_agy" not in item:
+                    yield item
+                    if session.mcp_server and session.mcp_server.budget_exceeded:
+                        raise RuntimeError("Antigravity exceeded the tool budget. Please narrow the request.")
+                    continue
 
-                    event = item["_agy"]
-                    kind = event.get("event", "")
-                    if kind == "init":
-                        init_model = (event.get("init") or {}).get("model") or model
-                        if init_model:
-                            yield {"type": "status", "message": "Antigravity connected · preparing tools", "model": init_model}
-                    elif kind == "step_update":
-                        step = event.get("step_update") or {}
-                        if step.get("step_type") == "agent_response":
-                            delta = step.get("text_delta") or ""
-                            if delta:
-                                delta_seen = True
-                                yield {"type": "delta", "text": delta}
-                    elif kind == "result":
-                        result = event.get("result") or {}
-                        status = str(result.get("status", "")).upper()
-                        if status != "SUCCESS":
-                            raise RuntimeError(result.get("error") or f"Antigravity turn failed ({status or 'UNKNOWN'})")
-                        if not resumed_selection and hasattr(tools, "unfinished_selection"):
-                            follow_up = tools.unfinished_selection()
-                            if follow_up:
-                                resumed_selection = True
-                                yield {"type": "status", "message": "Đang đối chiếu các ứng viên trước khi chốt"}
-                                delta_seen = False
-                                yield {"type": "delta", "text": "", "replace": True}
-                                await send_prompt(follow_up)
-                                continue
-                        if not delta_seen:
-                            final_response = result.get("response") or ""
-                            if final_response:
-                                yield {"type": "delta", "text": final_response}
-                        break
-        finally:
-            if proc.stdin and not proc.stdin.is_closing():
-                with contextlib.suppress(Exception):
-                    proc.stdin.close()
-            reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await reader_task
+                event = item["_agy"]
+                kind = event.get("event", "")
+                if kind == "init":
+                    init_model = (event.get("init") or {}).get("model") or model
+                    if init_model:
+                        yield {"type": "status", "message": "Antigravity connected · preparing tools", "model": init_model}
+                elif kind == "step_update":
+                    step = event.get("step_update") or {}
+                    if step.get("step_type") == "agent_response":
+                        delta = step.get("text_delta") or ""
+                        if delta:
+                            delta_seen = True
+                            yield {"type": "delta", "text": delta}
+                elif kind == "result":
+                    result = event.get("result") or {}
+                    status = str(result.get("status", "")).upper()
+                    if status != "SUCCESS":
+                        raise RuntimeError(result.get("error") or f"Antigravity turn failed ({status or 'UNKNOWN'})")
+                    if not resumed_selection and hasattr(tools, "unfinished_selection"):
+                        follow_up = tools.unfinished_selection()
+                        if follow_up:
+                            resumed_selection = True
+                            yield {"type": "status", "message": "Đang đối chiếu các ứng viên trước khi chốt"}
+                            delta_seen = False
+                            yield {"type": "delta", "text": "", "replace": True}
+                            await session.send_prompt(follow_up)
+                            continue
+                    if not delta_seen:
+                        final_response = result.get("response") or ""
+                        if final_response:
+                            yield {"type": "delta", "text": final_response}
+                    session.turns += 1
+                    session.capabilities = capabilities
+                    session.static_caps = static_part
+                    if session.mcp_server is not None:
+                        session.images_sent += session.mcp_server.images_sent
+                    turn_complete = True
+                    break
     finally:
-        if proc is not None and proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5)
-            except TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    proc.kill()
-                with contextlib.suppress(Exception):
-                    await proc.wait()
-        if mcp_server is not None:
-            await mcp_server.close()
-        if stderr_log is not None:
-            stderr_log.close()
-        shutil.rmtree(turn_dir, ignore_errors=True)
+        keep = turn_complete and not (session.mcp_server and session.mcp_server.budget_exceeded)
+        await _release_session(pool_key, session, keep)
