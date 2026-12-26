@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 
@@ -78,11 +79,15 @@ def main():
             index = faiss.IndexFlatIP(EMBEDDING_DIM)
             if embeddings_root is not None:
                 artifact_root = embeddings_root / source / args.dataset.upper()
-                for video_id, file_records in source_files:
+                total_videos = len(source_files)
+                add_batch_size = max(args.batch_size, 4096)
+
+                def load_video_vectors(item):
+                    video_id, file_records = item
                     if not file_records:
-                        continue
+                        return video_id, [], None, []
                     video_vector_dir = artifact_root / video_id
-                    valid_records, batch_vectors = [], []
+                    valid_records, valid_vectors, skipped = [], [], []
                     for record in file_records:
                         segment_number = int(record['segment_id'].rsplit(':', 1)[-1])
                         vector_path = video_vector_dir / f'{segment_number:06d}.npy'
@@ -93,18 +98,39 @@ def main():
                             if not np.isclose(np.linalg.norm(vector), 1.0, atol=1e-3, rtol=0):
                                 raise ValueError('vector is not normalized')
                         except (OSError, ValueError, EOFError) as exc:
-                            print(f'{source}: skip segment {record["segment_id"]}: {exc}', flush=True)
+                            skipped.append(f'{source}: skip segment {record["segment_id"]}: {exc}')
                             continue
                         valid_records.append(record)
-                        batch_vectors.append(vector.astype(np.float32, copy=False))
-                        if len(batch_vectors) >= args.batch_size:
-                            index.add(np.ascontiguousarray(np.asarray(batch_vectors, dtype=np.float32)))
+                        valid_vectors.append(vector.astype(np.float32, copy=False))
+                    matrix = np.asarray(valid_vectors, dtype=np.float32) if valid_vectors else None
+                    return video_id, valid_records, matrix, skipped
+
+                pending_arrays, pending_count = [], 0
+                log_every = 1 if total_videos <= 50 else 1000
+                print(f'{source}: loading vectors for {total_videos} videos (batch={add_batch_size}, workers=8)...', flush=True)
+                with ThreadPoolExecutor(max_workers=8) as executor:
+                    for done_videos, (video_id, valid_records, matrix, skipped) in enumerate(
+                        executor.map(load_video_vectors, source_files), 1
+                    ):
+                        for msg in skipped:
+                            print(msg, flush=True)
+                        if matrix is not None:
+                            pending_arrays.append(matrix)
+                            pending_count += len(valid_records)
                             records.extend(valid_records)
-                            valid_records, batch_vectors = [], []
-                    if batch_vectors:
-                        index.add(np.ascontiguousarray(np.asarray(batch_vectors, dtype=np.float32)))
-                        records.extend(valid_records)
-                    print(f'{source}: added {video_id} ({sum(r["video_id"] == video_id for r in records)} valid segments)', flush=True)
+                            if pending_count >= add_batch_size:
+                                batch_matrix = pending_arrays[0] if len(pending_arrays) == 1 else np.vstack(pending_arrays)
+                                index.add(np.ascontiguousarray(batch_matrix, dtype=np.float32))
+                                pending_arrays, pending_count = [], 0
+                        if done_videos % log_every == 0 or done_videos == total_videos:
+                            if total_videos <= 50:
+                                print(f'{source}: added {video_id} ({len(valid_records)} valid segments)', flush=True)
+                            else:
+                                print(f'{source}: progress {done_videos}/{total_videos} videos ({len(records)} segments)', flush=True)
+                if pending_arrays:
+                    batch_matrix = pending_arrays[0] if len(pending_arrays) == 1 else np.vstack(pending_arrays)
+                    index.add(np.ascontiguousarray(batch_matrix, dtype=np.float32))
+                    pending_arrays, pending_count = [], 0
             else:
                 completed = 0
                 for video_id, file_records in source_files:
@@ -127,8 +153,10 @@ def main():
             folder.mkdir(parents=True, exist_ok=True)
             index_path = folder / f'{source}.faiss'
             temporary_index_path = folder / f'{source}.faiss.tmp'
+            print(f'{source}: writing FAISS index ({index.ntotal} vectors)...', flush=True)
             faiss.write_index(index, str(temporary_index_path))
             temporary_index_path.replace(index_path)
+            print(f'{source}: writing metadata.json ({len(records)} records)...', flush=True)
             (folder / 'metadata.json.tmp').write_text(json.dumps({
                 'model': MODEL_ID, 'engine': 'vllm', 'source_hash': fingerprint(all_indexable_records),
                 'records': records,
@@ -138,6 +166,7 @@ def main():
 
             cache_path = folder / 'vectors_fp32.npy'
             temporary_cache_path = folder / 'vectors_fp32.npy.tmp'
+            print(f'{source}: building FP32 vector cache...', flush=True)
             build_vector_cache(index_path, temporary_cache_path, np.dtype(np.float32),
                                batch_size=50_000, normalize=False)
             temporary_cache_path.replace(cache_path)

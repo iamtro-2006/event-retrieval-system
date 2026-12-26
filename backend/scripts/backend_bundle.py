@@ -1,5 +1,6 @@
 """Prepare and validate a complete, relocatable hierarchical backend data bundle."""
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import csv
 import hashlib
@@ -192,21 +193,30 @@ def prepare_embeddings(root, ranges, sources):
         videos = video_ids(dataset, start, end)
         for source in dict.fromkeys(["keyframe", *sources]):
             counts = {"converted": 0, "unchanged": 0}
+            def _prepare_video(video):
+                folder = root / VECTOR_ROOT / source / dataset.upper() / video
+                converted = unchanged = 0
+                for path in sorted(folder.glob("*.npy")):
+                    try:
+                        status = convert_embedding_file(path)
+                    except (ValueError, OSError) as exc:
+                        raise ValueError(
+                            f"Cannot prepare Qwen embedding {path}: {exc}"
+                        ) from exc
+                    if status == "converted":
+                        converted += 1
+                    else:
+                        unchanged += 1
+                return converted, unchanged
+
             with tqdm(
                 total=len(videos),
                 desc=f"{dataset}/{source}: prepare 1024d",
                 unit="video",
-            ) as progress:
-                for video in videos:
-                    folder = root / VECTOR_ROOT / source / dataset.upper() / video
-                    for path in sorted(folder.glob("*.npy")):
-                        try:
-                            status = convert_embedding_file(path)
-                        except (ValueError, OSError) as exc:
-                            raise ValueError(
-                                f"Cannot prepare Qwen embedding {path}: {exc}"
-                            ) from exc
-                        counts[status] += 1
+            ) as progress, ThreadPoolExecutor(max_workers=8) as executor:
+                for converted, unchanged in executor.map(_prepare_video, videos):
+                    counts["converted"] += converted
+                    counts["unchanged"] += unchanged
                     progress.set_postfix(counts, refresh=False)
                     progress.update()
             summary[f"{dataset}/{source}"] = counts
@@ -267,24 +277,33 @@ def build_indexes(root, ranges, sources, *, build_color=True, verify=True, exclu
                 raise RuntimeError(f"Color index incomplete: {color['failures'][:3]}")
         if not sources:
             continue
-        subprocess.run(
-            [
-                sys.executable,
-                "-u",
-                "-m",
-                "scripts.build_segment_data",
-                "--dataset",
-                dataset,
-                "--data-root",
-                str(root),
-                "--embeddings-root",
-                str(root / VECTOR_ROOT),
-                "--sources",
-                *sources,
-            ],
+        cmd = [
+            sys.executable,
+            "-u",
+            "-m",
+            "scripts.build_segment_data",
+            "--dataset",
+            dataset,
+            "--data-root",
+            str(root),
+            "--embeddings-root",
+            str(root / VECTOR_ROOT),
+            "--sources",
+            *sources,
+        ]
+        with subprocess.Popen(
+            cmd,
             cwd=BACKEND,
-            check=True,
-        )
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        ) as proc:
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+            code = proc.wait()
+        if code != 0:
+            raise subprocess.CalledProcessError(code, cmd)
     if verify and build_color:
         validate_indexes(root, ranges, sources)
 
@@ -704,25 +723,44 @@ def merge_checkpoint_indexes(parts, root, dataset, *, visual_only=False, update=
                 path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
             continue
         filename = f"{kind}.faiss"
+        sizes = [len(np.load(f / "vectors_fp32.npy", mmap_mode="r")) for f in inputs]
+        base_idx = max(range(len(inputs)), key=lambda i: sizes[i])
+        ordered = [base_idx] + [i for i in range(len(inputs)) if i != base_idx]
         if visual:
             config = yaml.safe_load((BACKEND / "configs/indexing.yaml").read_text(encoding="utf-8"))
             settings = {**config["index"], **config["datasets"]["available"][dataset]["index"]}
-            index = faiss.IndexHNSWFlat(1024, settings["hnsw_m"], faiss.METRIC_INNER_PRODUCT)
-            index.hnsw.efConstruction = settings["ef_construction"]
-            index.hnsw.efSearch = settings["ef_search"]
-        else:
-            index = faiss.IndexFlatIP(1024)
-        sizes = [len(np.load(f / "vectors_fp32.npy", mmap_mode="r")) for f in inputs]
+        base_index_path = inputs[base_idx] / filename
+        index = None
+        reused_base = False
+        if base_index_path.is_file():
+            loaded = faiss.read_index(str(base_index_path))
+            if loaded.ntotal == sizes[base_idx] and loaded.d == 1024:
+                index = loaded
+                reused_base = True
+                if visual and hasattr(index, "hnsw"):
+                    index.hnsw.efConstruction = settings["ef_construction"]
+                    index.hnsw.efSearch = settings["ef_search"]
+        if index is None:
+            if visual:
+                index = faiss.IndexHNSWFlat(1024, settings["hnsw_m"], faiss.METRIC_INNER_PRODUCT)
+                index.hnsw.efConstruction = settings["ef_construction"]
+                index.hnsw.efSearch = settings["ef_search"]
+            else:
+                index = faiss.IndexFlatIP(1024)
         cache = np.lib.format.open_memmap(output / "vectors_fp32.npy", mode="w+",
                                           dtype="float32", shape=(sum(sizes), 1024))
         offset = 0
         meta = None
         header = None
-        for folder_in, size in zip(inputs, sizes):
+        for pos, idx in enumerate(ordered):
+            folder_in, size = inputs[idx], sizes[idx]
             vectors = np.load(folder_in / "vectors_fp32.npy", mmap_mode="r")
-            for start in tqdm(range(0, size, 4096), desc=f"Merge {kind}"):
+            skip_add = pos == 0 and reused_base
+            desc = f"Copy base {kind}" if skip_add else f"Merge {kind}"
+            for start in tqdm(range(0, size, 4096), desc=desc):
                 batch = vectors[start:start + 4096]
-                index.add(batch)
+                if not skip_add:
+                    index.add(batch)
                 cache[offset:offset + len(batch)] = batch
                 offset += len(batch)
             if visual:

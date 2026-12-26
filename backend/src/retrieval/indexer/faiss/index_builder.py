@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import os
 import re
@@ -395,8 +397,10 @@ def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
 		for video in sorted(group.iterdir()):
 			if video.is_dir() and (selected is None or video.name in selected):
 				folders.append(video)
-	counts = [(folder, sum(1 for _ in folder.glob('*.npy')))
-		for folder in tqdm(folders, desc='Count embedding files', unit='video')]
+	with ThreadPoolExecutor(max_workers=8) as executor:
+		counts = list(tqdm(
+			executor.map(lambda folder: (folder, sum(1 for _ in folder.glob('*.npy'))), folders),
+			total=len(folders), desc='Count embedding files', unit='video'))
 	counts = [(folder, count) for folder, count in counts if count]
 	total = sum(count for _, count in counts)
 	if not total:
@@ -431,42 +435,71 @@ def build_faiss_artifacts(embeddings_root, keyframes_root, map_keyframes_root,
 		raise ValueError('Artifact names must be distinct filenames')
 	index = None
 	written = 0
+	abs_keyframes_root = absolute(keyframes_root)
+	abs_map_keyframes_root = absolute(map_keyframes_root)
+
+	def _iter_chunks():
+		for folder, expected in counts:
+			paths = sorted(folder.glob('*.npy'))
+			if len(paths) != expected:
+				raise RuntimeError(f'Source changed during build: {folder}')
+			for start in range(0, len(paths), batch_size):
+				yield folder, paths[start:start+batch_size]
+
+	def _load_batch(item):
+		folder, chunk = item
+		batch, metadata = build_matrix_and_metadata(
+			embeddings_root, abs_keyframes_root, abs_map_keyframes_root,
+			collection=collection, _paths=chunk, _show_progress=False)
+		if batch.shape[1] != dimension or not np.isfinite(batch).all() or np.any(np.linalg.norm(batch, axis=1) <= 1e-12):
+			raise ValueError(f'Invalid vector batch in {folder}')
+		return batch, metadata
+
 	with tempfile.TemporaryDirectory(prefix='.faiss-build-', dir=output) as temporary:
 		stage = Path(temporary)
 		cache = np.lib.format.open_memmap(stage / names[2], mode='w+', dtype=np.float32,
 			shape=(total, dimension))
 		try:
+			max_in_flight = 16
+			last_flush = 0
+			chunk_iter = _iter_chunks()
+			pending = deque()
 			with (stage / names[1]).open('w', encoding='utf-8-sig', newline='') as stream, \
-				tqdm(total=total, desc='Load/add FAISS + save cache', unit='vector') as progress:
-				for folder, expected in counts:
-					paths = sorted(folder.glob('*.npy'))
-					if len(paths) != expected:
-						raise RuntimeError(f'Source changed during build: {folder}')
-					for start in range(0, len(paths), batch_size):
-						batch, metadata = build_matrix_and_metadata(
-							embeddings_root, absolute(keyframes_root), absolute(map_keyframes_root),
-							collection=collection, _paths=paths[start:start+batch_size], _show_progress=False)
-						if batch.shape[1] != dimension or not np.isfinite(batch).all() or np.any(np.linalg.norm(batch, axis=1) <= 1e-12):
-							raise ValueError(f'Invalid vector batch in {folder}')
-						if index is None:
-							index = create_faiss_index(batch, metric=metric, index_type=kind,
-								hnsw_m=m, ef_construction=index_cfg.get('ef_construction', 320),
-								ef_search=index_cfg.get('ef_search', 512))
-						else:
-							if metric == 'cosine':
-								faiss.normalize_L2(batch)
-							index.add(batch)
-						cache[written:written+len(batch)] = batch
-						if index_cfg.get("keyframe_format") == "webp":
-							metadata["keyframe_path"] = metadata["keyframe_path"].map(
-								lambda path: str(Path(path).with_suffix(".webp")))
-						for column in METADATA_PATH_COLUMNS:
-							metadata[column] = metadata[column].map(lambda value: portable_data_path(value, root))
-						metadata.to_csv(stream, index=False, header=written == 0)
-						written += len(batch)
-						progress.update(len(batch))
-						del batch, metadata
-					cache.flush()
+				tqdm(total=total, desc='Load/add FAISS + save cache', unit='vector') as progress, \
+				ThreadPoolExecutor(max_workers=8) as executor:
+				def _refill():
+					while len(pending) < max_in_flight:
+						try:
+							item = next(chunk_iter)
+						except StopIteration:
+							break
+						pending.append(executor.submit(_load_batch, item))
+				_refill()
+				while pending:
+					batch, metadata = pending.popleft().result()
+					_refill()
+					if index is None:
+						index = create_faiss_index(batch, metric=metric, index_type=kind,
+							hnsw_m=m, ef_construction=index_cfg.get('ef_construction', 320),
+							ef_search=index_cfg.get('ef_search', 512))
+					else:
+						if metric == 'cosine':
+							faiss.normalize_L2(batch)
+						index.add(batch)
+					cache[written:written+len(batch)] = batch
+					if index_cfg.get("keyframe_format") == "webp":
+						metadata["keyframe_path"] = metadata["keyframe_path"].map(
+							lambda path: str(Path(path).with_suffix(".webp")))
+					for column in METADATA_PATH_COLUMNS:
+						metadata[column] = metadata[column].map(lambda value: portable_data_path(value, root))
+					metadata.to_csv(stream, index=False, header=written == 0)
+					written += len(batch)
+					progress.update(len(batch))
+					del batch, metadata
+					if written - last_flush >= 50_000:
+						cache.flush()
+						last_flush = written
+				cache.flush()
 			if written != total or index.ntotal != total:
 				raise RuntimeError('Source/index/cache row count changed during build')
 			print('[BUILD] Writing FAISS index to disk...', flush=True)
