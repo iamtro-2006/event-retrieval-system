@@ -14,6 +14,45 @@
 .sequence-browser-left .sequence-browser-list.virtual-rows { display:block; }
 .surround-modal-backdrop, .video-modal-backdrop { backdrop-filter:none; -webkit-backdrop-filter:none; background:var(--bg-overlay); }
 .virtual-row .result-card, .video-frame-row .result-card { box-shadow:none; }
+.result-card.is-pick-strong { --pick-rgb: 34, 197, 94; }
+.result-card.is-pick-plausible { --pick-rgb: 245, 158, 11; }
+.result-card.is-pick-weak { --pick-rgb: 239, 68, 68; }
+.result-card[class*="is-pick-"],
+.virtual-row .result-card[class*="is-pick-"],
+.video-frame-row .result-card[class*="is-pick-"] {
+  border-color: rgba(var(--pick-rgb), 0.52);
+  box-shadow:
+    0 4px 20px -2px rgba(var(--pick-rgb), 0.34),
+    0 0 28px -6px rgba(var(--pick-rgb), 0.24),
+    inset 0 1px 0 rgba(var(--pick-rgb), 0.35);
+}
+.result-card[class*="is-pick-"]:hover,
+.virtual-row .result-card[class*="is-pick-"]:hover,
+.video-frame-row .result-card[class*="is-pick-"]:hover {
+  border-color: rgba(var(--pick-rgb), 0.78);
+  box-shadow:
+    0 8px 28px -2px rgba(var(--pick-rgb), 0.46),
+    0 0 36px -4px rgba(var(--pick-rgb), 0.3),
+    inset 0 1px 0 rgba(var(--pick-rgb), 0.5);
+}
+.result-card[class*="is-pick-"] .thumbnail-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 22px rgba(var(--pick-rgb), 0.28);
+  border-radius: inherit;
+}
+.result-card[class*="is-pick-"] .card-footer,
+.result-card[class*="is-pick-"] .result-footer {
+  background: linear-gradient(180deg, rgba(var(--pick-rgb), 0.14) 0%, transparent 100%), var(--bg-card);
+}
+.theme-light .result-card[class*="is-pick-"] {
+  border-color: rgba(var(--pick-rgb), 0.55);
+  box-shadow:
+    0 4px 16px -3px rgba(var(--pick-rgb), 0.26),
+    0 0 18px -6px rgba(var(--pick-rgb), 0.18);
+}
 .video-group-viewport.is-frame-carousel { overflow-x:auto; overflow-y:hidden; max-height:none; scrollbar-width:none; overscroll-behavior-x:contain; }
 .video-group-viewport.is-frame-carousel::-webkit-scrollbar { display:none; }
 .video-group-items.grouped-frame-carousel { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:calc((100% - (var(--frame-cols, 6) - 1) * 8px) / var(--frame-cols, 6)); }

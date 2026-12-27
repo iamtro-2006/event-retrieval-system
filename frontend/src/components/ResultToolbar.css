@@ -27,3 +27,40 @@
 
 .result-view-controls > button:disabled { opacity:.45; cursor:default; }
 .result-view-controls > .result-rerank-button { border-color:var(--border-subtle); }
+.result-view-controls > .result-dataset-cycle {
+  --ds-color: #38bdf8;
+  --ds-glow: rgba(56, 189, 248, 0.35);
+  border-color: var(--ds-color);
+  color: var(--ds-color);
+  background: color-mix(in srgb, var(--ds-color) 10%, transparent);
+  box-shadow: 0 0 10px var(--ds-glow), inset 0 0 6px color-mix(in srgb, var(--ds-color) 15%, transparent);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  transition: box-shadow 180ms, background 180ms, border-color 180ms, color 180ms;
+}
+.result-view-controls > .result-dataset-cycle[data-dataset="v3c"] {
+  --ds-color: #38bdf8;
+  --ds-glow: rgba(56, 189, 248, 0.38);
+}
+.result-view-controls > .result-dataset-cycle[data-dataset="lhe"] {
+  --ds-color: #f87171;
+  --ds-glow: rgba(239, 68, 68, 0.42);
+}
+.result-view-controls > .result-dataset-cycle[data-dataset="mvk"] {
+  --ds-color: #3b82f6;
+  --ds-glow: rgba(37, 99, 235, 0.45);
+}
+.result-view-controls > .result-dataset-cycle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ds-color) 18%, transparent);
+  box-shadow: 0 0 14px var(--ds-glow), inset 0 0 8px color-mix(in srgb, var(--ds-color) 22%, transparent);
+  color: var(--ds-color);
+}
+.result-density.result-topk {
+  margin-left: 2px;
+  padding: 0 10px;
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.result-density.result-topk strong { min-width: 24px; text-align: right; }

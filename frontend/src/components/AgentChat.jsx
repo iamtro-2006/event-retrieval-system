@@ -260,7 +260,13 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       setFollowingPools(false);
     }
     setPoolSelection(plan.id);
-    onResults(plan.results || [], plan.plan?.query || plan.plan?.label, plan.final ? "final_picks" : plan.plan?.mode, plan.id);
+    const rows = plan.final && Array.isArray(plan.sources)
+      ? (plan.results || []).map((row, idx) => ({
+          ...row,
+          potential: row.potential || plan.sources[idx]?.potential || null,
+        }))
+      : (plan.results || []);
+    onResults(rows, plan.plan?.query || plan.plan?.label, plan.final ? "final_picks" : plan.plan?.mode, plan.id);
   }
 
   async function send(text, { files = [], frameIds = [], searchMode = "semantic", colorCells = [], objectPins = [] } = {}) {

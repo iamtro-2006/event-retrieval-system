@@ -24,6 +24,9 @@ const ResultCard = memo(function ResultCard({
 }) {
   const label    = `${result.video_id}/${String(result.frame_id).padStart(6, "0")}`;
   const sequence = result.matched_sequence || [];
+  const pickTier = result.search_mode === "final_picks" && ["strong", "plausible", "weak"].includes(result.potential)
+    ? result.potential
+    : null;
   // OCR-only: on-screen text that matched the query (ASR results don't reach
   // this component — they carry a matched_sequence and render via
   // TemporalSequence instead).
@@ -61,7 +64,7 @@ const ResultCard = memo(function ResultCard({
 
   return (
     <article
-      className={`result-card${selected ? " selected" : ""}`}
+      className={`result-card${selected ? " selected" : ""}${pickTier ? ` is-pick-${pickTier}` : ""}`}
       style={{ "--stagger-index": index }}
       onClick={() => onSelect?.(result)}
     >

@@ -6,8 +6,6 @@ export default function Sidebar({ theme, expanded, onToggleExpanded, onReset, on
   const videoFilter = useVideoFilter();
   return <aside className={`sidebar ${expanded ? "is-expanded" : ""} ${chatOpen ? "is-chat-open" : ""}`}>
     <div className="sidebar-top">
-      <button className="sidebar-button" type="button" aria-label="Video ID cache history" title="Video ID cache"
-        onClick={() => videoFilter?.setOpen(!videoFilter.open)}><History size={20} />{expanded && <span>Video cache</span>}</button>
       <div className="sidebar-brand-row"><button type="button" className="logo-button itwin-brand-button" aria-label="ITWIN-Y · New search"
         title="ITWIN-Y · New search" onClick={onReset}><img src="/brand/itwin-logo.png" className="itwin-brand-logo" alt="iTwin logo" width="40" height="40" /></button>
         {expanded && <div className="sidebar-brand-copy"><strong>ITWIN-Y</strong><span>Video Retrieval</span></div>}</div>
@@ -16,6 +14,8 @@ export default function Sidebar({ theme, expanded, onToggleExpanded, onReset, on
       <button className="sidebar-button" type="button" onClick={onReset} aria-label="New search" title="New search"><Plus size={20} />{expanded && <span>New search</span>}</button>
       {chatAvailable && <button className="sidebar-button" type="button" onClick={onOpenChat} aria-label="Open assistant log" title="Assistant log"><MessageSquare size={20} />{expanded && <span>Assistant log</span>}</button>}
       <button className="sidebar-button" type="button" onClick={onOpenPreview} aria-label="Preview video" title="Preview video"><Video size={20} />{expanded && <span>Preview video</span>}</button>
+      <button className="sidebar-button" type="button" aria-label="Video ID cache history" title="Video ID cache"
+        onClick={() => videoFilter?.setOpen(!videoFilter.open)}><History size={20} />{expanded && <span>Video cache</span>}</button>
     </div>
     {children}
     <div className="sidebar-bottom">

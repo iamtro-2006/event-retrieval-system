@@ -700,6 +700,7 @@ export function normalizeResults(results, fallbackDataset = "") {
       ocr_score: item.ocr_score ?? raw.ocr_score ?? null,
       asr_score: item.asr_score ?? raw.asr_score ?? null,
       godmode_verified: Boolean(item.godmode_verified),
+      potential: item.potential || raw.potential || null,
       evaluation_id: item.evaluation_id || "",
       verified_at: safeNumber(item.verified_at, 0),
       temporal: {

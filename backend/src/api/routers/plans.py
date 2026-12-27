@@ -880,7 +880,7 @@ class RealTools:
                  frame=row["frame_id"], potential=potential)
             for i, (pid, rank, row, _, potential) in enumerate(self.shortlist.values(), 1)]}
 
-    def selected_frame(self, row, record, rank):
+    def selected_frame(self, row, record, rank, potential=None):
         """Project the exact reviewed center onto frame metadata, never the entire segment."""
         video, frame = str(row["video_id"]), int(row["frame_id"])
         index = getattr(getattr(self.system, "orchestrator", None), "index", None)
@@ -903,6 +903,8 @@ class RealTools:
                           "temporal_start_time", "temporal_end_time", "temporal_duration_sec"):
                 item.pop(field, None)
             item.update(rank=rank, search_mode="final_picks")
+            if potential is not None:
+                item["potential"] = potential
         if "mask_annotations" in row:
             result["mask_annotations"] = row["mask_annotations"]
         return raw, result
@@ -915,8 +917,8 @@ class RealTools:
         selected = self.shortlist.values()
         if len(self.session["plans"]) >= 60:
             raise ValueError("Session full. Start a new session.")
-        frames = [self.selected_frame(row, record, rank)
-                  for rank, (_, _, row, record, _) in enumerate(selected, 1)]
+        frames = [self.selected_frame(row, record, rank, tier)
+                  for rank, (_, _, row, record, tier) in enumerate(selected, 1)]
         entry = dict(id=uuid.uuid4().hex, status="completed", final=True, fallback=False,
                      plan={"label": "Final Picks",
                            "query": self.goal},

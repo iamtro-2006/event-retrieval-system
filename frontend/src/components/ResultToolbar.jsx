@@ -1,4 +1,4 @@
-import { Sparkles, Cpu, Grid2X2, Rows3, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
+import { Sparkles, Cpu, Database, Grid2X2, Rows3, Timer, ArrowDownUp, LoaderCircle } from "lucide-react";
 import './ResultToolbar.css';
 
 export default function ResultToolbar({
@@ -8,6 +8,11 @@ export default function ResultToolbar({
   sequenceView = false,
   finalPicks = false,
   onGroupedChange,
+  dataset,
+  availableDatasets = [],
+  onCycleDataset,
+  topK,
+  onTopKChange,
   collapsed = false,
   canRerank = false,
   hasBoxes = false,
@@ -19,6 +24,8 @@ export default function ResultToolbar({
 }) {
   if (collapsed && !canRerank && !hasBoxes) return null;
   const modelLabel = model === 'qwen3-vl-embedding-2b' ? 'Qwen3 VL · 2B' : model;
+  const activeDataset = availableDatasets.find((item) => item.key === dataset);
+  const datasetLabel = activeDataset?.label || String(dataset || '').toUpperCase();
   return (
     <div className={`result-toolbar${collapsed ? ' is-compact' : ''}`}>
       {!collapsed && <div className="result-engine" title={finalPicks ? "Deep Search" : model}>
@@ -28,6 +35,34 @@ export default function ResultToolbar({
       </div>}
       <div className="result-view-controls">
         {!collapsed && <>
+        {datasetLabel && (
+          <button
+            type="button"
+            className="result-dataset-cycle"
+            data-dataset={String(dataset || '').toLowerCase()}
+            disabled={availableDatasets.length <= 1}
+            onClick={onCycleDataset}
+            title={availableDatasets.length > 1 ? `Switch dataset (current: ${datasetLabel})` : datasetLabel}
+            aria-label={`Dataset ${datasetLabel}. Click to switch`}
+          >
+            <Database size={14} aria-hidden="true" />
+            <span>{datasetLabel}</span>
+          </button>
+        )}
+        {typeof topK === 'number' && onTopKChange && (
+          <label className="result-density result-topk" title="Top K (synced with Settings)">
+            <span>Top K</span>
+            <input
+              type="range"
+              min="1"
+              max="500"
+              value={topK}
+              aria-label="Top K"
+              onChange={(e) => onTopKChange(Number(e.target.value))}
+            />
+            <strong>{topK}</strong>
+          </label>
+        )}
         <button
           type="button" className="result-layout-toggle"
           aria-label={grouped ? 'Group Video Rows' : sequenceView ? 'Flat List' : 'Grid View'}

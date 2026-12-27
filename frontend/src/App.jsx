@@ -51,7 +51,6 @@ import {
 import { adaptGodModeResult, getGodModeEndpoint, godModeSocketUrl, submitDresViaGodMode } from "./api/godmodeAPI";
 import { playNotifySound } from "./utils/notifySound";
 import { selectSimilarityModel } from "./utils/similarityModel";
-import { ChevronDown, ChevronUp } from "lucide-react";
 import { SEARCH_MODE_BY_CODE } from "./config/searchModes";
 
 const DEFAULT_SURROUND_MODAL = Object.freeze({
@@ -281,7 +280,6 @@ function RetrievalApp() {
   const [queryConnectors, setQueryConnectors] = useState([]);
   const [clauseImages, setClauseImages] = useState([[]]);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
-  const [resultsHeaderCollapsed, setResultsHeaderCollapsed] = useState(false);
   const [durationLimit, setDurationLimit] = useState(-1);
   const [fusionConfig, setFusionConfig] = useState({
     semanticModels: [],
@@ -367,7 +365,6 @@ function RetrievalApp() {
   const {
     results: rawResults,
     latency,
-    count,
     lastQuery,
     searchMode: resultSearchMode,
     loading: retrievalLoading,
@@ -462,7 +459,6 @@ function RetrievalApp() {
   const grouped = resultViews[viewFamily];
   useResultReveal(resultListRef, preloadRevision, resultSearchMode, grouped, resultCommit);
   const hasResults = results.length > 0;
-  const visibleResultCount = activeIds.length ? visibleResults.length : count;
   const selectedId = selected?.id ?? null;
 
   useEffect(() => {
@@ -891,22 +887,29 @@ function RetrievalApp() {
       previous.flat().forEach((item) => URL.revokeObjectURL(item.url));
       return [[]];
     });
-    setResultsHeaderCollapsed(false);
   }, [reset]);
 
   const handleSettingsChange = useCallback((nextSettings) => {
     if (nextSettings.dataset !== settings.dataset) {
-      handleReset();
       saveVideoFilter([]);
       setVideoFilterEnabled(false);
-      setGodModeResults(godModeResults);
+      setAgentContextIds([]);
       setColorGrid([...EMPTY_COLOR_GRID]);
       setPreviewOpen(false);
       setColorModalOpen(false);
       setObjectCanvasOpen(false);
     }
     setSettings(nextSettings);
-  }, [godModeResults, handleReset, saveVideoFilter, setVideoFilterEnabled, settings.dataset]);
+  }, [saveVideoFilter, setVideoFilterEnabled, settings.dataset]);
+
+  const handleCycleDataset = useCallback(() => {
+    if (availableDatasets.length <= 1) return;
+    const currentIndex = availableDatasets.findIndex((item) => item.key === settings.dataset);
+    const next = availableDatasets[(currentIndex + 1) % availableDatasets.length];
+    if (next && next.key !== settings.dataset) {
+      handleSettingsChange({ ...settings, dataset: next.key });
+    }
+  }, [availableDatasets, handleSettingsChange, settings]);
 
   const handleSearch = useCallback(
     async (payload) => {
@@ -1412,7 +1415,7 @@ function RetrievalApp() {
           {hasResults && (
             <>
               <section className="display-area">
-                <div className={`results-header ${resultsHeaderCollapsed ? "is-collapsed" : ""}`}>
+                <div className="results-header">
                     <ResultToolbar
                       model={model}
                       latency={latency}
@@ -1420,6 +1423,11 @@ function RetrievalApp() {
                       sequenceView={viewFamily === 'sequences'}
                       finalPicks={viewFamily === 'picks'}
                       onGroupedChange={handleGroupedChange}
+                      dataset={settings.dataset}
+                      availableDatasets={availableDatasets}
+                      onCycleDataset={handleCycleDataset}
+                      topK={settings.topK}
+                      onTopKChange={(value) => handleSettingsChange({ ...settings, topK: value })}
                       onRerank={handleRerank}
                       reranking={reranking}
                       canRerank={Boolean(lastQuery && visibleResults.length && !visibleResults.some(item => item.matched_sequence?.length))}
@@ -1427,24 +1435,7 @@ function RetrievalApp() {
                       hasBoxes={hasBoxes}
                       showBoxes={showBoxes}
                       onToggleBoxes={() => setShowBoxes(value => !value)}
-                      collapsed={resultsHeaderCollapsed}
                     />
-                  {!resultsHeaderCollapsed && <>
-                    <div className="query-summary">
-                      <span>Query: <strong>{lastQuery}</strong></span>
-                      <span className="query-summary-right">
-                        {reranking && <span className="rerank-status-badge"><span className="rerank-spinner" /> VLM reranking...</span>}
-                        {rerankResultsData && !reranking && <span className="rerank-status-badge rerank-status-badge--done">✓ Reranked</span>}
-                        <span>{visibleResultCount} results</span>
-                      </span>
-                    </div>
-                  </>}
-                  <button type="button" className="results-header-toggle"
-                    onClick={() => setResultsHeaderCollapsed((value) => !value)}
-                    aria-label={resultsHeaderCollapsed ? "Show result toolbar" : "Hide result toolbar"}
-                    title={resultsHeaderCollapsed ? "Show toolbar" : "Hide toolbar"}>
-                    {resultsHeaderCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-                  </button>
                 </div>
 
                 <div className="result-body">
