@@ -51,7 +51,9 @@ export function createMediaUrlResolver({ apiBaseUrl, mediaBases = {} }) {
 
     const path = pathWithinDataset(relPath || relativePathFromUrl(fallbackUrl, collection, directory, apiBaseUrl), collection);
     if (usesS3Host() && path && (kind === "keyframes" || kind === "videos")) {
-      const relative = kind === "keyframes" ? path.replace(/\.(jpg|jpeg|png)$/i, ".webp") : path;
+      const relative = kind === "keyframes"
+        ? path.replace(/\.(jpg|jpeg|png)$/i, ".webp")
+        : path.replace(/\.(mov|mkv|avi|webm|m4v|mp4)$/i, ".mp4");
       return `${api}/api/media/${kind}/${collection.toUpperCase()}/${relative}`;
     }
     if (usesS3Host() && kind === "masks" && fallbackUrl?.startsWith("/api/object-masks/")) {

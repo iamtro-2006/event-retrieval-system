@@ -22,7 +22,10 @@ export default function DeferredResultGroup({ children }) {
     if (!visible) return;
     const viewport = section.current.querySelector('.video-group-viewport');
     if (viewport) { viewport.scrollLeft = scroll.current.left; viewport.scrollTop = scroll.current.top; }
-    const observer = new ResizeObserver(([entry]) => { setHeight(entry.borderBoxSize?.[0]?.blockSize || section.current.offsetHeight); });
+    const observer = new ResizeObserver(([entry]) => {
+      if (!section.current) return;
+      setHeight(entry.borderBoxSize?.[0]?.blockSize || section.current.offsetHeight);
+    });
     observer.observe(section.current);
     return () => observer.disconnect();
   }, [visible]);

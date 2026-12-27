@@ -35,6 +35,10 @@ export default function GroupedResults({
   query,
 }) {
   const verified = useMemo(() => results.filter((item) => item.godmode_verified), [results]);
+  const verifiedHasTemporal = useMemo(
+    () => verified.some((item) => Array.isArray(item.matched_sequence) && item.matched_sequence.length > 0),
+    [verified]
+  );
   const groups = useMemo(() => {
     const order = new Map(groupOrder.map((videoId, index) => [videoId, index]));
     return groupByVideoSorted(results.filter((item) => !item.godmode_verified)).sort((a, b) =>
@@ -70,11 +74,20 @@ export default function GroupedResults({
         <section className="video-strip-group">
           <div className="video-strip-label"><span>RERANK</span></div>
           <div className="video-strip-main">
-            <div className="video-group-viewport is-expanded">
-              <div className="video-group-items" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-                {verified.map((result) => <ResultCard key={result.id} result={result} selected={result.id === selectedId}
-                  onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay} onSimilaritySearch={onSimilaritySearch}
-                  onSurroundingImages={onSurroundingImages} query={query} />)}
+            <div className={`video-group-viewport ${verifiedHasTemporal ? "" : "is-expanded"}`}>
+              <div
+                className={`video-group-items ${verifiedHasTemporal ? "temporal-sequences-grid grouped-temporal-sequences-grid" : ""}`}
+                style={verifiedHasTemporal ? { "--sequence-cols": columns } : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              >
+                {verified.map((result, index) => result.matched_sequence?.length ? (
+                  <CarouselSequence key={result.id} result={result} index={index}
+                    selectedId={selectedId} onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay}
+                    onSimilaritySearch={onSimilaritySearch} onSurroundingImages={onSurroundingImages} query={query} />
+                ) : (
+                  <ResultCard key={result.id} result={result} selected={result.id === selectedId}
+                    onSelect={onSelect} onSubmit={onSubmit} onPlay={onPlay} onSimilaritySearch={onSimilaritySearch}
+                    onSurroundingImages={onSurroundingImages} query={query} />
+                ))}
               </div>
             </div>
           </div>

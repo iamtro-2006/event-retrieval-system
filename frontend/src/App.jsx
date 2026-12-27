@@ -1,5 +1,5 @@
 import { DEFAULT_TOP_K, PRIORITY_IMAGES } from "./searchDefaults.js";
-import { getImage, isS3Frame, referenceImage, preloadKeyframes, usesS3Host } from "./api/mediaUrls";
+import { getImage, isMockHost, isS3Frame, referenceImage, preloadKeyframes, usesS3Host } from "./api/mediaUrls";
 import {
   useCallback,
   useEffect,
@@ -48,7 +48,7 @@ import {
   loginDresViaBackend,
   submitDresViaBackend,
 } from "./api/submissionAPI";
-import { getGodModeEndpoint, godModeSocketUrl, submitDresViaGodMode } from "./api/godmodeAPI";
+import { adaptGodModeResult, getGodModeEndpoint, godModeSocketUrl, submitDresViaGodMode } from "./api/godmodeAPI";
 import { playNotifySound } from "./utils/notifySound";
 import { selectSimilarityModel } from "./utils/similarityModel";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -124,7 +124,7 @@ function createImageAttachment(file) {
   };
 }
 
-const PRELOAD_TIMEOUT_MS = 2500;
+const PRELOAD_TIMEOUT_MS = 3000;
 const PRELOAD_RATIO = 0.9;
 
 // Keep the previous grid mounted while the first screen downloads.
@@ -139,7 +139,26 @@ function preloadResultImage(url) {
   });
 }
 
+let mockPreconnected = false;
+function ensureMockS3Preconnect() {
+  if (mockPreconnected || !isMockHost() || !usesS3Host() || typeof document === "undefined") return;
+  mockPreconnected = true;
+  for (const origin of [
+    "https://video-showdown-browser.s3.ap-south-1.amazonaws.com",
+    "https://s3.ap-south-1.amazonaws.com",
+    "https://video-showdown-browser.s3.dualstack.ap-south-1.amazonaws.com",
+    "https://s3.dualstack.ap-south-1.amazonaws.com",
+  ]) {
+    const link = document.createElement("link");
+    link.rel = "preconnect";
+    link.href = origin;
+    link.crossOrigin = "anonymous";
+    document.head.appendChild(link);
+  }
+}
+
 async function stageResults(rows) {
+  ensureMockS3Preconnect();
   const urls = new Set();
   for (const row of rows) {
     for (const frame of [row, ...(row.matched_sequence || [])]) {
@@ -274,7 +293,7 @@ function RetrievalApp() {
     semanticLambda: 0.5,
     hasConfig: false,
   });
-  const columns = 8;
+  const columns = 6;
   const [resultViews, setResultViews] = useState(DEFAULT_RESULT_VIEWS);
   const [selected, setSelected] = useState(null);
   const [mockServer, setMockServer] = useState(false);
@@ -418,13 +437,13 @@ function RetrievalApp() {
   const baseResults = rerankResultsData ?? rawResults;
   const results = useMemo(() => {
     if (!settings.godMode) return baseResults;
-    const datasetVerifiedResults = godModeResults.filter(
-      (item) => (item.dataset || item.collection) === settings.dataset
-    );
+    const datasetVerifiedResults = godModeResults
+      .filter((item) => (item.dataset || item.collection) === settings.dataset)
+      .map((item) => adaptGodModeResult(item, baseResults, resultSearchMode));
     const getKey = (item) => `${item.dataset || item.collection || settings.dataset}:${item.video_id}:${item.frame_id}`;
     const verifiedKeys = new Set(datasetVerifiedResults.map(getKey));
     return [...datasetVerifiedResults, ...baseResults.filter((item) => !verifiedKeys.has(getKey(item)))];
-  }, [baseResults, godModeResults, settings.dataset, settings.godMode]);
+  }, [baseResults, godModeResults, resultSearchMode, settings.dataset, settings.godMode]);
   const filteredResults = useMemo(() => {
     if (!activeIds.length) return results;
     const allowedVideoIds = new Set(activeIds);

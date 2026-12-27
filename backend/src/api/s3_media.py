@@ -121,7 +121,9 @@ def resolve(request, dataset, video, frame=None):
     if getattr(request.app.state, "mock", False) and media:
         catalog = request.app.state.catalog
         if (dataset, video) not in catalog.by_video or (
-            frame is not None and (video, frame) not in catalog.lookup
+            frame is not None
+            and (dataset, video, frame) not in catalog.lookup
+            and (video, frame) not in catalog.lookup
         ):
             raise HTTPException(404, "Unknown media")
         return media, frame_path(dataset, video, frame) if frame is not None else f"videos/{dataset.upper()}/{video}.mp4"
@@ -157,6 +159,11 @@ async def signed_images(request: Request, paths: list[str] = Body(min_length=1, 
 
 @router.get("/api/media/keyframes/{dataset}/{video}/{frame}.webp")
 @router.get("/api/media/videos/{dataset}/{video}.mp4")
+@router.get("/api/media/videos/{dataset}/{video}.mov")
+@router.get("/api/media/videos/{dataset}/{video}.mkv")
+@router.get("/api/media/videos/{dataset}/{video}.avi")
+@router.get("/api/media/videos/{dataset}/{video}.webm")
+@router.get("/api/media/videos/{dataset}/{video}.m4v")
 def redirect_media(request: Request, dataset: str, video: str, frame: int | None = None, signed: bool = False):
     media, path = resolve(request, dataset.lower(), video, frame)
     try:

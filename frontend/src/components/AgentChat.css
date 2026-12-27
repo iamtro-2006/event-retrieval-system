@@ -113,7 +113,7 @@
 .sidebar.is-chat-open .sidebar-top { flex-shrink:0; }
 .sidebar.is-chat-open .sidebar-top > .sidebar-button:not(.sidebar-expand-button),.sidebar.is-chat-open .sidebar-bottom { display:none; }
 .app-root:has(.agent-panel) .settings-panel.open { z-index:3000; }
-.mock-server-banner { position:fixed; right:22px; top:17px; z-index:110; display:flex; gap:8px; align-items:center; padding:6px 10px; border:1px solid #d69e2e44; border-radius:8px; background:var(--bg-surface); color:var(--text-secondary); font-size:10px; }
+.mock-server-banner { position:fixed; left:50%; top:9px; transform:translateX(-50%); z-index:110; pointer-events:none; display:flex; gap:8px; align-items:center; padding:4px 9px; border:1px solid #d69e2e44; border-radius:8px; background:var(--bg-surface); color:var(--text-secondary); font-size:10px; opacity:.85; }
 .mock-server-banner strong { color:#d69e2e; font-size:9px; letter-spacing:.08em; }
 @keyframes agent-spin { to { transform:rotate(360deg); } }
 @keyframes agent-breathe { 0%,80%,100% { opacity:.25; } 40% { opacity:1; } }

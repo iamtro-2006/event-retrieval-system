@@ -7,7 +7,9 @@ Object predicates use local extraction JSON when present (missing stays unknown)
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -264,6 +266,9 @@ class MockPlanSystem:
 
 
 def execute_mock_plan(plan, system, paths, video_ids=None, session=None, image_paths=None):
+    delay_ms = max(0.0, float(os.getenv("MOCK_BACKEND_DELAY_MS", "0") or 0))
+    if delay_ms > 0:
+        time.sleep(delay_ms / 1000.0)
     scope = resolve_scope(plan, session, video_ids)
     if plan.parent_pool_id and not image_paths:
         image_paths = completed_pool(session, plan.parent_pool_id).get('image_paths', [])

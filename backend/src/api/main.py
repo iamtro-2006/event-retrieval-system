@@ -341,6 +341,8 @@ app.include_router(search_router)
 app.include_router(legacy_search_router)
 app.include_router(legacy_health_router)
 app.include_router(dres_router)
+from src.api.routers.godmode import router as godmode_router
+app.include_router(godmode_router)
 app.include_router(speech_router)
 app.include_router(translate_router)
 

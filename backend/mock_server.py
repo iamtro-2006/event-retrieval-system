@@ -163,8 +163,13 @@ class SearchPayload(BaseModel):
 
 
 def search_response(payload, request, mode=None):
+    started = time.monotonic()
+    delay_ms = max(0.0, float(os.getenv("MOCK_BACKEND_DELAY_MS", "0") or 0))
+    if delay_ms > 0:
+        time.sleep(delay_ms / 1000.0)
     result = catalog(request).search(payload.dataset, payload.query, mode or payload.search_mode,
                                       payload.top_k, payload.model_key or MODEL, payload.video_ids)
+    result["latency_ms"] = round((time.monotonic() - started) * 1000)
     result["query_plan"] = {"mode": mode or payload.search_mode, "use_split": False, "events": [[payload.query]]}
     return public_data(result, request)
 

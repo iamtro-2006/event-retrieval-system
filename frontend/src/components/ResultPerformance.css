@@ -16,7 +16,7 @@
 .virtual-row .result-card, .video-frame-row .result-card { box-shadow:none; }
 .video-group-viewport.is-frame-carousel { overflow-x:auto; overflow-y:hidden; max-height:none; scrollbar-width:none; overscroll-behavior-x:contain; }
 .video-group-viewport.is-frame-carousel::-webkit-scrollbar { display:none; }
-.video-group-items.grouped-frame-carousel { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:calc((100% - (var(--frame-cols, 8) - 1) * 8px) / var(--frame-cols, 8)); }
+.video-group-items.grouped-frame-carousel { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:calc((100% - (var(--frame-cols, 6) - 1) * 8px) / var(--frame-cols, 6)); }
 .grouped-frame-carousel .result-card { content-visibility:visible; contain-intrinsic-size:none; }
 .temporal-frame-card { box-shadow:none; }
 
