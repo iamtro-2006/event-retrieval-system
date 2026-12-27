@@ -21,7 +21,7 @@ def agent_batch_schema(batch_model):
     schema = deepcopy(batch_model.model_json_schema())
     definitions = schema['$defs']
     plan = definitions['SearchPlan']
-    common = {'label', 'mode', 'scope', 'scope_pool_id', 'parent_pool_id', 'video_ids', 'top_k', 'model_key'}
+    common = {'label', 'mode', 'scope', 'scope_pool_id', 'parent_pool_id', 'video_ids', 'top_k', 'model_key', 'use_attached_images'}
     visual = {'query', 'visual_queries', 'query_weights', 'operation', 'pool_k'}
     fields = {
         'semantic': visual | {'object_conditions'},

@@ -39,7 +39,7 @@ class SearchPlanTests(unittest.TestCase):
             return [], [dict(video_id="00001", frame_id=0)]
 
         async def bridge(cwd, tools, message, history, model):
-            self.assertEqual([s["name"] for s in tools.active_specs()], ["search"])
+            self.assertEqual([s["name"] for s in tools.active_specs()], ["search", "view_attached_images"])
             self.assertNotIn("base64", json.dumps(history))
             args = {"plans": [
                 dict(query="car"),
