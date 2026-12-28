@@ -19,7 +19,7 @@ export default function SettingsPanel({
   const [evalOpen, setEvalOpen] = useState(false);
   const datasetRef = useRef(null);
   const evalRef = useRef(null);
-  const menuOpen = open && datasetOpen;
+  const datasetMenuOpen = open && datasetOpen;
   const evalMenuOpen = open && evalOpen;
 
   useEffect(() => {
@@ -28,18 +28,18 @@ export default function SettingsPanel({
       if (event.key === "Escape") {
         event.preventDefault();
         if (evalMenuOpen) setEvalOpen(false);
-        else if (menuOpen) setDatasetOpen(false);
+        else if (datasetMenuOpen) setDatasetOpen(false);
         else onClose();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, menuOpen, evalMenuOpen, onClose]);
+  }, [open, datasetMenuOpen, evalMenuOpen, onClose]);
 
   useEffect(() => {
-    if (!menuOpen && !evalMenuOpen) return;
+    if (!datasetMenuOpen && !evalMenuOpen) return;
     function handlePointerDown(event) {
-      if (menuOpen && datasetRef.current && !datasetRef.current.contains(event.target)) {
+      if (datasetMenuOpen && datasetRef.current && !datasetRef.current.contains(event.target)) {
         setDatasetOpen(false);
       }
       if (evalMenuOpen && evalRef.current && !evalRef.current.contains(event.target)) {
@@ -48,7 +48,7 @@ export default function SettingsPanel({
     }
     window.addEventListener("mousedown", handlePointerDown);
     return () => window.removeEventListener("mousedown", handlePointerDown);
-  }, [menuOpen, evalMenuOpen]);
+  }, [datasetMenuOpen, evalMenuOpen]);
 
   const activeDataset = availableDatasets.find(({ key }) => key === settings.dataset);
   const activeDatasetLabel = activeDataset?.label || settings.dataset?.toUpperCase() || "Select dataset";
@@ -87,20 +87,20 @@ export default function SettingsPanel({
 
       <div className="settings-section dataset-settings-section">
         <h4>Dataset</h4>
-        <div className={`dataset-dropdown${menuOpen ? " open" : ""}`} ref={datasetRef}>
+        <div className={`dataset-dropdown${datasetMenuOpen ? " open" : ""}`} ref={datasetRef}>
           <button
             type="button"
             className="dataset-dropdown-trigger"
             aria-label="Search dataset"
             aria-haspopup="listbox"
-            aria-expanded={menuOpen}
+            aria-expanded={datasetMenuOpen}
             disabled={!availableDatasets.length}
             onClick={() => setDatasetOpen((prev) => !prev)}
           >
             <span>{activeDatasetLabel}</span>
             <ChevronDown size={16} className="dataset-dropdown-chevron" aria-hidden="true" />
           </button>
-          {menuOpen && (
+          {datasetMenuOpen && (
             <ul className="dataset-dropdown-menu" role="listbox" aria-label="Available datasets">
               {availableDatasets.map(({ key: dataset, label }) => {
                 const selected = settings.dataset === dataset;

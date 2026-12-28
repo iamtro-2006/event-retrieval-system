@@ -148,11 +148,20 @@ async def godmode_submit(payload: VerifiedSubmit) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Invalid task or empty submission queue")
 
     def time_ms(item: dict[str, Any]) -> int:
-        return max(0, int(round(float(item.get("timestamp") or 0) * 1000)))
+        timestamp = item.get("timestamp")
+        if timestamp is None:
+            raise HTTPException(status_code=400, detail="Submission item requires timestamp in seconds")
+        value = float(timestamp)
+        if value < 0:
+            raise HTTPException(status_code=400, detail="Submission item timestamp must be non-negative")
+        return int(round(value * 1000))
 
     def media(item: dict[str, Any]) -> dict[str, Any]:
+        video_id = str(item.get("video_id") or "").strip()
+        if not video_id:
+            raise HTTPException(status_code=400, detail="Every queue item needs video_id")
         value = time_ms(item)
-        return {"mediaItemName": str(item.get("video_id") or "").strip(), "start": value, "end": value}
+        return {"mediaItemName": video_id, "start": value, "end": value}
 
     if task == "kis":
         body = {"answerSets": [{"answers": [media(payload.items[0])]}]}

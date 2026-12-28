@@ -535,32 +535,36 @@ def package_bundle(
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_suffix(".zip.partial")
-    with zipfile.ZipFile(
-        partial, "w", compression=zipfile.ZIP_STORED, allowZip64=True
-    ) as bundle:
-        for path in tqdm(sorted(paths), desc="Package prebuilt backend", unit="file"):
-            if (
-                path.is_symlink()
-                or not path.resolve().is_relative_to(root)
-                or path.name.endswith((".partial", ".tmp"))
-            ):
-                raise ValueError(f"Incomplete/unsafe bundle file: {path}")
-            relative = path.relative_to(root).as_posix()
-            checksum = hashlib.sha256()
-            size = 0
-            # Hash the bytes being written, without a separate full-file pass.
-            with path.open("rb") as source, bundle.open(
-                "data/" + relative, "w", force_zip64=True
-            ) as target:
-                for block in iter(lambda: source.read(1024 * 1024), b""):
-                    target.write(block)
-                    checksum.update(block)
-                    size += len(block)
-            files[relative] = {"size": size, "sha256": checksum.hexdigest()}
-        payload = json.dumps(manifest, ensure_ascii=False, indent=2)
-        bundle.writestr("data/" + MANIFEST, payload)
-    (root / MANIFEST).write_text(payload, encoding="utf-8")
-    partial.replace(output)
+    try:
+        with zipfile.ZipFile(
+            partial, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+        ) as bundle:
+            for path in tqdm(sorted(paths), desc="Package prebuilt backend", unit="file"):
+                if (
+                    path.is_symlink()
+                    or not path.resolve().is_relative_to(root)
+                    or path.name.endswith((".partial", ".tmp"))
+                ):
+                    raise ValueError(f"Incomplete/unsafe bundle file: {path}")
+                relative = path.relative_to(root).as_posix()
+                checksum = hashlib.sha256()
+                size = 0
+                # Hash the bytes being written, without a separate full-file pass.
+                with path.open("rb") as source, bundle.open(
+                    "data/" + relative, "w", force_zip64=True
+                ) as target:
+                    for block in iter(lambda: source.read(1024 * 1024), b""):
+                        target.write(block)
+                        checksum.update(block)
+                        size += len(block)
+                files[relative] = {"size": size, "sha256": checksum.hexdigest()}
+            payload = json.dumps(manifest, ensure_ascii=False, indent=2)
+            bundle.writestr("data/" + MANIFEST, payload)
+        (root / MANIFEST).write_text(payload, encoding="utf-8")
+        partial.replace(output)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return manifest
 
 

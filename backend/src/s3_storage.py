@@ -52,17 +52,31 @@ def notebook_session(region):
 
 
 def download_checkpoint(client, bucket, key, target):
+    import os
+    from pathlib import Path
     from tqdm.auto import tqdm
 
+    target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     meta = client.head_object(Bucket=bucket, Key=key)
     size = meta["ContentLength"]
-    with tqdm(
-        total=size,
-        unit="B",
-        unit_scale=True,
-        unit_divisor=1024,
-        desc=f"Download {target.name}",
-    ) as bar:
-        client.download_file(bucket, key, str(target), Callback=bar.update)
+    partial = target.with_suffix(target.suffix + ".partial")
+    try:
+        with tqdm(
+            total=size,
+            unit="B",
+            unit_scale=True,
+            unit_divisor=1024,
+            desc=f"Download {target.name}",
+        ) as bar:
+            client.download_file(bucket, key, str(partial), Callback=bar.update)
+        actual_size = partial.stat().st_size
+        if actual_size != size:
+            raise EOFError(
+                f"Downloaded checkpoint size mismatch for {key}: expected {size}, got {actual_size}"
+            )
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return meta

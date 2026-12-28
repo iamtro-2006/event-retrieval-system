@@ -77,7 +77,9 @@ def es_command(home, repository):
             state[key] = {"uid": user.pw_uid, "ino": stat_info.st_ino}
             changed = True
         if changed:
-            marker.write_text(json.dumps(state), encoding="utf-8")
+            tmp_marker = marker.with_suffix(marker.suffix + ".tmp")
+            tmp_marker.write_text(json.dumps(state), encoding="utf-8")
+            tmp_marker.replace(marker)
         command = ["runuser", "-u", "erselastic", "--", *command]
     return command, {**os.environ, "ES_JAVA_OPTS": "-Xms512m -Xmx512m"}
 
@@ -240,4 +242,6 @@ def restore_snapshot(data, es_home, manifest, client=None):
         counts = request(client, "GET", f"/{name}/_count")
         if counts.get("_shards", {}).get("failed") or counts["count"] != expected:
             raise RuntimeError(f"Prebuilt Elasticsearch document count differs: {name}")
-    marker.write_text(json.dumps(manifest["bundle_id"]), encoding="utf-8")
+    tmp_marker = marker.with_suffix(marker.suffix + ".tmp")
+    tmp_marker.write_text(json.dumps(manifest["bundle_id"]), encoding="utf-8")
+    tmp_marker.replace(marker)
