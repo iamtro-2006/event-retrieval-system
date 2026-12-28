@@ -268,7 +268,7 @@ def build_maps(root: Path, dataset: str, tau=5., right_weight=2.):
 
 
 class SegmentMaps:
-    def __init__(self, root: Path, dataset: str, source: str, records):
+    def __init__(self, root: Path, dataset: str, source: str, records, *, source_hash=None):
         self.forward = defaultdict(list)
         self.reverse = defaultdict(list)
         self.relations = defaultdict(dict)
@@ -278,7 +278,8 @@ class SegmentMaps:
                            else 'inside_plus_nearest_boundary_and_empty_shot_two_sided_v3')
         if manifest.get('mapping_policy') != expected_policy:
             raise RuntimeError(f'{source} mapping policy changed; rebuild maps with scripts.build_segment_data --maps-only')
-        if manifest['source_hash'] != fingerprint(records):
+        computed_hash = fingerprint(records) if source_hash is None else source_hash
+        if manifest['source_hash'] != computed_hash:
             raise RuntimeError(f'Stale {source} mapping; rebuild maps and segment indexes')
         known = {r['segment_id'] for r in records}
         for path in folder.glob('*.csv'):

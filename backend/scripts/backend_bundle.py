@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import time
 import uuid
 import zipfile
 
@@ -308,7 +309,12 @@ def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
     from src.retrieval.segment_data import load_indexable_segments
 
     root = Path(root)
+    root_resolved = str(root.resolve())
+    root_prefix = root_resolved.rstrip(os.sep) + os.sep
+    backend_resolved = str((root.parent / "backend").resolve())
     for dataset in ranges:
+        started = time.perf_counter()
+        print(f"[validate] {dataset}: checking visual FAISS & metadata...", flush=True)
         folder = visual_folder(root, dataset)
         index = faiss.read_index(str(folder / "keyframe.faiss"))
         cache = np.load(folder / "vectors_fp32.npy", mmap_mode="r", allow_pickle=False)
@@ -332,13 +338,14 @@ def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
             for row in rows:
                 for key in ("keyframe_path", "embedding_path", "map_path"):
                     raw = row.get(key, "").replace("\\", "/")
-                    if raw and (Path(raw).is_absolute() or ":" in raw):
+                    if not raw:
+                        continue
+                    if raw.startswith("/") or ":" in raw:
                         raise ValueError(
                             "Bundle metadata must use portable relative paths"
                         )
-                    if raw and not (
-                        root.parent / "backend" / raw
-                    ).resolve().is_relative_to(root.resolve()):
+                    normalized = os.path.normpath(os.path.join(backend_resolved, raw))
+                    if normalized != root_resolved and not normalized.startswith(root_prefix):
                         raise ValueError("Bundle metadata path escapes data root")
             if color:
                 with np.load(root / "database" / f"color_5x5_{dataset}.npz", allow_pickle=False) as grid:
@@ -347,11 +354,17 @@ def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
         finally:
             cache._mmap.close()
         del index
+        print(
+            f"[validate] {dataset}: visual index OK ({len(rows)} frames, {time.perf_counter() - started:.1f}s)",
+            flush=True,
+        )
         for source in sources:
             if coverage is not None and not coverage[source]:
                 continue
             if not color and source == "asr" and not load_indexable_segments(root, dataset, source):
                 continue
+            seg_started = time.perf_counter()
+            print(f"[validate] {dataset}: checking {source} segment index...", flush=True)
             segment = SegmentIndex(root, dataset, source)
             try:
                 if source == "shot":
@@ -364,20 +377,22 @@ def validate_indexes(root, ranges, sources, *, color=True, coverage=None):
                         raise ValueError(
                             f"Shot mapping misses {len(missing)} keyframes: {sorted(missing)[:5]}"
                         )
-                if len(segment.records) != len(
-                    load_indexable_segments(root, dataset, source)
-                ):
+                expected_count = segment.indexable_count
+                if len(segment.records) != expected_count:
                     if source != "asr" or coverage is not None:
                         raise ValueError(
                             f"{source}: incomplete index; all source segments must be embedded"
                         )
-                    expected = len(load_indexable_segments(root, dataset, source))
                     print(
                         f"[WARN] {dataset}/asr: partial index accepted: "
-                        f"{len(segment.records)}/{expected} segments indexed; "
-                        f"{expected - len(segment.records)} without indexed embeddings",
+                        f"{len(segment.records)}/{expected_count} segments indexed; "
+                        f"{expected_count - len(segment.records)} without indexed embeddings",
                         flush=True,
                     )
+                print(
+                    f"[validate] {dataset}: {source} index OK ({len(segment.records)} segments, {time.perf_counter() - seg_started:.1f}s)",
+                    flush=True,
+                )
             finally:
                 segment.vectors._mmap.close()
                 del segment
@@ -549,35 +564,47 @@ def package_bundle(
     return manifest
 
 
-def verify_bundle(root):
+def verify_bundle(root, *, verify_hashes=True):
     root = Path(root).resolve()
+    root_str = str(root)
+    root_prefix = root_str.rstrip(os.sep) + os.sep
     manifest = load_manifest(root)
+    started = time.perf_counter()
+    desc = "Verify prebuilt data" if verify_hashes else "Check prebuilt files (size)"
     for relative, spec in tqdm(
-        manifest["files"].items(), desc="Verify prebuilt data", unit="file"
+        manifest["files"].items(), desc=desc, unit="file"
     ):
         parts = PurePosixPath(relative)
-        target = (root / relative).resolve()
-        if (
-            parts.is_absolute()
-            or ".." in parts.parts
-            or "\\" in relative
-            or not target.is_relative_to(root)
-        ):
+        if parts.is_absolute() or ".." in parts.parts or "\\" in relative:
             raise ValueError("Unsafe bundle manifest path")
-        if (
-            not target.is_file()
-            or target.stat().st_size != spec["size"]
-            or digest(target) != spec["sha256"]
-        ):
+        normalized = os.path.normpath(os.path.join(root_str, relative))
+        if normalized != root_str and not normalized.startswith(root_prefix):
+            raise ValueError("Unsafe bundle manifest path")
+        target = Path(normalized)
+        if not target.is_file() or target.stat().st_size != spec["size"]:
             raise ValueError(
                 f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
             )
+        if verify_hashes and digest(target) != spec["sha256"]:
+            raise ValueError(
+                f"Bundle file missing/corrupt: {relative}; download the complete bundle again"
+            )
+    print(
+        f"[verify] {len(manifest['files'])} files OK "
+        f"({'sha256' if verify_hashes else 'size-only'}, {time.perf_counter() - started:.1f}s)",
+        flush=True,
+    )
     if manifest["format"] == 2:
         for dataset, bounds in manifest["ranges"].items():
             sources = [] if dataset in manifest.get("visual_only", []) else [k for k in manifest["sources"] if k == "asr"]
             if dataset in manifest.get("coverage", {}):
                 sources = ["asr"] if manifest["coverage"][dataset].get("asr") else []
+            print(f"[verify] Validating checkpoint {dataset}...", flush=True)
             validate_checkpoint(root, {dataset: bounds}, sources, manifest.get("excluded"), manifest.get("coverage"))
+        print(
+            f"[verify] Bundle {manifest['bundle_id']} ready ({time.perf_counter() - started:.1f}s total)",
+            flush=True,
+        )
         return manifest
     validate_sources(
         root,
@@ -586,6 +613,10 @@ def verify_bundle(root):
         include_media=manifest.get("media_included", True),
     )
     validate_indexes(root, manifest["ranges"], manifest["sources"])
+    print(
+        f"[verify] Bundle {manifest['bundle_id']} ready ({time.perf_counter() - started:.1f}s total)",
+        flush=True,
+    )
     return manifest
 
 

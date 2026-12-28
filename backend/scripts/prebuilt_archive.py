@@ -12,12 +12,33 @@ import zlib
 from tqdm.auto import tqdm
 
 
-def archive_digests(path):
-    values = {"md5": hashlib.md5(), "sha256": hashlib.sha256()}
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(8 * 2**20), b""):
-            for digest in values.values():
-                digest.update(block)
+def archive_digests(path, *, algorithms=("md5", "sha256"), show_progress=False):
+    path = Path(path)
+    values = {name: hashlib.new(name) for name in algorithms}
+    if not values:
+        return {}
+    size = path.stat().st_size if show_progress else None
+    bar = (
+        tqdm(
+            total=size,
+            desc=f"Hash {path.name}",
+            unit="B",
+            unit_scale=True,
+            unit_divisor=1024,
+        )
+        if show_progress
+        else None
+    )
+    try:
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(8 * 2**20), b""):
+                for digest in values.values():
+                    digest.update(block)
+                if bar is not None:
+                    bar.update(len(block))
+    finally:
+        if bar is not None:
+            bar.close()
     return {key: value.hexdigest() for key, value in values.items()}
 
 

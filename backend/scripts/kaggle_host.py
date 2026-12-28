@@ -63,7 +63,12 @@ async def serve(config):
     log.info('Search contract: %s', validate_search_contract(backend))
     from scripts.backend_bundle import verify_bundle
 
-    manifest = verify_bundle(config["data_root"])
+    verify_hashes = bool(config.get("verify_hashes", False))
+    log.info(
+        "Verifying bundle (%s)...",
+        "full sha256" if verify_hashes else "fast size + index check",
+    )
+    manifest = verify_bundle(config["data_root"], verify_hashes=verify_hashes)
     if set(config["datasets"]) != set(manifest["ranges"]):
         raise ValueError("Host datasets differ from prebuilt bundle")
     os.environ["QWEN_EMBEDDING_ENGINE"] = "vllm"
@@ -113,9 +118,11 @@ async def serve(config):
             es_home = Path(config["es_home"])
             from scripts.elasticsearch_runtime import es_command, restore_snapshot
 
+            log.info("Preparing Elasticsearch runtime and snapshot permissions...")
             command, environment = es_command(
                 es_home, Path(config["data_root"]) / "elasticsearch_snapshot"
             )
+            log.info("Starting Elasticsearch...")
             es = launch("elasticsearch", command, environment)
             await ready("http://127.0.0.1:9200", es)
             await asyncio.to_thread(

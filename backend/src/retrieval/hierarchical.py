@@ -52,9 +52,18 @@ class SegmentIndex:
                     raise RuntimeError(f'{video}: shot index/artifact profiles differ')
         self.records = meta['records']
         source_records = list(load_segments(root, dataset, source))
-        indexable_records = load_indexable_segments(root, dataset, source)
-        if fingerprint(indexable_records) != meta['source_hash']:
+        source_hash = fingerprint(source_records)
+        if source in ('caption', 'shot') and source_records:
+            maps = SegmentMaps(root, dataset, source, source_records, source_hash=source_hash)
+            indexable_records = [r for r in source_records if maps.forward.get(r['segment_id'])]
+            indexable_hash = fingerprint(indexable_records)
+        else:
+            maps = SegmentMaps(root, dataset, source, source_records, source_hash=source_hash)
+            indexable_records = source_records
+            indexable_hash = source_hash
+        if indexable_hash != meta['source_hash']:
             raise RuntimeError(f'Stale {source} index; rebuild segment data')
+        self.indexable_count = len(indexable_records)
         expected_by_id = {record['segment_id']: record for record in indexable_records}
         indexed_ids = [record.get('segment_id') for record in self.records]
         if (any(segment_id not in expected_by_id for segment_id in indexed_ids)
@@ -70,7 +79,7 @@ class SegmentIndex:
         self.vectors = np.load(folder / 'vectors_fp32.npy', mmap_mode='r')
         if len(self.records) != self.index.ntotal or self.vectors.shape != (len(self.records), self.index.d):
             raise RuntimeError('Segment index/metadata/vector mismatch')
-        self.maps = SegmentMaps(root, dataset, source, source_records)
+        self.maps = maps
         self.by_id = {r['segment_id']: i for i, r in enumerate(self.records)}
 
 

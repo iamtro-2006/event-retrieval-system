@@ -55,6 +55,14 @@ def download_checkpoint(client, bucket, key, target):
     from tqdm.auto import tqdm
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    size = client.head_object(Bucket=bucket, Key=key)["ContentLength"]
-    with tqdm(total=size, unit="B", unit_scale=True, desc=f"Download {target.name}") as bar:
+    meta = client.head_object(Bucket=bucket, Key=key)
+    size = meta["ContentLength"]
+    with tqdm(
+        total=size,
+        unit="B",
+        unit_scale=True,
+        unit_divisor=1024,
+        desc=f"Download {target.name}",
+    ) as bar:
         client.download_file(bucket, key, str(target), Callback=bar.update)
+    return meta

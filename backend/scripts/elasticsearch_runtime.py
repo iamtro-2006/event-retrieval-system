@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -10,6 +11,8 @@ import time
 
 import httpx
 import yaml
+
+log = logging.getLogger("ers.elasticsearch")
 
 ES_VERSION = "8.18.0"
 REPOSITORY = "ers_prebuilt"
@@ -39,13 +42,42 @@ def es_command(home, repository):
         import pwd
 
         try:
-            pwd.getpwnam("erselastic")
+            user = pwd.getpwnam("erselastic")
         except KeyError:
+            log.info("Creating system user erselastic...")
             subprocess.run(
                 ["useradd", "--system", "--no-create-home", "erselastic"], check=True
             )
+            user = pwd.getpwnam("erselastic")
+        # Keep ownership marker inside ES_HOME so snapshot repository stays untouched.
+        marker = home / ".ers-chown.json"
+        try:
+            state = json.loads(marker.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError, OSError):
+            state = {}
+        changed = False
         for folder in (home, repository):
+            stat_info = folder.stat()
+            key = str(folder)
+            recorded = state.get(key)
+            if (
+                isinstance(recorded, dict)
+                and recorded.get("uid") == user.pw_uid
+                and recorded.get("ino") == stat_info.st_ino
+                and stat_info.st_uid == user.pw_uid
+            ):
+                log.info("Ownership already set for %s; skipping chown -R", folder)
+                continue
+            started = time.perf_counter()
+            log.info("Changing owner of %s to erselastic (chown -R)...", folder)
             subprocess.run(["chown", "-R", "erselastic", str(folder)], check=True)
+            log.info(
+                "Changed owner of %s in %.1fs", folder, time.perf_counter() - started
+            )
+            state[key] = {"uid": user.pw_uid, "ino": stat_info.st_ino}
+            changed = True
+        if changed:
+            marker.write_text(json.dumps(state), encoding="utf-8")
         command = ["runuser", "-u", "erselastic", "--", *command]
     return command, {**os.environ, "ES_JAVA_OPTS": "-Xms512m -Xmx512m"}
 
