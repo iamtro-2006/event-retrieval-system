@@ -25,9 +25,10 @@ export function sequenceLanes(matches) {
   });
 }
 
-export function sequenceLabel(result) {
-  const source = result.search_mode;
-  const kind = source === 'asr' ? 'ASR' : 'Sequence';
-  const id = result.segment_id ?? result.raw?.segment_id;
-  return id ? `${kind} ${String(id).split(':').at(-1)}` : kind;
+export function sequenceLabel(result, fallbackOrder = null) {
+  const id = result?.segment_id ?? result?.raw?.segment_id;
+  const tail = id ? String(id).split(':').at(-1) : null;
+  const shortId = tail && /^\d+$/.test(tail) ? String(Number(tail)) : tail;
+  const number = shortId ?? (fallbackOrder != null ? String(fallbackOrder) : null);
+  return number ? `Seq ${number}` : 'Seq';
 }

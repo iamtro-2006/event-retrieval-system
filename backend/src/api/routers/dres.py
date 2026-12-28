@@ -15,7 +15,11 @@ from src.api.legacy.dres_client import (
     normalize_dres_verdict,
     pick_active_evaluation_id,
 )
-from src.api.schemas.legacy import DresLoginRequest, DresSubmitRequest
+from src.api.schemas.legacy import (
+    DresEvaluationsRequest,
+    DresLoginRequest,
+    DresSubmitRequest,
+)
 
 router = APIRouter(tags=["legacy-dres"])
 
@@ -63,6 +67,21 @@ def dres_login(payload: DresLoginRequest):
     }
 
 
+@router.post("/api/dres/evaluations")
+def dres_evaluations(payload: DresEvaluationsRequest):
+    """Fetch all evaluations visible to the authenticated DRES session."""
+    dres_url = clean_external_url(payload.dres_url)
+    session_id = payload.session_id.strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing active session_id")
+    evaluations = fetch_dres_evaluations(dres_url, session_id)
+    return {
+        "status": "ok",
+        "evaluation_id": pick_active_evaluation_id(evaluations),
+        "evaluations": evaluations,
+    }
+
+
 @router.post("/api/dres/submit")
 def dres_submit(payload: DresSubmitRequest):
     """Submit KIS, ordered TRAKE, or QA answers to the active evaluation."""
@@ -86,9 +105,12 @@ def dres_submit(payload: DresSubmitRequest):
 
     def item_time_ms(item: dict) -> int:
         timestamp = item.get("timestamp")
-        if timestamp is not None and float(timestamp) >= 0:
-            return int(round(float(timestamp) * 1000))
-        return max(0, int(item.get("frame_id") or 0))
+        if timestamp is None:
+            raise HTTPException(status_code=400, detail="Submission item requires timestamp in seconds")
+        value = float(timestamp)
+        if value < 0:
+            raise HTTPException(status_code=400, detail="Submission item timestamp must be non-negative")
+        return int(round(value * 1000))
 
     def media_answer(item: dict) -> dict:
         video_id = str(item.get("video_id") or "").strip()
@@ -112,15 +134,17 @@ def dres_submit(payload: DresSubmitRequest):
         answer = (payload.answer or "").strip()
         if not answer:
             raise HTTPException(status_code=400, detail="QA requires a non-empty answer")
-        item = items[0]
-        video_id = str(item.get("video_id") or "").strip()
-        if not video_id:
-            raise HTTPException(status_code=400, detail="QA queue item needs video_id")
-        text = f"QA-{answer}-{video_id}-{item_time_ms(item)}"
-        submit_payload = {"answerSets": [{"answers": [{"text": text}]}]}
+        # Standard DRES v2 text answer; adjust if a competition requires a custom prefix.
+        submit_payload = {"answerSets": [{"answers": [{"text": answer}]}]}
 
     try:
-        res = requests.post(f"{dres_url}/api/v2/submit/{evaluation_id}", params={"session": payload.session_id}, json=submit_payload, timeout=15)
+        res = requests.post(
+            f"{dres_url}/api/v2/submit/{evaluation_id}",
+            params={"session": payload.session_id},
+            headers=DRES_HEADERS,
+            json=submit_payload,
+            timeout=15,
+        )
         return normalize_dres_verdict(res)
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"DRES submit connection failed: {e}")

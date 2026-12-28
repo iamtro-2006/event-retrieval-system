@@ -50,7 +50,11 @@ test('preview includes every sequence in the selected video and preserves result
   assert.deepEqual(matches.map(({id,rank,start,end}) => ({id,rank,start,end})), [
     {id:'a',rank:1,start:0,end:10}, {id:'c',rank:3,start:60,end:70}]);
   assert.deepEqual(videoSequenceMatches(results,'missing'), []);
-  assert.equal(sequenceLabel({search_mode:'asr',segment_id:'v3c:00001:asr:000005'}),'ASR 000005');
+  assert.equal(sequenceLabel({search_mode:'asr',segment_id:'v3c:00001:asr:000005'}),'Seq 5');
+  assert.equal(sequenceLabel({search_mode:'temporal',segment_id:'v3c:00001:seq:000012'}),'Seq 12');
+  assert.equal(sequenceLabel({search_mode:'asr',segment_id:'v3c:00001:asr:000000'}),'Seq 0');
+  assert.equal(sequenceLabel({search_mode:'temporal'}, 3),'Seq 3');
+  assert.equal(sequenceLabel({search_mode:'temporal'}),'Seq');
   assert.deepEqual(sequenceBounds({raw:{temporal_start_time:3, temporal_end_time:7}}),{start:3,end:7});
 });
 

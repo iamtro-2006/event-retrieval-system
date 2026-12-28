@@ -93,7 +93,7 @@ export default function GroupedResults({
           </div>
         </section>
       )}
-      {groups.map(({ videoId, items }) => {
+      {groups.map(({ videoId, items }, groupIndex) => {
         const hasTemporal = items.some(
           (item) => Array.isArray(item.matched_sequence) && item.matched_sequence.length > 0
         );
@@ -102,7 +102,7 @@ export default function GroupedResults({
           : { "--frame-cols": columns };
 
         return (
-          <DeferredResultGroup key={videoId}>{() => <>
+          <DeferredResultGroup key={videoId} eager={groupIndex < 4}>{() => <>
             <div className="video-strip-label">
               <span>{videoId}</span>
             </div>

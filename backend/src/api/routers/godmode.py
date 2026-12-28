@@ -167,8 +167,8 @@ async def godmode_submit(payload: VerifiedSubmit) -> dict[str, Any]:
         answer = (payload.answer or "").strip()
         if not answer:
             raise HTTPException(status_code=400, detail="QA requires an answer")
-        item = payload.items[0]
-        body = {"answerSets": [{"answers": [{"text": f"QA-{answer}-{item.get('video_id')}-{time_ms(item)}"}]}]}
+        # Standard DRES v2 text answer; adjust if a competition requires a custom prefix.
+        body = {"answerSets": [{"answers": [{"text": answer}]}]}
 
     try:
         response = await asyncio.to_thread(

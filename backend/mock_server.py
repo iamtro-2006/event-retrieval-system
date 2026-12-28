@@ -307,11 +307,31 @@ async def translate(request: Request):
     return {"text": body.get("text", ""), "translated_text": body.get("text", ""), "provider": "mock", "mock": True}
 
 
+MOCK_EVALUATIONS = [
+    {"id": "3b3af446-ac5f-46dc-96a5-69a96519008f", "name": "VBS Main Session 1", "status": "ACTIVE"},
+    {"id": "9f1c2e7a-4b8d-4d3a-a12f-8c0e5b6d7a91", "name": "VBS Main Session 2", "status": "ACTIVE"},
+    {"id": "c4d8a102-7e31-49b5-9c12-3f6a0e8b2d45", "name": "AVS Practice Round", "status": "CREATED"},
+    {"id": "7a2e9b14-1f60-4c88-8b53-2d9f1a4e6c70", "name": "KIS-V Rehearsal", "status": "CREATED"},
+    {"id": "e5b3f820-6a94-41d7-b205-9a4c7d1e8f33", "name": "QA Dry Run", "status": "CREATED"},
+    {"id": "1d4a7c89-3b25-4e61-a940-6f2b8d5c1e12", "name": "Warmup Morning", "status": "TERMINATED"},
+    {"id": "8c6f0e31-9d42-47a8-8173-4b5e2a9d6f08", "name": "Warmup Afternoon", "status": "TERMINATED"},
+    {"id": "52ab4d9e-0c73-4f19-9e64-7d1c3b8a2f56", "name": "LHE Test Set", "status": "TERMINATED"},
+    {"id": "a90e3f67-2c51-48b4-86d9-1e4a7c0b5d29", "name": "MVK Test Set", "status": "TERMINATED"},
+    {"id": "6f7d2a18-5e84-42c3-b711-0d3f9e6a4c81", "name": "Legacy Eval Archive", "status": "TERMINATED"},
+]
+
+
 @app.post("/api/dres/login")
 def dres_login():
     return {"session_id": "mock-session", "mock": True,
-            "evaluation_id": "mock-evaluation", "user": {"username": "mock-user"},
-            "evaluations": [{"id": "mock-evaluation", "name": "Mock evaluation"}], "status": "ok"}
+            "evaluation_id": MOCK_EVALUATIONS[0]["id"], "user": {"username": "mock-user"},
+            "evaluations": MOCK_EVALUATIONS, "status": "ok"}
+
+
+@app.post("/api/dres/evaluations")
+def dres_evaluations():
+    return {"status": "ok", "evaluation_id": MOCK_EVALUATIONS[0]["id"],
+            "evaluations": MOCK_EVALUATIONS, "mock": True}
 
 
 @app.post("/api/dres/submit")

@@ -53,17 +53,35 @@ def normalize_dres_verdict(response: requests.Response) -> dict[str, Any]:
     except Exception:
         data = {"raw": response.text or ""}
 
-    raw_text = (response.text or "").lower()
+    description = data.get("description") if isinstance(data, dict) else None
     if response.status_code == 412:
-        return {"status": "wrong", "message": "Wrong Answer", "data": data}
+        return {
+            "status": "error",
+            "message": description or "Submission rejected by server (HTTP 412)",
+            "data": data,
+        }
     if not response.ok:
-        return {"status": "error", "message": data.get("description", f"HTTP Error {response.status_code}"), "data": data}
+        return {
+            "status": "error",
+            "message": description or f"HTTP Error {response.status_code}",
+            "data": data,
+        }
     if response.status_code == 202:
-        return {"status": "pending", "message": "Submitted, waiting for verdict", "data": data}
+        return {
+            "status": "pending",
+            "message": description or "Submitted, waiting for verdict",
+            "data": data,
+        }
 
-    verdict = str(data.get("submission", "")).upper()
-    if "CORRECT" in verdict or "CORRECT" in raw_text:
-        return {"status": "correct", "message": "Correct!", "data": data}
-    if "WRONG" in verdict or "WRONG" in raw_text:
-        return {"status": "wrong", "message": "Wrong Answer", "data": data}
-    return {"status": "pending", "message": "Submitted", "data": data}
+    verdict = str(data.get("submission", "")).strip().upper() if isinstance(data, dict) else ""
+    if verdict == "CORRECT":
+        return {"status": "correct", "message": description or "Correct!", "data": data}
+    if verdict == "WRONG":
+        return {"status": "wrong", "message": description or "Wrong Answer", "data": data}
+    if verdict in {"INDETERMINATE", "UNDECIDABLE"}:
+        return {
+            "status": "pending",
+            "message": description or verdict.title(),
+            "data": data,
+        }
+    return {"status": "pending", "message": description or "Submitted", "data": data}

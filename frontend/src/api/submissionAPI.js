@@ -39,6 +39,27 @@ export async function loginDresViaBackend({ dresUrl, username, password }) {
   return response.json();
 }
 
+export async function fetchDresEvaluationsViaBackend({ dresUrl, sessionId }) {
+  const response = await fetch(apiUrl("/api/dres/evaluations"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...NGROK_HEADER,
+    },
+    body: JSON.stringify({
+      dres_url: dresUrl,
+      session_id: sessionId,
+    }),
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(extractErrorMessage(text, "Could not fetch DRES evaluations"));
+  }
+
+  return response.json();
+}
+
 export async function submitDresViaBackend({
   dresUrl,
   sessionId,

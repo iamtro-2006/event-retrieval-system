@@ -22,9 +22,7 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
   const preview = useMemo(() => {
     if (!items.length) return null;
     if (task === "qa") {
-      const item = items[0];
-      const timeMs = Math.round(Number(item.timestamp || 0) * 1000);
-      return { answerSets: [{ answers: [{ text: `QA-${answer || "<ANSWER>"}-${item.video_id}-${timeMs}` }] }] };
+      return { answerSets: [{ answers: [{ text: answer || "<ANSWER>" }] }] };
     }
     if (task === "trake") {
       const videoId = items[0].video_id;

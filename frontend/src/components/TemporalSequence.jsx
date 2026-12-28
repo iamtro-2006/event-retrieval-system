@@ -5,6 +5,7 @@ import HighlightedSnippet from "./HighlightedSnippet";
 import { VideoVotes } from "./VideoFilter";
 import RefineButton from './RefineButton';
 import ObjectOverlay from './ObjectOverlay';
+import { sequenceLabel } from '../utils/sequenceMatches';
 
 function makeFrameResult(result, frame, idx) {
   const frameId = Number(frame.frame_id ?? frame.keyframe_id ?? frame.keyframe_id_int ?? idx);
@@ -73,34 +74,21 @@ const TemporalSequence = memo(function TemporalSequence({
   const sequenceOrder = index + 1;
   const segmentId = result.segment_id ?? result.raw?.segment_id;
   const isSegment = ["asr", "caption"].includes(result.search_mode);
-  const segmentKind = result.search_mode === "asr" ? "ASR" : "Segment";
-  const segmentNumber = segmentId ? String(segmentId).split(":").at(-1) : null;
   const startTime = Number(result.temporal?.start_time ?? result.timestamp ?? 0).toFixed(2);
   const endTime = Number(result.temporal?.end_time ?? result.timestamp ?? 0).toFixed(2);
-  const segmentTag = `${segmentKind} #${segmentNumber || sequenceOrder}`;
-  const seqTag = segmentNumber ? `Seq ${segmentNumber}` : `Seq #${sequenceOrder}`;
-  const headerLabel = isSegment
-    ? (contained
-      ? `${segmentTag} · ${startTime}–${endTime}s`
-      : segmentNumber
-        ? `#${sequenceOrder} · ${segmentTag} · ${startTime}–${endTime}s`
-        : `${segmentTag} · ${startTime}–${endTime}s`)
-    : (contained
-      ? `${result.video_id}${segmentNumber ? ` · Seq ${segmentNumber}` : ""} · ${startTime}–${endTime}s`
-      : `${seqTag} · ${result.video_id} · ${startTime}–${endTime}s`);
+  const seqTag = sequenceLabel(result, sequenceOrder);
+  const headerLabel = contained
+    ? `${seqTag} · ${startTime}–${endTime}s`
+    : `#${sequenceOrder} · ${result.video_id} · ${seqTag} · ${startTime}–${endTime}s`;
 
   return (
     <section ref={sectionRef} className={`temporal-sequence-block temporal-events-${Math.min(sequence.length, 6)}${contained ? ' is-contained' : ''}${active ? ' is-previewing' : ''}`} style={{ "--sequence-event-total": sequence.length, "--stagger-index": index }}>
       <div className="temporal-sequence-toolbar temporal-sequence-header">
         <div title={segmentId || result.video_id}>
           {contained && <button type="button" className="sequence-rank-button" onClick={onActivate} aria-pressed={active} aria-label={`Preview sequence ${sequenceOrder}`}>#{sequenceOrder}</button>}
-          {contained && isSegment && <span className="sequence-video-id">{result.video_id}</span>}
+          {contained && <span className="sequence-video-id">{result.video_id}</span>}
           <strong>{headerLabel}</strong>
         </div>
-        <span className="temporal-sequence-meta">
-          {Number(result.temporal?.start_time ?? result.timestamp ?? 0).toFixed(2)}s
-          → {Number(result.temporal?.end_time ?? result.timestamp ?? 0).toFixed(2)}s
-        </span>
         <div className="temporal-sequence-actions">
           <button type="button" className="temporal-pill-btn" onClick={() => onPlay?.(result)}>
             <Play size={13} fill="currentColor" /><span className="action-label">Play</span>

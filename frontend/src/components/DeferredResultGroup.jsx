@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 
 // Keep the group's measured space and scroll position while its cards are away.
-export default function DeferredResultGroup({ children }) {
+export default function DeferredResultGroup({ eager = false, children }) {
   const section = useRef(null);
   const scroll = useRef({ left: 0, top: 0 });
   const [height, setHeight] = useState(260);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(eager);
   useEffect(() => {
     const node = section.current;
     const observer = new IntersectionObserver(([entry]) => {

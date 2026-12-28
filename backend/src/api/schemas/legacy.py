@@ -95,6 +95,11 @@ class DresLoginRequest(BaseModel):
     password: str
 
 
+class DresEvaluationsRequest(BaseModel):
+    dres_url: str
+    session_id: str
+
+
 class DresSubmitRequest(BaseModel):
     dres_url: str
     session_id: str

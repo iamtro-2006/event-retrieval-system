@@ -1,5 +1,7 @@
-import { useEffect } from "react";
-import { X, SlidersHorizontal, ShieldCheck, LogIn, LogOut, Crown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { X, SlidersHorizontal, LogIn, LogOut, ChevronDown, Check, RefreshCw } from "lucide-react";
+
+const EVAL_STATUS_RANK = { ACTIVE: 0, CREATED: 1, TERMINATED: 2 };
 
 export default function SettingsPanel({
   open,
@@ -10,19 +12,57 @@ export default function SettingsPanel({
   onClose,
   onDresLogin,
   onDresLogout,
+  onDresRefreshEvaluations,
   godModeConnected,
 }) {
+  const [datasetOpen, setDatasetOpen] = useState(false);
+  const [evalOpen, setEvalOpen] = useState(false);
+  const datasetRef = useRef(null);
+  const evalRef = useRef(null);
+  const menuOpen = open && datasetOpen;
+  const evalMenuOpen = open && evalOpen;
+
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        if (evalMenuOpen) setEvalOpen(false);
+        else if (menuOpen) setDatasetOpen(false);
+        else onClose();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, menuOpen, evalMenuOpen, onClose]);
+
+  useEffect(() => {
+    if (!menuOpen && !evalMenuOpen) return;
+    function handlePointerDown(event) {
+      if (menuOpen && datasetRef.current && !datasetRef.current.contains(event.target)) {
+        setDatasetOpen(false);
+      }
+      if (evalMenuOpen && evalRef.current && !evalRef.current.contains(event.target)) {
+        setEvalOpen(false);
+      }
+    }
+    window.addEventListener("mousedown", handlePointerDown);
+    return () => window.removeEventListener("mousedown", handlePointerDown);
+  }, [menuOpen, evalMenuOpen]);
+
+  const activeDataset = availableDatasets.find(({ key }) => key === settings.dataset);
+  const activeDatasetLabel = activeDataset?.label || settings.dataset?.toUpperCase() || "Select dataset";
+
+  const evalList = Array.isArray(dres?.evaluations) ? dres.evaluations : [];
+  const sortedEvaluations = [...evalList].sort((a, b) => {
+    const ra = EVAL_STATUS_RANK[String(a?.status || "").toUpperCase()] ?? 3;
+    const rb = EVAL_STATUS_RANK[String(b?.status || "").toUpperCase()] ?? 3;
+    return ra - rb;
+  });
+
+  const selectedEval = sortedEvaluations.find((ev) => ev.id === settings.evaluationId);
+  const hasEvalId = Boolean(settings.evaluationId);
+  const selectedEvalStatus = selectedEval ? String(selectedEval.status || "").toUpperCase() : "";
 
   function updateField(key, value) {
     onChange({
@@ -39,7 +79,7 @@ export default function SettingsPanel({
           Retrieval Settings
         </h3>
 
-        <button type="button" className="settings-close-button" aria-label="Close settings" title="Close settings (Esc)" onClick={onClose}>
+        <button type="button" className="settings-close-button" aria-label="Close settings" title="Close settings (Esc)" onClick={() => { setDatasetOpen(false); setEvalOpen(false); onClose(); }}>
           <X size={17} />
           <span>Close</span>
         </button>
@@ -47,20 +87,42 @@ export default function SettingsPanel({
 
       <div className="settings-section dataset-settings-section">
         <h4>Dataset</h4>
-        <div className="dataset-selector" role="group" aria-label="Search dataset">
-          {availableDatasets.map(({ key: dataset, label }) => (
-            <button
-              key={dataset}
-              type="button"
-              className={settings.dataset === dataset ? "active" : ""}
-              aria-pressed={settings.dataset === dataset}
-              onClick={() => updateField("dataset", dataset)}
-            >
-              {label || dataset.toUpperCase()}
-            </button>
-          ))}
+        <div className={`dataset-dropdown${menuOpen ? " open" : ""}`} ref={datasetRef}>
+          <button
+            type="button"
+            className="dataset-dropdown-trigger"
+            aria-label="Search dataset"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            disabled={!availableDatasets.length}
+            onClick={() => setDatasetOpen((prev) => !prev)}
+          >
+            <span>{activeDatasetLabel}</span>
+            <ChevronDown size={16} className="dataset-dropdown-chevron" aria-hidden="true" />
+          </button>
+          {menuOpen && (
+            <ul className="dataset-dropdown-menu" role="listbox" aria-label="Available datasets">
+              {availableDatasets.map(({ key: dataset, label }) => {
+                const selected = settings.dataset === dataset;
+                return (
+                  <li key={dataset} role="option" aria-selected={selected}>
+                    <button
+                      type="button"
+                      className={selected ? "active" : ""}
+                      onClick={() => {
+                        updateField("dataset", dataset);
+                        setDatasetOpen(false);
+                      }}
+                    >
+                      <span>{label || dataset.toUpperCase()}</span>
+                      {selected && <Check size={15} aria-hidden="true" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-        <p className="settings-warning">All search methods are restricted to the selected physical dataset.</p>
       </div>
 
       <div className="settings-section">
@@ -89,8 +151,6 @@ export default function SettingsPanel({
       </div>
 
       <div className="settings-section">
-        <h4><Crown size={15} /> Collaborative rerank</h4>
-
         <SwitchRow
           label="God Mode"
           checked={settings.godMode}
@@ -116,12 +176,6 @@ export default function SettingsPanel({
             onChange={(e) => updateField("godModeEndpoint", e.target.value.replace(/\/+$/, ""))}
           />
         </label>
-
-        <p className="settings-warning">
-          {settings.mockGodMode
-            ? "Uses the current search results locally to simulate verified answers every 8 seconds. No relay or DRES request is made for the mock feed."
-            : "Only correct DRES verdicts are relayed and pinned to reranked results for clients in the same evaluation."}
-        </p>
       </div>
 
       <div className="settings-section">
@@ -136,14 +190,89 @@ export default function SettingsPanel({
           />
         </label>
 
-        <label className="setting-field">
-          <span>Evaluation ID</span>
-          <input
-            value={settings.evaluationId}
-            placeholder="Optional. Empty = legacy v1 submit"
-            onChange={(e) => updateField("evaluationId", e.target.value)}
-          />
-        </label>
+        <div className="setting-field">
+          <div className="setting-label-row">
+            <span>Evaluation</span>
+            <button
+              type="button"
+              className="eval-refresh-button"
+              aria-label="Refresh evaluations"
+              title={dres?.sessionId ? "Refresh evaluations from DRES" : "Login DRES first"}
+              disabled={!dres?.sessionId || dres?.evaluationsLoading}
+              onClick={onDresRefreshEvaluations}
+            >
+              <RefreshCw size={13} className={dres?.evaluationsLoading ? "spin" : ""} aria-hidden="true" />
+            </button>
+          </div>
+          <div className={`dataset-dropdown eval-dropdown${evalMenuOpen ? " open" : ""}`} ref={evalRef}>
+            <button
+              type="button"
+              className="dataset-dropdown-trigger eval-dropdown-trigger"
+              aria-label="Active DRES evaluation"
+              aria-haspopup="listbox"
+              aria-expanded={evalMenuOpen}
+              title={settings.evaluationId || "Set default in VITE_DRES_EVALUATION_ID"}
+              onClick={() => setEvalOpen((prev) => !prev)}
+            >
+              <span className="eval-trigger-main">
+                <span className={hasEvalId ? "eval-row-id" : "eval-row-id is-empty"}>
+                  {hasEvalId ? settings.evaluationId : "None"}
+                </span>
+                {selectedEvalStatus && (
+                  <span className={`eval-dot is-${selectedEvalStatus.toLowerCase()}`} aria-hidden="true" />
+                )}
+              </span>
+              <ChevronDown size={16} className="dataset-dropdown-chevron" aria-hidden="true" />
+            </button>
+            {evalMenuOpen && (
+              <ul className="dataset-dropdown-menu eval-dropdown-menu" role="listbox" aria-label="DRES evaluations">
+                <li role="option" aria-selected={!hasEvalId}>
+                  <button
+                    type="button"
+                    className={!hasEvalId ? "active" : ""}
+                    onClick={() => {
+                      updateField("evaluationId", "");
+                      setEvalOpen(false);
+                    }}
+                  >
+                    <span className="eval-trigger-main">
+                      <span className="eval-row-id is-empty">None</span>
+                    </span>
+                    {!hasEvalId && <Check size={14} aria-hidden="true" />}
+                  </button>
+                </li>
+                {sortedEvaluations.map((ev) => {
+                  const status = String(ev.status || "UNKNOWN").toUpperCase();
+                  const selected = settings.evaluationId === ev.id;
+                  return (
+                    <li key={ev.id} role="option" aria-selected={selected}>
+                      <button
+                        type="button"
+                        className={selected ? "active" : ""}
+                        title={ev.name ? `${ev.name} (${status})` : status}
+                        onClick={() => {
+                          updateField("evaluationId", ev.id);
+                          setEvalOpen(false);
+                        }}
+                      >
+                        <span className="eval-trigger-main">
+                          <span className="eval-row-id">{ev.id}</span>
+                          <span className={`eval-dot is-${status.toLowerCase()}`} aria-hidden="true" />
+                        </span>
+                        {selected && <Check size={14} aria-hidden="true" />}
+                      </button>
+                    </li>
+                  );
+                })}
+                {!sortedEvaluations.length && (
+                  <li className="eval-dropdown-empty">
+                    {dres?.sessionId ? "No evaluations returned." : "Login DRES to load evaluations."}
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+        </div>
 
         <label className="setting-field">
           <span>Team ID</span>
@@ -182,11 +311,6 @@ export default function SettingsPanel({
             Clear
           </button>
         </div>
-
-        <p className="settings-warning">
-          <ShieldCheck size={14} />
-          The frontend calls the backend proxy. The backend communicates with DRES through /api/dres/login and /api/dres/submit.
-        </p>
       </div>
     </aside>
   );

@@ -44,6 +44,7 @@ import {
   normalizeResults,
 } from "./api/retrievalAPI";
 import {
+  fetchDresEvaluationsViaBackend,
   getDefaultSubmissionSettings,
   loginDresViaBackend,
   submitDresViaBackend,
@@ -197,7 +198,7 @@ function useResultReveal(listRef, revision, mode, grouped, commit) {
 
     const selector = grouped
       ? ".video-strip-group"
-      : ".sequence-browser-left, .result-card, .temporal-sequence-block";
+      : ".sequence-browser-entry, .result-card, .temporal-sequence-block";
     const cards = [];
     const observer = new MutationObserver(reveal);
     function reveal() {
@@ -205,8 +206,9 @@ function useResultReveal(listRef, revision, mode, grouped, commit) {
       const rows = [];
       for (const card of list.querySelectorAll(selector)) {
         if (card.parentElement.closest(selector)) continue;
+        if (grouped && !card.children.length) continue;
         const rect = card.getBoundingClientRect();
-        if (rect.top >= bounds.bottom) break;
+        if (rect.top >= bounds.bottom) continue;
         if (!rect.height || rect.bottom <= bounds.top) continue;
         rows.push({ card, top: rect.top });
         if (rows.length >= PRIORITY_IMAGES) break;
@@ -220,14 +222,14 @@ function useResultReveal(listRef, revision, mode, grouped, commit) {
           previous = top;
           row++;
         }
-        card.style.setProperty("--reveal-delay", Math.min(row, 6) * 55 + "ms");
+        card.style.setProperty("--reveal-delay", Math.min(row, 6) * 75 + "ms");
         card.classList.add("result-reveal");
         cards.push(card);
       }
     }
     observer.observe(list, { childList: true, subtree: true });
     reveal();
-    const timer = setTimeout(() => observer.disconnect(), 250);
+    const timer = setTimeout(() => observer.disconnect(), 600);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
@@ -339,8 +341,10 @@ function RetrievalApp() {
   // ── DRES session ─────────────────────────────────────
   const [dres, setDres] = useState({
     loading: false,
+    evaluationsLoading: false,
     sessionId: "",
     user: null,
+    evaluations: [],
   });
 
   // ── Toasts ───────────────────────────────────────────
@@ -1149,10 +1153,13 @@ function RetrievalApp() {
         password: settings.password,
       });
 
+      const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
       setDres({
         loading: false,
+        evaluationsLoading: false,
         sessionId: data.session_id,
         user: data.user ?? null,
+        evaluations,
       });
 
       if (data.evaluation_id) {
@@ -1175,8 +1182,37 @@ function RetrievalApp() {
     }
   }, [pushToast, settings.password, settings.submitUrl, settings.username]);
 
+  const handleDresRefreshEvaluations = useCallback(async () => {
+    if (!dres.sessionId || !settings.submitUrl) return;
+    setDres((prev) => ({ ...prev, evaluationsLoading: true }));
+    try {
+      const data = await fetchDresEvaluationsViaBackend({
+        dresUrl: settings.submitUrl,
+        sessionId: dres.sessionId,
+      });
+      const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
+      setDres((prev) => ({ ...prev, evaluationsLoading: false, evaluations }));
+      setSettings((prev) => {
+        if (prev.evaluationId && evaluations.some((ev) => ev.id === prev.evaluationId)) {
+          return prev;
+        }
+        return { ...prev, evaluationId: data.evaluation_id || "" };
+      });
+      pushToast("correct", "Evaluations updated", `${evaluations.length} evaluation(s) loaded.`);
+    } catch (err) {
+      setDres((prev) => ({ ...prev, evaluationsLoading: false }));
+      pushToast("warning", "Refresh failed", getErrorMessage(err));
+    }
+  }, [dres.sessionId, pushToast, settings.submitUrl]);
+
   const handleDresLogout = useCallback(() => {
-    setDres({ loading: false, sessionId: "", user: null });
+    setDres({
+      loading: false,
+      evaluationsLoading: false,
+      sessionId: "",
+      user: null,
+      evaluations: [],
+    });
     pushToast("pending", "DRES session cleared");
   }, [pushToast]);
 
@@ -1252,8 +1288,10 @@ function RetrievalApp() {
 
           setDres({
             loading: false,
+            evaluationsLoading: false,
             sessionId,
             user: loginData.user ?? null,
+            evaluations: Array.isArray(loginData.evaluations) ? loginData.evaluations : [],
           });
 
           if (loginData.evaluation_id) {
@@ -1537,6 +1575,7 @@ function RetrievalApp() {
           onClose={handleCloseSettings}
           onDresLogin={handleDresLogin}
           onDresLogout={handleDresLogout}
+          onDresRefreshEvaluations={handleDresRefreshEvaluations}
           godModeConnected={godModeConnected}
         />
 
