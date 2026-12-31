@@ -92,6 +92,7 @@ export async function getSearchSession(id) {
   if (!response.ok) throw new Error("Search session unavailable");
   return response.json();
 }
-export async function stopSearchSession(id) {
-  return fetch(`${BASE}/api/agent/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", headers: NGROK_HEADER });
+export async function stopSearchSession(id, turnId = null) {
+  const suffix = turnId ? `?turn_id=${encodeURIComponent(turnId)}` : "";
+  return fetch(`${BASE}/api/agent/sessions/${encodeURIComponent(id)}/stop${suffix}`, { method: "POST", headers: NGROK_HEADER });
 }

@@ -925,9 +925,10 @@ function RetrievalApp() {
         await handleColorSearch();
         return;
       }
-      if ((!cleanQuery && !hasImages && !((payload?.reasoning ?? reasoningEnabled) && agentContextIds.length)) || loading || !backendReady) return;
+      const isReasoning = payload?.reasoning ?? reasoningEnabled;
+      if ((!cleanQuery && !hasImages && !(isReasoning && agentContextIds.length)) || (loading && !isReasoning) || !backendReady) return;
 
-      if (payload?.reasoning ?? reasoningEnabled) {
+      if (isReasoning) {
         if (!agentAvailable) {
           pushToast("warning", "Assistant unavailable", "Antigravity CLI is not ready. Check the agent status endpoint and sign in with `agy` on the backend host.");
           return;

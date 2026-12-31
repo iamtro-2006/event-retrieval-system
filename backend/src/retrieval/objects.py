@@ -2,6 +2,7 @@
 import json
 import io
 import threading
+from collections import OrderedDict
 from functools import lru_cache
 from math import hypot
 from pathlib import Path
@@ -181,22 +182,80 @@ def packed_png(root, dataset, video, frame, instance, index, size):
     return stream.getvalue()
 
 
+_store_cache_lock = threading.Lock()
+_index_epochs: dict[str, int] = {}
+_packed_json_cache: OrderedDict[str, tuple[int, int, dict]] = OrderedDict()
+_PACKED_JSON_CACHE_SIZE = 32
+_SCAN_BATCH_SIZE = 5000
+
+
+def _bump_index_epoch(index_name: str) -> None:
+    with _store_cache_lock:
+        _index_epochs[index_name] = _index_epochs.get(index_name, 0) + 1
+        _packed_json_cache.clear()
+
+
+def _load_packed_json(path: Path) -> dict:
+    key = str(path)
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _store_cache_lock:
+        cached = _packed_json_cache.get(key)
+        if cached is not None and cached[:2] == stamp:
+            _packed_json_cache.move_to_end(key)
+            return cached[2]
+    data = json.loads(path.read_text(encoding="utf-8"))
+    with _store_cache_lock:
+        _packed_json_cache[key] = (stamp[0], stamp[1], data)
+        _packed_json_cache.move_to_end(key)
+        while len(_packed_json_cache) > _PACKED_JSON_CACHE_SIZE:
+            _packed_json_cache.popitem(last=False)
+    return data
+
+
 class ObjectStore:
     def __init__(self, dataset, root):
         from src.retrieval.indexer.elasticsearch.client import ElasticsearchService
         self.dataset, self.root = dataset, Path(root)
         self.enabled = True
         self.es = ElasticsearchService('localhost', 9200, f'objects_{dataset.lower()}')
+        self._available_cache = False
+        self._capabilities_cache = None
+        self._cache_epoch = -1
+
+    def _current_epoch(self) -> int:
+        with _store_cache_lock:
+            return _index_epochs.get(self.es.index_name, 0)
+
+    def _sync_cache_epoch(self) -> int:
+        epoch = self._current_epoch()
+        if getattr(self, '_cache_epoch', -1) != epoch:
+            self._available_cache = False
+            self._capabilities_cache = None
+            self._cache_epoch = epoch
+        return epoch
 
     def available(self):
-        if not self.enabled:
+        if not getattr(self, 'enabled', True):
             return False
+        epoch = self._sync_cache_epoch()
+        if getattr(self, '_available_cache', False):
+            return True
         try:
-            return self.es.index_exists() and self.es.count() > 0
+            ok = bool(self.es.index_exists() and self.es.count() > 0)
         except Exception:
             return False
+        if ok:
+            with _store_cache_lock:
+                if _index_epochs.get(self.es.index_name, 0) == epoch:
+                    self._available_cache = True
+        return ok
 
     def capabilities(self):
+        epoch = self._sync_cache_epoch()
+        cached = getattr(self, '_capabilities_cache', None)
+        if cached is not None:
+            return {**cached, 'labels': list(cached['labels'])}
         if not self.available():
             return {'available': False, 'labels': []}
         try:
@@ -204,9 +263,13 @@ class ObjectStore:
                 aggs={'labels': {'terms': {'field': 'processed_labels', 'size': 10000}}})
         except Exception as exc:
             return {'available': False, 'labels': [], 'error': str(exc)}
-        return {'available': True, 'labels': sorted(b['key'] for b in result['aggregations']['labels']['buckets']),
+        payload = {'available': True, 'labels': sorted(b['key'] for b in result['aggregations']['labels']['buckets']),
                 'conditions': ['label', 'alternative_labels', 'color', 'minimum', 'maximum', 'location'],
                 'count_semantics': 'detected instances per keyframe; colors use primary_color'}
+        with _store_cache_lock:
+            if _index_epochs.get(self.es.index_name, 0) == epoch:
+                self._capabilities_cache = payload
+        return {**payload, 'labels': list(payload['labels'])}
 
     def eligible(self, conditions, candidate_keys=None, *, scores=None):
         conditions = [c.model_dump() if hasattr(c, 'model_dump') else c for c in conditions]
@@ -252,7 +315,8 @@ class ObjectStore:
             if spatial:
                 fields.extend(['image_size', 'objects.label', 'objects.primary_color', 'objects.bbox'])
             for hit in scan(self.es.client, index=self.es.index_name,
-                            query={'query': {'bool': {'filter': scoped}}, '_source': fields}):
+                            query={'query': {'bool': {'filter': scoped}}, '_source': fields},
+                            size=_SCAN_BATCH_SIZE, preserve_order=False):
                 doc = hit['_source']
                 key = str(doc['video_id']), int(doc['keyframe_id'])
                 if spatial:
@@ -270,7 +334,7 @@ class ObjectStore:
         path = self.root / 'objects' / self.dataset.upper() / video / f'{frame:06d}.json'
         packed = path.parent.with_suffix(".json")
         if packed.is_file():
-            entry = json.loads(packed.read_text(encoding="utf-8")).get(f"{frame:06d}")
+            entry = _load_packed_json(packed).get(f"{frame:06d}")
             if entry is None:
                 return None
             document = dict(entry, dataset=self.dataset.upper(), video_id=video, keyframe_id=frame)
@@ -352,4 +416,5 @@ def build_index(root, dataset, recreate=False):
         if callable(put_settings):
             put_settings(index=store.es.index_name, body={"index": {"refresh_interval": "1s"}})
     store.es.refresh()
+    _bump_index_epoch(store.es.index_name)
     return count

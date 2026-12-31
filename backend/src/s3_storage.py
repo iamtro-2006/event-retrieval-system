@@ -6,11 +6,16 @@ from botocore.config import Config
 def storage_session(region, secret=None):
     if secret is None:
         return boto3.Session(region_name=region)
+    access_key = (secret("AWS_ACCESS_KEY_ID", True) or "").strip()
+    secret_key = (secret("AWS_SECRET_ACCESS_KEY", True) or "").strip()
+    if not access_key or not secret_key:
+        raise ValueError("Missing AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY")
+    session_token = (secret("AWS_SESSION_TOKEN", False) or "").strip() or None
     return boto3.Session(
         region_name=region,
-        aws_access_key_id=secret("AWS_ACCESS_KEY_ID"),
-        aws_secret_access_key=secret("AWS_SECRET_ACCESS_KEY"),
-        aws_session_token=secret("AWS_SESSION_TOKEN", False) or None,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        aws_session_token=session_token,
     )
 
 

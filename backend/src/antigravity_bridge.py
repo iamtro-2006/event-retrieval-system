@@ -40,8 +40,13 @@ _MODEL_SLUG_MAP: dict[tuple[str, str], str] = {}
 _STATUS_CACHE: dict[str, tuple[float, dict]] = {}
 _STATUS_CACHE_TTL = 60.0
 _IDLE_SESSIONS: dict[tuple, tuple["_AgySession", asyncio.TimerHandle]] = {}
+_SPARE_SESSIONS: dict[tuple, list[tuple["_AgySession", asyncio.TimerHandle]]] = {}
+_SPARE_PENDING: set[tuple] = set()
 _MAX_IDLE_SESSIONS = 4
+_MAX_SPARES_PER_SIG = 3
+_MAX_TOTAL_SPARES = 4
 _IDLE_TTL_SECONDS = 180.0
+_SPARE_TTL_SECONDS = 300.0
 _MAX_TURNS_PER_SESSION = 6
 _MAX_IMAGES_PER_SESSION = 10
 _STATIC_CAP_KEYS = (
@@ -268,13 +273,19 @@ async def ensure_agy_server(cwd: Path | str) -> bool:
 
 
 async def close_idle_sessions() -> None:
-    """Terminate all pooled idle Antigravity CLI sessions."""
+    """Terminate all pooled idle and blank pre-warmed Antigravity CLI sessions."""
     loop = asyncio.get_running_loop()
     for key in list(_IDLE_SESSIONS):
         if key[0] is loop and key in _IDLE_SESSIONS:
             session, timer = _IDLE_SESSIONS.pop(key)
             timer.cancel()
             await session.close()
+    for key in list(_SPARE_SESSIONS):
+        if key[0] is loop and key in _SPARE_SESSIONS:
+            entries = _SPARE_SESSIONS.pop(key)
+            for session, timer in entries:
+                timer.cancel()
+                await session.close()
 
 
 class _TurnMCPServer:
@@ -619,36 +630,38 @@ def _session_signature(binary: str, model: str | None, effort: str | None, specs
     return (binary, model or "", effort or "", tuple(spec["name"] for spec in specs), inst_hash)
 
 
-async def _acquire_session(
+def _spare_pool_enabled(binary: str) -> bool:
+    if os.environ.get("ANTIGRAVITY_DISABLE_SPARE_POOL"):
+        return False
+    return not Path(binary).stem.lower().startswith("fake")
+
+
+def _total_spares() -> int:
+    return sum(len(items) for items in _SPARE_SESSIONS.values())
+
+
+def _evict_oldest_spare() -> None:
+    for key in list(_SPARE_SESSIONS):
+        items = _SPARE_SESSIONS.get(key)
+        if items:
+            session, timer = items.pop(0)
+            timer.cancel()
+            if not items:
+                _SPARE_SESSIONS.pop(key, None)
+            asyncio.create_task(session.close())
+            return
+
+
+async def _spawn_session(
     cwd: Path,
     binary: str,
     tools,
     specs: list[dict],
     model: str | None,
+    effort: str | None,
     message: str,
-    pool_key: tuple | None,
     signature: tuple,
-) -> tuple[_AgySession, bool]:
-    if pool_key is not None:
-        cached = _IDLE_SESSIONS.pop(pool_key, None)
-        if cached is not None:
-            session, timer = cached
-            timer.cancel()
-            if (
-                session.is_alive()
-                and session.signature == signature
-                and session.turns < _MAX_TURNS_PER_SESSION
-                and session.images_sent < _MAX_IMAGES_PER_SESSION
-            ):
-                # Drain any stale buffered events from previous turn.
-                while not session.event_queue.empty():
-                    with contextlib.suppress(asyncio.QueueEmpty):
-                        session.event_queue.get_nowait()
-                if session.mcp_server is not None:
-                    session.mcp_server.bind_turn(tools, specs, model, message, session.event_queue)
-                return session, True
-            await session.close()
-
+) -> _AgySession:
     Path(cwd).mkdir(parents=True, exist_ok=True)
     turn_dir = Path(tempfile.mkdtemp(prefix="agy-turn-", dir=str(cwd)))
     mcp_server: _TurnMCPServer | None = None
@@ -680,7 +693,7 @@ async def _acquire_session(
             "stream-json",
             "--dangerously-skip-permissions",
             "--disable-slash-commands",
-            *resolve_model_args(model, getattr(tools, "reasoning_effort", None)),
+            *resolve_model_args(model, effort),
         ]
         stderr_log = (Path(cwd) / "antigravity.stderr.log").open("a", encoding="utf-8")
         proc = await asyncio.create_subprocess_exec(
@@ -695,7 +708,7 @@ async def _acquire_session(
         session = _AgySession(proc, mcp_server, turn_dir, stderr_log, signature)
         if mcp_server is not None:
             mcp_server.event_queue = session.event_queue
-        return session, False
+        return session
     except Exception:
         if proc is not None and proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
@@ -707,6 +720,110 @@ async def _acquire_session(
                 stderr_log.close()
         shutil.rmtree(turn_dir, ignore_errors=True)
         raise
+
+
+def _schedule_spare_replenish(
+    cwd: Path,
+    binary: str,
+    specs: list[dict],
+    model: str | None,
+    effort: str | None,
+    signature: tuple,
+    target_count: int = 1,
+) -> None:
+    if not _spare_pool_enabled(binary):
+        return
+    loop = asyncio.get_running_loop()
+    spare_key = (loop, str(cwd), signature)
+    existing = len(_SPARE_SESSIONS.get(spare_key, []))
+    desired = min(_MAX_SPARES_PER_SIG, max(1, target_count))
+    if existing >= desired or spare_key in _SPARE_PENDING:
+        return
+
+    async def _fill() -> None:
+        try:
+            while len(_SPARE_SESSIONS.get(spare_key, [])) < desired:
+                if _total_spares() >= _MAX_TOTAL_SPARES:
+                    _evict_oldest_spare()
+                session = await _spawn_session(cwd, binary, None, specs, model, effort, "", signature)
+                if not session.is_alive():
+                    await session.close()
+                    return
+
+                def expire(s: _AgySession = session) -> None:
+                    items = _SPARE_SESSIONS.get(spare_key)
+                    if not items:
+                        return
+                    for i, (cand, _) in enumerate(items):
+                        if cand is s:
+                            items.pop(i)
+                            if not items:
+                                _SPARE_SESSIONS.pop(spare_key, None)
+                            asyncio.create_task(s.close())
+                            return
+
+                timer = loop.call_later(_SPARE_TTL_SECONDS, expire)
+                _SPARE_SESSIONS.setdefault(spare_key, []).append((session, timer))
+        except Exception:
+            pass
+        finally:
+            _SPARE_PENDING.discard(spare_key)
+
+    _SPARE_PENDING.add(spare_key)
+    asyncio.create_task(_fill())
+
+
+async def _acquire_session(
+    cwd: Path,
+    binary: str,
+    tools,
+    specs: list[dict],
+    model: str | None,
+    message: str,
+    pool_key: tuple | None,
+    signature: tuple,
+) -> tuple[_AgySession, bool]:
+    effort = getattr(tools, "reasoning_effort", None)
+    if pool_key is not None:
+        cached = _IDLE_SESSIONS.pop(pool_key, None)
+        if cached is not None:
+            session, timer = cached
+            timer.cancel()
+            if (
+                session.is_alive()
+                and session.signature == signature
+                and session.turns < _MAX_TURNS_PER_SESSION
+                and session.images_sent < _MAX_IMAGES_PER_SESSION
+            ):
+                # Drain any stale buffered events from previous turn.
+                while not session.event_queue.empty():
+                    with contextlib.suppress(asyncio.QueueEmpty):
+                        session.event_queue.get_nowait()
+                if session.mcp_server is not None:
+                    session.mcp_server.bind_turn(tools, specs, model, message, session.event_queue)
+                return session, True
+            await session.close()
+
+    if _spare_pool_enabled(binary):
+        loop = asyncio.get_running_loop()
+        spare_key = (loop, str(cwd), signature)
+        spares = _SPARE_SESSIONS.get(spare_key)
+        while spares:
+            session, timer = spares.pop(0)
+            timer.cancel()
+            if not spares:
+                _SPARE_SESSIONS.pop(spare_key, None)
+            if session.is_alive() and session.signature == signature:
+                while not session.event_queue.empty():
+                    with contextlib.suppress(asyncio.QueueEmpty):
+                        session.event_queue.get_nowait()
+                if session.mcp_server is not None:
+                    session.mcp_server.bind_turn(tools, specs, model, message, session.event_queue)
+                return session, False
+            await session.close()
+
+    session = await _spawn_session(cwd, binary, tools, specs, model, effort, message, signature)
+    return session, False
 
 
 async def _release_session(pool_key: tuple | None, session: _AgySession, keep: bool) -> None:
@@ -858,3 +975,6 @@ async def stream_antigravity(cwd: Path, tools, message: str, history: list[dict]
     finally:
         keep = turn_complete and not (session.mcp_server and session.mcp_server.budget_exceeded)
         await _release_session(pool_key, session, keep)
+        if turn_complete and _spare_pool_enabled(binary) and not getattr(tools, "no_spare_pool", False):
+            spare_target = 3 if worker else 1
+            _schedule_spare_replenish(cwd, binary, specs, model, effort, signature, target_count=spare_target)

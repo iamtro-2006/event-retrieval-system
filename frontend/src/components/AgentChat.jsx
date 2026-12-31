@@ -82,20 +82,20 @@ function formatLatency(ms) {
 }
 
 const AgentMessage = memo(function AgentMessage({
-  item, isLast, busy, phase, elapsed, provider, dataset, plans, showPool, onCompose,
+  item, busy, phase, elapsed, provider, dataset, plans, showPool, onCompose, onStopTurn,
 }) {
   const phaseLabel = elapsed > 0 ? `${phase || "Processing request"} · ${elapsed}s` : (phase || "Processing request");
   return <article className={`agent-message is-${item.role}`}>
-    <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy && isLast ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}</span>
+    <span className="agent-message-label">{item.role !== "user" && <span className={`agent-reply-mark${busy ? ' is-active' : ''}`}><Sparkles size={17} strokeWidth={1.6} /></span>}{item.role === "user" ? "You" : provider === "demo" ? "Demo assistant" : "ITWIN-Y"}{busy && item.role !== "user" && onStopTurn && <button type="button" className="agent-turn-stop" onClick={() => onStopTurn(item.id)} aria-label="Stop this search">Stop</button>}</span>
     {item.role === "user" && item.references?.length > 0 && <div className="agent-reference-images">
       {item.references.map((src, index) => <img key={index} src={src} alt={`Search reference ${index + 1}`} />)}
     </div>}
-    {busy && isLast && (item.deep || (!item.tools?.length && !item.steps?.length)) && <div className="agent-waiting" role="status">
+    {busy && (item.deep || (!item.tools?.length && !item.steps?.length)) && <div className="agent-waiting" role="status">
       <span>{phaseLabel}</span><span className="agent-waiting-dots" aria-hidden="true"><i /><i /><i /></span>
     </div>}
-    {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy && isLast ? ' is-working' : ''}`}>
-      <summary><StatusIcon status={item.status || (busy && isLast ? 'running' : 'completed')} />
-        <span>{busy && !item.deep && isLast ? phaseLabel : "Search activity"}</span><ChevronRight size={14} /></summary>
+    {(item.tools?.length > 0 || item.steps?.length > 0) && <details className={`agent-thinking${busy ? ' is-working' : ''}`}>
+      <summary><StatusIcon status={item.status || (busy ? 'running' : 'completed')} />
+        <span>{busy && !item.deep ? phaseLabel : "Search activity"}</span><ChevronRight size={14} /></summary>
       <div className="agent-timeline">
         {activityTimeline(item).map(({ kind, data, key }) => {
           const branch = data.plan_id && plans.find(plan => plan.id === data.plan_id);
@@ -140,8 +140,8 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   open, onOpenChange, onConnection, onCompose, onAccepted, onResults, onBusyChange, onNewChat }) {
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [phase, setPhase] = useState("");
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [turnMeta, setTurnMeta] = useState({});
   const [error, setError] = useState("");
   const session = useRef(null);
   const [plans, setPlans] = useState([]);
@@ -154,7 +154,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   const [poolSelection, setPoolSelection] = useState(null);
   const [restoringActive, setRestoringActive] = useState(false);
   const filterKey = JSON.stringify(videoIds || []);
-  const active = useRef(null);
+  const activeTurns = useRef(new Map());
   const viewport = useRef(null);
   const follow = useRef(true);
   const refreshController = useRef(null);
@@ -163,11 +163,44 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   const progress = planProgress(plans);
   const poolStatus = progress.running || progress.queued ? 'running' : progress.failed ? 'failed' : 'completed';
 
+  function syncBusy() {
+    const running = activeTurns.current.size > 0;
+    if (running) setNowSec(Math.floor(Date.now() / 1000));
+    setBusy(running);
+    onBusyChange(running);
+  }
+
+  function stopTurn(id) {
+    const entry = activeTurns.current.get(id);
+    if (!entry) return;
+    if (session.current && entry.serverTurnId) {
+      stopSearchSession(session.current, entry.serverTurnId).catch(() => {});
+    }
+    entry.controller.abort();
+    setTurnMeta(prev => ({ ...prev, [id]: { ...prev[id], phase: "Đang dừng tìm kiếm…" } }));
+  }
+
+  function stopAllTurns() {
+    if (session.current) stopSearchSession(session.current).catch(() => {});
+    for (const entry of activeTurns.current.values()) {
+      entry.controller.abort();
+    }
+    setTurnMeta(prev => {
+      const next = { ...prev };
+      for (const id of activeTurns.current.keys()) {
+        next[id] = { ...next[id], phase: "Đang dừng tìm kiếm…" };
+      }
+      return next;
+    });
+  }
+
   useEffect(() => {
     mounted.current = true;
+    const turns = activeTurns.current;
     return () => {
       mounted.current = false;
-      active.current?.abort();
+      for (const entry of turns.values()) entry.controller.abort();
+      turns.clear();
       refreshController.current?.abort();
       cancelAnimationFrame(scrollFrame.current);
       onConnection({ checking: false });
@@ -177,8 +210,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
 
   useEffect(() => {
     if (!busy) return;
-    const startedAt = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    const timer = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(timer);
   }, [busy]);
 
@@ -188,7 +220,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
     });
     return () => cancelAnimationFrame(scrollFrame.current);
-  }, [messages, phase, open]);
+  }, [messages, turnMeta, open]);
 
   async function refreshStatus() {
     refreshController.current?.abort();
@@ -213,10 +245,10 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
       if (cancelled) return;
       setPoolSelection(null);
       if (!saved || JSON.stringify(saved.video_ids || []) !== filterKey) {
-        if (!active.current) setMessages([]);
+        if (!activeTurns.current.size) setMessages([]);
         setPlans([]); setRestoringActive(false); return;
       }
-      if (!active.current && saved.history?.length) {
+      if (!activeTurns.current.size && saved.history?.length) {
         setMessages(saved.history.map((entry, index) => ({ ...entry, id: `${id}-history-${index}`, tools: [], steps: [], workers: [] })));
       }
       session.current = id;
@@ -231,7 +263,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
     if (busy || !session.current || (!restoringActive && !plans.some((p) => ["queued", "running"].includes(p.status)))) return;
     let cancelled = false;
     const timer = setInterval(() => getSearchSession(session.current).then((saved) => {
-      if (cancelled || active.current) return;
+      if (cancelled || activeTurns.current.size) return;
       setPlans(old => mergePlans(old, saved.plans || []));
       setRestoringActive(Boolean(saved.running));
       if (!saved.running && saved.history?.length) {
@@ -244,9 +276,11 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
   function clearChat() {
     if (session.current) stopSearchSession(session.current).catch(() => {});
     localStorage.removeItem(`ers-search-${dataset}`);
-    active.current?.abort(); active.current = null; session.current = null; selectedPool.current = null; feedbackParentPool.current = null; setPoolSelection(null); setPlans([]);
+    for (const entry of activeTurns.current.values()) entry.controller.abort();
+    activeTurns.current.clear();
+    session.current = null; selectedPool.current = null; feedbackParentPool.current = null; setPoolSelection(null); setPlans([]);
     followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
-    setMessages([]); setError(""); setPhase(""); setBusy(false);
+    setMessages([]); setError(""); setTurnMeta({}); setBusy(false);
     follow.current = true;
     onBusyChange(false); onNewChat();
   }
@@ -271,24 +305,39 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
 
   async function send(text, { files = [], frameIds = [], searchMode = "semantic", colorCells = [], objectPins = [] } = {}) {
     const message = text.trim() || (files.length || frameIds.length ? "Phân tích ảnh đính kèm và tìm các frame liên quan." : "");
-    if (!message || active.current || !enabled) return;
+    if (!message || !enabled) return;
+    if (provider === "demo" && activeTurns.current.size > 0) return;
+    if (activeTurns.current.size >= 4) {
+      setError("Đang chạy tối đa 4 lượt cùng lúc — chờ 1 lượt xong hoặc bấm Stop.");
+      return;
+    }
     const controller = new AbortController();
-    active.current = controller;
     const id = crypto.randomUUID();
+    const startedAt = Math.floor(Date.now() / 1000);
+    const turnRecord = { controller, serverTurnId: null };
+    activeTurns.current.set(id, turnRecord);
     const selectedPoolId = feedbackParentPool.current;
     let turnPlans = [];
-    // Keep the selection across analysis-only turns.
-    followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
+    const hadRunning = activeTurns.current.size > 1;
+    if (!hadRunning) {
+      // Keep the selection across analysis-only turns.
+      followLatestPool.current = true; latestPool.current = null; setFollowingPools(true);
+    }
     follow.current = true;
     onOpenChange(true);
-    setBusy(true); setElapsed(0); setError(""); setPhase("Processing request"); onBusyChange(true);
+    setError("");
+    setTurnMeta(prev => ({ ...prev, [id]: { phase: "Processing request", startedAt } }));
+    syncBusy();
+    const setPhase = (nextPhase) => {
+      setTurnMeta(prev => ({ ...prev, [id]: { ...prev[id], phase: nextPhase, startedAt: prev[id]?.startedAt ?? startedAt } }));
+    };
     function updateAssistant(update) {
       setMessages((items) => items.map((item) => item.id === id ? update(item) : item));
     }
     try {
       const images = await readImages(files);
       if (controller.signal.aborted) return;
-      setMessages((items) => [...items.slice(-30), { id: `${id}-user`, role: "user", text: message,
+      setMessages((items) => [...items.slice(-40), { id: `${id}-user`, role: "user", text: message,
         references: images },
         { id, role: "assistant", text: "", deep: depth === "deep" && provider !== "demo", status: 'running', tools: [], workers: [], steps: [] }]);
       if (!objectPins.length) onAccepted();
@@ -301,14 +350,15 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         ...(objectPins.length ? { object_pins: objectPins } : {}) }, {
         signal: controller.signal,
         onReferences(frames) {
-          if (active.current !== controller || controller.signal.aborted) return;
+          if (activeTurns.current.get(id) !== turnRecord || controller.signal.aborted) return;
           setMessages(items => items.map(item => item.id === `${id}-user`
             ? { ...item, references: [...images, ...frames] } : item));
         },
         onEvent(event) {
-          if (active.current !== controller || controller.signal.aborted || !mounted.current) return;
+          if (activeTurns.current.get(id) !== turnRecord || controller.signal.aborted || !mounted.current) return;
           if (event.type === "session") {
             session.current = event.session_id;
+            turnRecord.serverTurnId = event.turn_id || null;
             localStorage.setItem(`ers-search-${dataset}`, event.session_id);
           }
           else if (event.type === "plans") {
@@ -411,7 +461,7 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         },
       });
     } catch (err) {
-      if (active.current !== controller || !mounted.current) return;
+      if (activeTurns.current.get(id) !== turnRecord || !mounted.current) return;
       const stopped = err.name === "AbortError";
       if (!stopped) setError(err.message);
       setPhase(stopped ? "Stopped" : "Could not complete the search");
@@ -421,13 +471,20 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
         steps: (item.steps || []).map(step => step.status === "running" ? { ...step, status: stopped ? "stopped" : "failed" } : step),
         workers: item.workers.map((worker) => worker.running ? { ...worker, running: false, stopped } : worker) }));
     } finally {
-      if (active.current === controller && mounted.current) {
-        active.current = null; setBusy(false); onBusyChange(false);
+      if (activeTurns.current.get(id) === turnRecord) {
+        activeTurns.current.delete(id);
+        setTurnMeta(prev => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        if (mounted.current) syncBusy();
       }
     }
   }
 
-  useImperativeHandle(ref, () => ({ send, stop: () => { if (session.current) stopSearchSession(session.current).catch(() => {}); active.current?.abort(); setPhase("Đang dừng tìm kiếm…"); }, refresh: refreshStatus }));
+  useImperativeHandle(ref, () => ({ send, stop: stopAllTurns, refresh: refreshStatus }));
 
   return <>
     {open && <section className="agent-panel" aria-label="AI search assistant">
@@ -474,11 +531,14 @@ export default function AgentChat({ ref, dataset, topK, videoIds, enabled, provi
             <button key={query} type="button" onClick={() => onCompose(query)}><span className="agent-suggestion-icon"><Icon size={18} strokeWidth={1.6} /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={14} /></button>)}
           </div>
         </div>}
-        {messages.map((item, idx) => {
-          const isLast = idx === messages.length - 1;
-          return <AgentMessage key={item.id} item={item} isLast={isLast}
-            busy={busy && isLast} phase={busy && isLast ? phase : ""} elapsed={busy && isLast ? elapsed : 0}
-            provider={provider} dataset={dataset} plans={plans} showPool={showPool} onCompose={onCompose} />;
+        {messages.map((item) => {
+          const meta = turnMeta[item.id];
+          const turnBusy = Boolean(meta && item.status === "running");
+          const turnElapsed = turnBusy && meta.startedAt ? Math.max(0, nowSec - meta.startedAt) : 0;
+          return <AgentMessage key={item.id} item={item}
+            busy={turnBusy} phase={turnBusy ? meta.phase : ""} elapsed={turnElapsed}
+            provider={provider} dataset={dataset} plans={plans} showPool={showPool}
+            onCompose={onCompose} onStopTurn={stopTurn} />;
         })}
       </div>
       {error && <footer className="agent-log-footer"><p className="agent-error" role="alert">{error}</p></footer>}

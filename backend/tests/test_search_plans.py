@@ -137,11 +137,17 @@ class SearchPlanTests(unittest.TestCase):
         self.assertIn("72", events[0]["message"])
         with self.assertRaisesRegex(ValueError, "already reviewed"):
             review("p", [1])
-        # Second pool can use remaining 3 sheets (6 total per turn)
+        # Second pool uses 3 more sheets (6/8); third pool uses 1 (7/8); 8th succeeds, 9th fails
         result2 = review("p2", [1, 2, 3])
         self.assertEqual(result2["sheet_count"], 3)
-        with self.assertRaisesRegex(ValueError, "At most 6 overview grids per turn"):
-            review("p3", [1])
+        result3 = review("p3", [1])
+        self.assertEqual(result3["sheet_count"], 1)
+        rows_d = [dict(video_id="LHE04", frame_id=i) for i in range(60)]
+        session["plans"].append(dict(id="p4", status="completed", results=rows_d))
+        result4 = review("p4", [1])
+        self.assertEqual(result4["sheet_count"], 1)
+        with self.assertRaisesRegex(ValueError, "At most 8 overview grids per turn"):
+            review("p4", [2])
 
     def test_deep_selection_survives_analysis_and_next_turn(self):
         from src.retrieval.search_scope import pool_frame_keys

@@ -3,6 +3,8 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import re
+import shutil
+import subprocess
 from threading import Lock
 import time
 from zlib import crc32
@@ -94,6 +96,53 @@ class Media:
         finally:
             for job in jobs:
                 job.cancel()
+
+    def clip(self, dataset, video, start_sec, duration_sec, output_path, *, max_width=640, fps=2.0, timeout=45):
+        if dataset not in ("v3c", "lhe", "mvk") or not re.fullmatch(r"[a-zA-Z0-9_-]+", str(video)):
+            raise ValueError("Invalid video identity")
+        key = f"videos/{dataset.upper()}/{video}.mp4"
+        return extract_video_clip(
+            self.sign(key), start_sec, duration_sec, output_path,
+            max_width=max_width, fps=fps, timeout=timeout,
+        )
+
+
+def extract_video_clip(source_url, start_sec, duration_sec, output_path, *, max_width=640, fps=2.0, timeout=45):
+    """Extract a small H.264 clip using HTTP Range seeking (-ss before -i)."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg is not available on this host")
+    start = max(0.0, float(start_sec))
+    duration = float(duration_sec)
+    if not 1.0 <= duration <= 60.0:
+        raise ValueError("Clip duration must be between 1 and 60 seconds")
+    cmd = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-ss", f"{start:.2f}",
+        "-i", str(source_url),
+        "-t", f"{duration:.2f}",
+        "-vf", f"scale='min({int(max_width)},iw)':-2",
+        "-r", f"{float(fps):.2f}",
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "32",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-an",
+        "-y",
+        str(output_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    if proc.returncode != 0:
+        detail = (proc.stderr or "").strip()[-400:]
+        raise RuntimeError(f"ffmpeg failed ({proc.returncode}): {detail}")
+    from pathlib import Path
+    out = Path(output_path)
+    if not out.is_file() or out.stat().st_size == 0:
+        raise RuntimeError("ffmpeg produced an empty clip")
+    return out
 
 
 def frame_path(dataset, video, frame):

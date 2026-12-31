@@ -136,6 +136,9 @@ export default function SearchBar({
   const searchPlaceholder = reasoningEnabled ? "Ask the assistant or describe what to find…" : `${activeModeLabel} Search`;
   const hasAgentFrames = reasoningEnabled && contextFrameCount > 0;
   const hasQueryImages = clauseImages.some((items) => items.length > 0);
+  const hasDraft = Boolean(query.trim() || hasQueryImages || hasAgentFrames);
+  const canSendWhileRunning = Boolean(reasoningEnabled && loading && hasDraft && !disabled);
+  const showStop = Boolean(loading && !canSendWhileRunning);
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -156,7 +159,7 @@ export default function SearchBar({
   function runSearch(nextQuery) {
     if (isColor && !reasoningEnabled && !colorSelectionCount) { onOpenColorSearch?.(); return; }
     const cleanQuery = String(nextQuery || "").trim() || (isColor && !reasoningEnabled ? "Search selected colors" : "");
-    if ((!cleanQuery && !hasQueryImages && !hasAgentFrames) || loading || disabled) return;
+    if ((!cleanQuery && !hasQueryImages && !hasAgentFrames) || (loading && !reasoningEnabled) || disabled) return;
     const searchMode = reasoningEnabled ? "auto" : resolveSearchMode(mode);
     onSearch({
       query: cleanQuery,
@@ -427,14 +430,14 @@ export default function SearchBar({
               </button>
 
               <button
-                type={loading ? "button" : "submit"}
-                className={`search-submit${loading ? " is-stop" : ""}`}
-                onClick={loading ? onStop : undefined}
-                disabled={!loading && (disabled || ((reasoningEnabled || !isColor) && !query.trim() && !hasQueryImages && !hasAgentFrames))}
-                aria-label={loading ? "Stop current run" : reasoningEnabled ? "Send to assistant" : "Search"}
-                title={loading ? "Stop current run" : reasoningEnabled ? "Send message" : "Search"}
+                type={showStop ? "button" : "submit"}
+                className={`search-submit${showStop ? " is-stop" : ""}`}
+                onClick={showStop ? onStop : undefined}
+                disabled={!showStop && (disabled || ((reasoningEnabled || !isColor) && !hasDraft))}
+                aria-label={showStop ? "Stop current run" : reasoningEnabled ? "Send to assistant" : "Search"}
+                title={showStop ? "Stop current run" : reasoningEnabled ? (loading ? "Send immediately alongside running search" : "Send message") : "Search"}
               >
-                {loading ? <Square size={15} fill="currentColor" /> : reasoningEnabled ? <ArrowUp size={19} /> : <Search size={18} />}
+                {showStop ? <Square size={15} fill="currentColor" /> : reasoningEnabled ? <ArrowUp size={19} /> : <Search size={18} />}
               </button>
             </div>
           </div>
