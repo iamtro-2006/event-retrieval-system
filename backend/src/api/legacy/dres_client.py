@@ -50,8 +50,11 @@ def media_answer(item: dict[str, Any]) -> dict[str, Any]:
     video_id = str(item.get("video_id") or "").strip()
     if not video_id:
         raise HTTPException(status_code=400, detail="Every queue item needs video_id")
+    timestamp = item.get("timestamp")
+    if isinstance(timestamp, bool):
+        raise HTTPException(status_code=400, detail="Submission item requires timestamp in seconds")
     try:
-        seconds = float(item.get("timestamp"))
+        seconds = float(timestamp)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=400, detail="Submission item requires timestamp in seconds")
     if not math.isfinite(seconds * 1000) or seconds < 0:
@@ -164,7 +167,10 @@ def build_submission_payload(payload: DresAnswerRequest) -> dict:
 
 def validate_submission_task(payload: DresSubmitRequest, current: dict) -> None:
     if current["name"] != payload.expected_task_name or current["taskType"] != payload.expected_task_type:
-        raise HTTPException(status_code=409, detail="DRES task changed; refresh the current task and rebuild the queue")
+        raise HTTPException(status_code=409, detail={
+            "message": "DRES task changed; refresh the current task and rebuild the queue",
+            "refresh_task": True,
+        })
     mode = current["mode"]
     requested = payload.task.strip().lower()
     if not mode or not (requested == mode or requested == "kis" and mode in {"kis-t", "kis-c"}):
@@ -176,27 +182,37 @@ def validate_submission_task(payload: DresSubmitRequest, current: dict) -> None:
 
 def submit_dres_answer(payload: DresSubmitRequest) -> tuple[dict, dict]:
     """Submit once after checking the selected evaluation and task."""
-    dres_url = clean_external_url(payload.dres_url)
-    evaluation_id = payload.evaluation_id.strip()
-    session_id = payload.session_id.strip()
-    if not evaluation_id or not session_id:
-        raise HTTPException(status_code=400, detail="Explicit evaluation ID and DRES session are required")
-    if not payload.expected_task_name.strip() or not payload.expected_task_type.strip():
-        raise HTTPException(status_code=400, detail="Load the current DRES task before submitting")
-    body = build_submission_payload(payload)
-    evaluations = fetch_dres_evaluations(dres_url, session_id)
-    if not any(isinstance(ev, dict) and ev.get("id") == evaluation_id and ev.get("status") == "ACTIVE" for ev in evaluations):
-        raise HTTPException(status_code=409, detail="Select an active DRES evaluation before submitting")
-    current = fetch_current_task(dres_url, session_id, evaluation_id)
-    validate_submission_task(payload, current)
+    try:
+        dres_url = clean_external_url(payload.dres_url)
+        evaluation_id = payload.evaluation_id.strip()
+        session_id = payload.session_id.strip()
+        if not evaluation_id or not session_id:
+            raise HTTPException(status_code=400, detail="Explicit evaluation ID and DRES session are required")
+        if not payload.expected_task_name.strip() or not payload.expected_task_type.strip():
+            raise HTTPException(status_code=400, detail="Load the current DRES task before submitting")
+        body = build_submission_payload(payload)
+        evaluations = fetch_dres_evaluations(dres_url, session_id)
+        if not any(isinstance(ev, dict) and ev.get("id") == evaluation_id and ev.get("status") == "ACTIVE" for ev in evaluations):
+            raise HTTPException(status_code=409, detail={
+                "message": "Select an active DRES evaluation before submitting",
+                "refresh_task": True,
+            })
+        current = fetch_current_task(dres_url, session_id, evaluation_id)
+        validate_submission_task(payload, current)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
+        raise HTTPException(exc.status_code, {**detail, "submission_state": "not_sent"}, exc.headers) from exc
 
     try:
         response = requests.post(
             f"{dres_url}/api/v2/submit/{quote(evaluation_id, safe='')}",
             params={"session": session_id}, headers=DRES_HEADERS, json=body, timeout=15,
         )
-    except requests.RequestException:
-        raise HTTPException(status_code=502, detail="DRES submission outcome unknown; check the server before retrying")
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail={
+            "message": "DRES submission outcome unknown; check the server before retrying",
+            "submission_state": "unknown",
+        }) from exc
     return normalize_dres_verdict(response), current
 
 
@@ -240,4 +256,5 @@ def normalize_dres_verdict(response: requests.Response) -> dict[str, Any]:
             "message": description or verdict.title(),
             "data": data,
         }
-    return {"status": "error", "message": description or "Unknown DRES verdict; check the server before retrying", "data": data}
+    message = "Unknown DRES verdict; check the server before retrying"
+    return {"status": "error", "message": f"{message}. {description}" if description else message, "data": data}

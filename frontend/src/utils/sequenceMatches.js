@@ -1,6 +1,8 @@
+import { readTimestampSeconds } from "./videoKeyframes.js";
+
 export function sequenceBounds(result) {
   const frames = result.matched_sequence || [];
-  const times = frames.map(frame => Number(frame.timestamp ?? frame.timestamp_sec)).filter(Number.isFinite);
+  const times = frames.map(readTimestampSeconds).filter(Number.isFinite);
   const start = Number(result.temporal?.start_time ?? result.temporal_start_time ?? result.raw?.temporal_start_time
     ?? (times.length ? Math.min(...times) : result.timestamp ?? 0));
   const end = Number(result.temporal?.end_time ?? result.temporal_end_time ?? result.raw?.temporal_end_time

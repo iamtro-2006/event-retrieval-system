@@ -2,6 +2,7 @@ import { DEFAULT_TOP_K } from "../searchDefaults.js";
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, Search } from 'lucide-react';
 import { searchWithinVideo } from '../api/retrievalAPI';
+import { readTimestampSeconds } from '../utils/videoKeyframes.js';
 import VirtualResultGrid from './VirtualResultGrid';
 import { ResultActionsContext } from './resultActions';
 
@@ -40,7 +41,8 @@ const VideoSemanticSearch = memo(function VideoSemanticSearch({ dataset, videoId
 
   const select = useCallback((result) => {
     setSelectedId(result.id);
-    onSeek(Number(result.timestamp ?? result.raw?.timestamp_sec ?? 0) * 1000);
+    const timestamp = readTimestampSeconds(result);
+    if (timestamp !== null) onSeek(timestamp * 1000);
   }, [onSeek]);
 
   return <aside className="video-semantic-search" aria-label={`Semantic search in video ${videoId}`}>

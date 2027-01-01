@@ -2,7 +2,7 @@ import { DEFAULT_TOP_K } from "../searchDefaults.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, ListPlus, Send, X } from "lucide-react";
 import { getFrameIdxAtTimestamp, getVideoKeyframes, getVideoPreview } from "../api/retrievalAPI";
-import { findActiveKeyframe, initialVideoMilliseconds, normalizeVideoKeyframes } from "../utils/videoKeyframes";
+import { findActiveKeyframe, initialVideoMilliseconds, normalizeVideoKeyframes, readTimestampSeconds } from "../utils/videoKeyframes";
 import VideoKeyframeStrip from "./VideoKeyframeStrip";
 import SequenceMatchTimeline from './SequenceMatchTimeline';
 import RefineButton from './RefineButton';
@@ -24,6 +24,7 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
   const pendingSeek = useRef(initialMs);
   const copyTimer = useRef(null);
   const [currentMs, setCurrentMs] = useState(initialMs);
+  const [positionSelectedFor, setPositionSelectedFor] = useState(null);
   const [mediaDurationMs, setMediaDurationMs] = useState(null);
   const [stepMs, setStepMs] = useState(500);
   const [strip, setStrip] = useState({ keyframes: [], loading: true, error: "" });
@@ -32,6 +33,8 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
   const [error, setError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const videoId = result.video_id;
+  const positionKey = JSON.stringify([result.id, initialMs, seekRequest]);
+  const hasTimestamp = readTimestampSeconds(result) !== null || positionSelectedFor === positionKey;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,13 +103,23 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
   }, [embedded]);
 
   const seekTo = useCallback((value) => {
-    const nextMs = Math.round(Math.max(0, Math.min(Number(value) || 0, durationMs)));
+    if (!Number.isFinite(value)) return;
+    const nextMs = Math.round(Math.max(0, Math.min(value, durationMs)));
+    setPositionSelectedFor(positionKey);
     setCurrentMs(nextMs);
     pendingSeek.current = nextMs;
     if (videoRef.current?.readyState >= 1) videoRef.current.currentTime = nextMs / 1000;
-  }, [durationMs]);
+  }, [durationMs, positionKey]);
+
+  const updatePlaybackTime = (event) => {
+    const seconds = event.currentTarget.currentTime;
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    if (seconds > 0) setPositionSelectedFor(positionKey);
+    setCurrentMs(Math.round(seconds * 1000));
+  };
 
   async function sendCurrent(action) {
+    if (!hasTimestamp) return;
     setActionBusy(true);
     setError("");
     try {
@@ -166,8 +179,8 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
               event.currentTarget.currentTime = target / 1000;
             }
           }}
-          onTimeUpdate={(event) => setCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
-          onSeeked={(event) => setCurrentMs(Math.round(event.currentTarget.currentTime * 1000))}
+          onTimeUpdate={updatePlaybackTime}
+          onSeeked={updatePlaybackTime}
           onPlaying={() => setPlaybackError('')}
           onError={(event) => setPlaybackError(playbackErrorMessage(event.currentTarget.error))}
         /> : <div className="video-missing">Video file not available.</div>}
@@ -185,6 +198,7 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
             title={`+${stepMs} ms`} onClick={() => seekTo(currentMs + stepMs)}><ChevronRight size={20} /></button>
         </div>
         {activeFrame?.synthetic_timing && <p className="video-timing-notice">Mock timing: this video has no matching CSV mapping.</p>}
+        {!hasTimestamp && <p className="video-timing-notice">Select a keyframe or enter a timestamp before submitting. Press Enter to use the displayed time.</p>}
         {error && <p className="video-playback-error" role="alert">{error}</p>}
         {playbackError && <div className="video-playback-error video-playback-retry" role="alert">
           <span>{playbackError}</span>
@@ -196,12 +210,14 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
             <label>Seek step<select value={stepMs} onChange={(event) => setStepMs(Number(event.target.value))}>
               {[100, 250, 500, 1000].map((step) => <option key={step} value={step}>{step} ms</option>)}
             </select></label>
-            <label>Exact ms<input aria-label="Exact video milliseconds" type="number" min="0" max={durationMs} value={currentMs} onChange={(event) => seekTo(event.target.value)} /></label>
+            <label>Exact ms<input aria-label="Exact video milliseconds" type="number" min="0" max={durationMs} value={currentMs}
+              onChange={(event) => seekTo(event.currentTarget.valueAsNumber)}
+              onKeyDown={(event) => { if (event.key === "Enter") seekTo(event.currentTarget.valueAsNumber); }} /></label>
           </div>
           <div className="video-action-row">
             <button type="button" onClick={copyId}><Copy size={16} />{copyState || "Copy ID"}</button>
-            <button type="button" disabled={actionBusy} onClick={() => sendCurrent("queue")}><ListPlus size={16} />Queue</button>
-            <button type="button" className="video-submit-button" disabled={actionBusy} onClick={() => sendCurrent("submit")}><Send size={16} />Submit</button>
+            <button type="button" disabled={actionBusy || !hasTimestamp} onClick={() => sendCurrent("queue")}><ListPlus size={16} />Queue</button>
+            <button type="button" className="video-submit-button" disabled={actionBusy || !hasTimestamp} onClick={() => sendCurrent("submit")}><Send size={16} />Submit</button>
           </div>
         </div>
       </section></div>

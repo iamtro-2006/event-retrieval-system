@@ -1,8 +1,11 @@
+import { readTimestampSeconds } from "../utils/videoKeyframes.js";
+
 const RAW_API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, "");
 const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
+const UNKNOWN_SUBMISSION = "DRES submission outcome unknown. Check DRES before retrying.";
 
 function apiUrl(path) {
   return `${API_BASE_URL}/${String(path).replace(/^\/+/, "")}`;
@@ -71,11 +74,13 @@ export async function fetchDresCurrentTask({ dresUrl, sessionId, evaluationId })
 }
 
 export function serializeSubmissionItem(item) {
+  const timestamp = readTimestampSeconds(item);
+  if (timestamp === null) throw new Error("Choose a valid video timestamp before submitting.");
   return {
     video_id: item.video_id,
     dataset: item.dataset || item.collection || "",
     frame_id: Number(item.frame_id ?? 0),
-    timestamp: item.timestamp == null ? null : Number(item.timestamp),
+    timestamp,
   };
 }
 
@@ -91,6 +96,45 @@ export async function previewDresAnswer({ task, item, answer, relay, signal }) {
   return response.json();
 }
 
+export function submissionVerdictKey(item, answer) {
+  return item ? item.queue_id : JSON.stringify(["qa", answer.trim()]);
+}
+
+export function blocksDresSubmission(verdict) {
+  return Boolean(verdict && verdict.submissionState !== "not_sent");
+}
+
+export async function sendDresSubmission(url, body) {
+  let response;
+  let data;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...NGROK_HEADER },
+      body: JSON.stringify(body),
+    });
+    data = await response.json();
+  } catch (error) {
+    throw new Error(UNKNOWN_SUBMISSION, { cause: error });
+  }
+  if (!response.ok) {
+    const detail = data?.detail;
+    if (detail?.submission_state === "not_sent") {
+      throw Object.assign(new Error(detail.message || "DRES submission was not sent."), {
+        submissionState: "not_sent",
+        refreshTask: detail.refresh_task === true,
+      });
+    }
+    if (detail?.submission_state === "unknown") throw new Error(detail.message || UNKNOWN_SUBMISSION);
+    const message = typeof detail === "string" ? detail : detail?.message;
+    throw new Error(message ? `${UNKNOWN_SUBMISSION} ${message}` : UNKNOWN_SUBMISSION);
+  }
+  if (!["correct", "wrong", "pending", "undecidable", "error"].includes(data?.status)) {
+    throw new Error(UNKNOWN_SUBMISSION);
+  }
+  return data;
+}
+
 export async function submitDresViaBackend({
   dresUrl,
   sessionId,
@@ -101,30 +145,16 @@ export async function submitDresViaBackend({
   items,
   answer,
 }) {
-  const response = await fetch(apiUrl("/api/dres/submit"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...NGROK_HEADER,
-    },
-    body: JSON.stringify({
-      dres_url: dresUrl,
-      session_id: sessionId,
-      evaluation_id: evaluationId,
-      expected_task_name: expectedTaskName,
-      expected_task_type: expectedTaskType,
-      task,
-      answer: answer || null,
-      items: items.map(serializeSubmissionItem),
-    }),
+  return sendDresSubmission(apiUrl("/api/dres/submit"), {
+    dres_url: dresUrl,
+    session_id: sessionId,
+    evaluation_id: evaluationId,
+    expected_task_name: expectedTaskName,
+    expected_task_type: expectedTaskType,
+    task,
+    answer: answer || null,
+    items: items.map(serializeSubmissionItem),
   });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(extractErrorMessage(text, "DRES submit failed"));
-  }
-
-  return response.json();
 }
 
 function extractErrorMessage(text, fallback) {

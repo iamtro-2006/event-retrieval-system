@@ -161,6 +161,7 @@ class GodModeTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200, result.text)
             self.assertEqual(result.json()["status"], "correct")
             self.assertIn("relay_error", result.json())
+            self.assertNotIn("submission_state", result.json())
             post.assert_called_once()
 
     def test_standalone_server_and_main_app_mount(self) -> None:

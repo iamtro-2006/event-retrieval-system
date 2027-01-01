@@ -1,6 +1,6 @@
 """DRES request models; independent of retrieval/model dependencies."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictFloat
 
 
 class DresLoginRequest(BaseModel):
@@ -24,7 +24,7 @@ class DresAnswerRequest(BaseModel):
     answer: str | None = None
     video_id: str | None = None
     frame_id: int | None = None
-    timestamp: float | None = None
+    timestamp: StrictFloat | str | None = None
     dataset: str | None = None
 
     @property

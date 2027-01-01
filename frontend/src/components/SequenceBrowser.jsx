@@ -43,7 +43,7 @@ export default function SequenceBrowser({ results, dataset, onSubmit, onSimilari
         }} />
     </div>
     <section className="sequence-browser-preview" aria-label="Selected sequence video preview">
-      <VideoPlayback key={`${dataset}:${selected.video_id}`} embedded result={selected} dataset={selected.dataset || dataset}
+      <VideoPlayback key={`${dataset}:${selected.video_id}`} embedded result={selectedFrame ?? selected} dataset={selected.dataset || dataset}
         initialMs={startMs} seekRequest={`${selected.id}:${selection.revision}`} onSubmit={onSubmit}
         sequenceMatches={matches} selectedSequenceId={selected.id} onSequenceSelect={select} />
     </section>

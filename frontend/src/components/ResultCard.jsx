@@ -33,14 +33,10 @@ const ResultCard = memo(function ResultCard({
   const matchedTexts = Array.isArray(result.matched_texts) ? result.matched_texts : [];
 
   // Memoize handlers to prevent child re-renders
-  const openVideoAt = useCallback((timestamp) => {
-    onPlay?.({ ...result, timestamp: Number(timestamp) || 0 });
-  }, [onPlay, result]);
-
   const handlePlay = useCallback((e) => {
     e.stopPropagation();
-    openVideoAt(result.temporal?.start_time ?? result.timestamp);
-  }, [openVideoAt, result.temporal?.start_time, result.timestamp]);
+    onPlay?.({ ...result, playback_start: result.temporal?.start_time ?? result.timestamp });
+  }, [onPlay, result]);
 
   const handleSubmit = useCallback((e) => {
     e.stopPropagation();
@@ -104,7 +100,10 @@ const ResultCard = memo(function ResultCard({
               key={`${item.video_id || result.video_id}-${item.keyframe_id}-${idx}`}
               className="temporal-step"
               type="button"
-              onClick={(e) => { e.stopPropagation(); openVideoAt(item.timestamp_sec); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlay?.({ ...result, timestamp: item.timestamp_sec, timestamp_sec: item.timestamp_sec, playback_start: item.timestamp_sec });
+              }}
               title={item.sub_query}
             >
               <KeyframeImage

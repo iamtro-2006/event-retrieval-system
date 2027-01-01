@@ -1,4 +1,5 @@
 import { DEFAULT_TOP_K } from "../searchDefaults.js";
+import { readTimestampSeconds } from "../utils/videoKeyframes.js";
 import { isMockHost, resolveMediaUrl, readFrameImages, preloadKeyframes, setMediaSource, usesS3Host } from "./mediaUrls.js";
 
 const RAW_API_BASE_URL =
@@ -644,9 +645,10 @@ export function normalizeResults(results, fallbackDataset = "") {
       item.matched_sequence ?? raw.matched_sequence ?? [],
       collection
     );
+    const timestamp = readTimestampSeconds(item);
     const sequenceTimes = matchedSequence.map(frame => frame.timestamp_sec).filter(Number.isFinite);
-    const fallbackStart = sequenceTimes.length ? Math.min(...sequenceTimes) : item.timestamp;
-    const fallbackEnd = sequenceTimes.length ? Math.max(...sequenceTimes) : item.timestamp;
+    const fallbackStart = sequenceTimes.length ? Math.min(...sequenceTimes) : timestamp;
+    const fallbackEnd = sequenceTimes.length ? Math.max(...sequenceTimes) : timestamp;
 
     const baseId =
       item.id ||
@@ -679,7 +681,7 @@ export function normalizeResults(results, fallbackDataset = "") {
       image_url: imageUrl,
       video_url: videoUrl,
       map_url: mapUrl,
-      timestamp: safeNumber(item.timestamp, 0),
+      timestamp,
       similarity: Number.isFinite(similarity) ? similarity : 0,
       caption: item.caption || "",
       rank: safeNumber(item.rank, index + 1),
@@ -736,7 +738,7 @@ function normalizeMatchedSequence(sequence, parentCollection = "") {
 
   return sequence.map((item, index) => {
     const frameId = Number(item.keyframe_id ?? item.frame_id ?? item.frame_idx ?? 0);
-    const timestamp = Number(item.timestamp_sec ?? item.timestamp ?? 0);
+    const timestamp = readTimestampSeconds(item);
     const score = Number(item.score ?? item.candidate_score ?? 0);
     const collection = collectionFromResult(item) || parentCollection;
 
@@ -765,7 +767,7 @@ function normalizeMatchedSequence(sequence, parentCollection = "") {
       keyframe_path: item.keyframe_path || "",
       image_rel_path: item.image_rel_path || "",
       image_url: imageUrl,
-      timestamp_sec: Number.isFinite(timestamp) ? timestamp : 0,
+      timestamp_sec: timestamp,
       score: Number.isFinite(score) ? score : 0,
     };
   });

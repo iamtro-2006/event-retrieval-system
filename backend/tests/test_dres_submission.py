@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
+import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -97,13 +98,25 @@ class DresSubmissionTests(unittest.TestCase):
 
     def test_missing_dataset_and_invalid_timestamp_never_submit(self):
         for path in ("/api/dres/submit", "/api/godmode/submit"):
-            for update in ({"dataset": ""}, {"dataset": "unknown"}, {"timestamp": -1}, {"timestamp": "NaN"}, {"timestamp": None}):
+            for update in ({"dataset": ""}, {"dataset": "unknown"}, {"timestamp": -1}, {"timestamp": "NaN"},
+                           {"timestamp": "Infinity"}, {"timestamp": None}, {"timestamp": "  "},
+                           {"timestamp": True}, {"timestamp": False}):
                 with self.subTest(path=path, update=update), patch("requests.post") as post:
                     payload = self.request_payload("mvk")
                     payload["items"][0].update(update)
                     result = self.client.post(path, json=payload)
                     self.assertEqual(result.status_code, 400, result.text)
+                    self.assertEqual(result.json()["detail"]["submission_state"], "not_sent")
                     post.assert_not_called()
+
+    def test_legacy_timestamp_never_coerces_boolean_to_seconds(self):
+        payload = self.request_payload("v3c")
+        payload.update(payload.pop("items")[0])
+        with patch("requests.post") as post:
+            for timestamp in (True, False):
+                result = self.client.post("/api/dres/submit", json={**payload, "timestamp": timestamp})
+                self.assertEqual(result.status_code, 422, result.text)
+            post.assert_not_called()
 
     def test_legacy_single_item_and_optional_v3c_override(self):
         payload = self.request_payload("v3c")
@@ -137,6 +150,46 @@ class DresSubmissionTests(unittest.TestCase):
             self.assertEqual(result.status_code, 404, result.text)
             post.assert_not_called()
 
+    def test_preflight_timeouts_allow_manual_retry_on_both_paths(self):
+        get_response = self.get.side_effect
+        wrong = MagicMock(ok=True, status_code=200)
+        wrong.json.return_value = {"submission": "WRONG"}
+        for path in ("/api/dres/submit", "/api/godmode/submit"):
+            for suffix, operation in (("/list", "evaluation list"), ("/currentTask/test-evaluation", "current task")):
+                def timeout_before_submit(url, **kwargs):
+                    if url.endswith(suffix):
+                        raise requests.Timeout()
+                    return get_response(url, **kwargs)
+
+                with self.subTest(path=path, operation=operation), patch("requests.post", return_value=wrong) as post:
+                    payload = self.request_payload("v3c")
+                    self.get.side_effect = timeout_before_submit
+                    result = self.client.post(path, json=payload)
+                    self.assertEqual(result.status_code, 502, result.text)
+                    post.assert_not_called()
+                    self.assertEqual(result.json()["detail"], {
+                        "message": f"Cannot connect to DRES {operation}",
+                        "submission_state": "not_sent",
+                    })
+
+                    self.get.side_effect = get_response
+                    result = self.client.post(path, json=payload)
+                    self.assertEqual(result.json()["status"], "wrong")
+                    post.assert_called_once()
+                    self.assertEqual(post.call_args.kwargs["json"], {
+                        "answerSets": [{"answers": [{"mediaItemName": "00007", "start": 12345, "end": 12345}]}],
+                    })
+
+    def test_timeout_during_post_has_unknown_outcome_and_no_retry(self):
+        for path in ("/api/dres/submit", "/api/godmode/submit"):
+            with self.subTest(path=path), patch("requests.post", side_effect=requests.Timeout()) as post:
+                result = self.client.post(path, json=self.request_payload("v3c"))
+                self.assertEqual(result.status_code, 502, result.text)
+                detail = result.json()["detail"]
+                self.assertEqual(detail["submission_state"], "unknown")
+                self.assertIn("outcome unknown", detail["message"])
+                post.assert_called_once()
+
     def test_evaluations_never_auto_select(self):
         result = self.client.post("/api/dres/evaluations", json=self.request_payload("v3c"))
         self.assertEqual(result.status_code, 200, result.text)
@@ -148,6 +201,8 @@ class DresSubmissionTests(unittest.TestCase):
             for path in ("/api/dres/submit", "/api/godmode/submit"):
                 result = self.client.post(path, json=self.request_payload("v3c"))
                 self.assertEqual(result.status_code, 409, result.text)
+                self.assertEqual(result.json()["detail"]["submission_state"], "not_sent")
+                self.assertTrue(result.json()["detail"]["refresh_task"])
             post.assert_not_called()
 
     def test_stale_task_wrong_mode_wrong_dataset_and_unsupported(self):
@@ -166,6 +221,8 @@ class DresSubmissionTests(unittest.TestCase):
                         payload["expected_task_type"] = task_type
                     result = self.client.post(path, json=payload)
                     self.assertEqual(result.status_code, 409, result.text)
+                    self.assertEqual(result.json()["detail"]["submission_state"], "not_sent")
+                    self.assertEqual(result.json()["detail"].get("refresh_task", False), name != "test-task")
                     post.assert_not_called()
 
     def test_kisc_temporal_payload_for_explicit_and_shared_type(self):

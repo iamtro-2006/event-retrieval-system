@@ -2,23 +2,25 @@ import KeyframeImage from "./KeyframeImage";
 import { useEffect, useRef, useState } from "react";
 import { Send, Trash2, X } from "lucide-react";
 import { getVideoPreview } from "../api/retrievalAPI";
-import { previewDresAnswer } from "../api/submissionAPI";
+import { blocksDresSubmission, previewDresAnswer, submissionVerdictKey } from "../api/submissionAPI";
+import { readTimestampSeconds } from "../utils/videoKeyframes.js";
 import VideoModal from "./VideoModal";
 
 export default function SubmissionQueueModal({ open, items, activeTask, taskError, verdicts = {}, previewRelay, onClose, onChange, onSubmit, onVideoAction, submitting, videoSearchOptions }) {
   const task = activeTask?.mode;
   const isVideo = task === "kis-t" || task === "kis-c" || task === "avs";
   const [answer, setAnswer] = useState("");
-  const [qaVerdict, setQaVerdict] = useState(null);
   const [selectedId, setSelectedId] = useState("");
   const [payloadPreview, setPayloadPreview] = useState(null);
   const [videoPreview, setVideoPreview] = useState(null);
   const [previewLoadingId, setPreviewLoadingId] = useState(null);
   const [previewError, setPreviewError] = useState("");
   const previewRequestRef = useRef(0);
-  const remaining = items.filter(item => !verdicts[item.queue_id]);
+  const eligible = item => readTimestampSeconds(item) !== null && !blocksDresSubmission(verdicts[item.queue_id]);
+  const remaining = items.filter(eligible);
   const selected = isVideo ? remaining.find(item => item.queue_id === selectedId) || remaining[0] : null;
   const textAnswer = task === "qa" ? answer.trim() : "";
+  const qaVerdict = verdicts[submissionVerdictKey(null, textAnswer)];
   const hasDraft = Boolean(selected || textAnswer);
   const previewKey = JSON.stringify([task, selected?.queue_id, textAnswer, previewRelay === null ? null : previewRelay || "backend"]);
   const currentPreview = payloadPreview?.key === previewKey ? payloadPreview : null;
@@ -50,6 +52,11 @@ export default function SubmissionQueueModal({ open, items, activeTask, taskErro
     const requestId = ++previewRequestRef.current;
     setPreviewError("");
     setPreviewLoadingId(null);
+    const timestamp = readTimestampSeconds(item);
+    if (timestamp === null) {
+      setPreviewError("Choose a valid video timestamp before previewing the candidate.");
+      return;
+    }
     if (item.video_url && item.video_url !== "#") {
       setVideoPreview({ ...item, is_preview_timestamp: true, is_preview_frame: false });
       return;
@@ -58,10 +65,10 @@ export default function SubmissionQueueModal({ open, items, activeTask, taskErro
     setPreviewLoadingId(item.queue_id);
     try {
       const result = await getVideoPreview(item.dataset, item.video_id, {
-        timestampMs: Math.round(Number(item.timestamp || 0) * 1000),
+        timestampMs: Math.round(timestamp * 1000),
       });
       if (requestId === previewRequestRef.current) {
-        setVideoPreview({ ...result, timestamp: item.timestamp, is_preview_timestamp: true });
+        setVideoPreview({ ...result, timestamp, is_preview_timestamp: true });
       }
     } catch (error) {
       if (requestId === previewRequestRef.current) setPreviewError(error.message || "Cannot load video preview.");
@@ -85,21 +92,24 @@ export default function SubmissionQueueModal({ open, items, activeTask, taskErro
       {!task && <p className="submission-validation-error">{taskError || "Log in and choose an active evaluation in Settings."}</p>}
 
       {task !== "qa" && <div className={`submission-queue-list${isVideo ? " has-selection" : ""}`}>
-        {items.map((item) => <article key={item.queue_id}>
-          {isVideo && <input type="radio" name="submission-candidate" checked={selected?.queue_id === item.queue_id} disabled={submitting || Boolean(verdicts[item.queue_id])} onChange={() => setSelectedId(item.queue_id)} aria-label={`Select ${item.video_id} at ${item.timestamp}s`} />}
+        {items.map((item) => {
+          const timestamp = readTimestampSeconds(item);
+          return <article key={item.queue_id}>
+          {isVideo && <input type="radio" name="submission-candidate" checked={selected?.queue_id === item.queue_id} disabled={submitting || !eligible(item)} onChange={() => setSelectedId(item.queue_id)} aria-label={`Select ${item.video_id} at ${item.timestamp}s`} />}
           <button type="button" className="queue-preview-button" onClick={() => openVideoPreview(item)}
             aria-label={`Preview ${item.video_id} from frame ${item.frame_id}`}
             title="Preview video from this frame" disabled={previewLoadingId === item.queue_id}>
             <KeyframeImage src={item.image_url} alt={`${item.video_id} frame ${item.frame_id}`} />
           </button>
-          <div><strong>{item.video_id}</strong><span>{String(item.dataset || item.collection || "Unknown dataset").toUpperCase()} · Frame {item.frame_id}</span><span>{Number(item.timestamp || 0).toFixed(3)}s · {Math.round(Number(item.timestamp || 0) * 1000)}ms</span>{verdicts[item.queue_id] && <span role="status">{verdicts[item.queue_id].status.toUpperCase()} · {verdicts[item.queue_id].message}</span>}</div>
+          <div><strong>{item.video_id}</strong><span>{String(item.dataset || item.collection || "Unknown dataset").toUpperCase()} · Frame {item.frame_id}</span><span>{timestamp === null ? "Timestamp unavailable" : `${timestamp.toFixed(3)}s · ${Math.round(timestamp * 1000)}ms`}</span>{verdicts[item.queue_id] && <span role="status">{verdicts[item.queue_id].status.toUpperCase()} · {verdicts[item.queue_id].message}</span>}</div>
           <button type="button" disabled={submitting} onClick={() => onChange(items.filter(candidate => candidate.queue_id !== item.queue_id))} aria-label="Remove frame"><Trash2 size={16} /></button>
-        </article>)}
+        </article>;
+        })}
         {!items.length && <p className="submission-empty">Add a keyframe or queue a position from the video player.</p>}
       </div>}
       {previewError && <p className="submission-validation-error" role="alert">{previewError}</p>}
 
-      {task === "qa" && <label className="submission-answer">Answer (no frame required)<textarea value={answer} disabled={submitting} onChange={(event) => { setAnswer(event.target.value); setQaVerdict(null); }} placeholder="Enter the QA answer" /></label>}
+      {task === "qa" && <label className="submission-answer">Answer (no frame required)<textarea value={answer} disabled={submitting} onChange={(event) => setAnswer(event.target.value)} placeholder="Enter the QA answer" /></label>}
       {task === "qa" && qaVerdict && <p role="status">{qaVerdict.status.toUpperCase()} · {qaVerdict.message}</p>}
       {hasDraft && <div className="submission-preview">
         <strong>DRES request</strong>
@@ -109,11 +119,8 @@ export default function SubmissionQueueModal({ open, items, activeTask, taskErro
       </div>}
       <footer>
         {task !== "qa" && <button type="button" onClick={() => onChange([])} disabled={!items.length || submitting}>Clear</button>}
-        <button type="button" className="submission-send" disabled={!hasDraft || submitting || Boolean(qaVerdict) || previewRelay === null}
-          onClick={async () => {
-            const verdict = await onSubmit({ task, item: selected, answer: textAnswer });
-            if (task === "qa" && verdict) setQaVerdict(verdict);
-          }}><Send size={16} />{submitting ? "Submitting…" : "Submit"}</button>
+        <button type="button" className="submission-send" disabled={!hasDraft || submitting || blocksDresSubmission(qaVerdict) || previewRelay === null}
+          onClick={() => onSubmit({ task, item: selected, answer: textAnswer })}><Send size={16} />{submitting ? "Submitting…" : "Submit"}</button>
       </footer>
     </section>
   </div>

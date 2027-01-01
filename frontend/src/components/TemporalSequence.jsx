@@ -6,10 +6,11 @@ import { VideoVotes } from "./VideoFilter";
 import RefineButton from './RefineButton';
 import ObjectOverlay from './ObjectOverlay';
 import { sequenceLabel } from '../utils/sequenceMatches';
+import { readTimestampSeconds } from '../utils/videoKeyframes.js';
 
 function makeFrameResult(result, frame, idx) {
   const frameId = Number(frame.frame_id ?? frame.keyframe_id ?? frame.keyframe_id_int ?? idx);
-  const timestamp = Number(frame.timestamp_sec ?? frame.timestamp ?? result.timestamp ?? 0);
+  const timestamp = readTimestampSeconds(frame);
   const score = Number(frame.score ?? frame.similarity ?? frame.candidate_score ?? result.similarity ?? 0);
   return {
     ...result,
@@ -26,6 +27,7 @@ function makeFrameResult(result, frame, idx) {
     frame_name: frame.frame_name || `${String(frameId).padStart(6, "0")}.jpg`,
     image_url: frame.image_url || result.image_url,
     timestamp,
+    timestamp_sec: timestamp,
     similarity: score,
     matched_sequence: [],
     mask_annotations: frame.mask_annotations ?? null,
@@ -120,7 +122,7 @@ const TemporalSequence = memo(function TemporalSequence({
                   <button
                     className="play-button"
                     type="button"
-                    aria-label={`Play ${frameResult.video_id} from ${frameResult.timestamp.toFixed(2)} seconds`}
+                    aria-label={`Play ${frameResult.video_id}${frameResult.timestamp === null ? "" : ` from ${frameResult.timestamp.toFixed(2)} seconds`}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       onPlay?.(frameResult);
@@ -131,7 +133,7 @@ const TemporalSequence = memo(function TemporalSequence({
                 </div>
                 <div className="temporal-frame-footer">
                   <strong>{frameResult.video_id}/{String(frameResult.frame_id).padStart(6, "0")}</strong>
-                  <span>{frameResult.timestamp.toFixed(2)}s</span>
+                  <span>{frameResult.timestamp === null ? "Timestamp unavailable" : `${frameResult.timestamp.toFixed(2)}s`}</span>
                 </div>
                 <div className="temporal-frame-actions-row">
                   <RefineButton result={frameResult} />

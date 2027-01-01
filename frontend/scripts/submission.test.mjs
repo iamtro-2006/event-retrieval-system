@@ -45,6 +45,46 @@ test("submission surfaces a stale-task rejection", async (t) => {
   await assert.rejects(submitDresViaGodMode({ ...args, endpoint: "https://relay.example.com" }), /DRES task changed/);
 });
 
+test("both submit routes preserve a confirmed pre-POST failure", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async () => Response.json({
+    detail: { message: "Cannot connect to DRES evaluation list", submission_state: "not_sent" },
+  }, { status: 502 });
+  const error = { message: "Cannot connect to DRES evaluation list", submissionState: "not_sent" };
+  await assert.rejects(submitDresViaBackend(args), error);
+  await assert.rejects(submitDresViaGodMode({ ...args, endpoint: "https://relay.example.com" }), error);
+});
+
+test("an unconfirmed 502, lost connection or malformed success leaves submission unknown", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  for (const fetch of [
+    async () => Response.json({ detail: "DRES submission outcome unknown; check the server before retrying" }, { status: 502 }),
+    async () => Response.json({
+      detail: { message: "DRES submission outcome unknown; check the server before retrying", submission_state: "unknown" },
+    }, { status: 502 }),
+    async () => { throw new TypeError("Failed to fetch"); },
+    async () => Response.json({}),
+  ]) {
+    globalThis.fetch = fetch;
+    await assert.rejects(submitDresViaBackend(args), /outcome unknown.*check/i);
+    await assert.rejects(submitDresViaGodMode({ ...args, endpoint: "https://relay.example.com" }), /outcome unknown.*check/i);
+  }
+});
+
+test("submit and preview refuse missing or invalid video timestamps before fetching", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = () => assert.fail("Invalid time must not make a request");
+  for (const timestamp of [null, true, false, " ", Infinity, -1]) {
+    const item = { ...args.items[0], timestamp };
+    await assert.rejects(submitDresViaBackend({ ...args, items: [item] }), /valid video timestamp/i);
+    await assert.rejects(submitDresViaGodMode({ ...args, items: [item], endpoint: "https://relay.example.com" }), /valid video timestamp/i);
+    await assert.rejects(previewDresAnswer({ task: "kis-t", item }), /valid video timestamp/i);
+  }
+});
+
 test("current task lookup requires explicitly selected evaluation", async (t) => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
@@ -86,7 +126,7 @@ test("AVS returns one verdict per call and does not retry a failed request", asy
   const request = { ...args, task: "avs" };
   assert.deepEqual(await submitDresViaBackend(request), { status: "pending" });
   assert.equal(calls, 1);
-  await assert.rejects(submitDresViaBackend(request), /Unknown outcome/);
+  await assert.rejects(submitDresViaBackend(request), /outcome unknown.*check/i);
   assert.equal(calls, 2);
 });
 

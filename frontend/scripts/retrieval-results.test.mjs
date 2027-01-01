@@ -1,7 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeResults, searchWithinVideo, rerankResults } from '../src/api/retrievalAPI.js';
+import { serializeSubmissionItem } from '../src/api/submissionAPI.js';
 import { countMaskFrames } from '../src/utils/objectMasks.js';
+
+test('retrieval and submission preserve valid seconds and keep unknown timestamps missing', () => {
+  for (const [fields, expected] of [
+    [{ timestamp: 12.345 }, 12.345],
+    [{ timestamp_sec: 12.345 }, 12.345],
+    [{ timestamp: 0, timestamp_sec: 12.345 }, 0],
+    [{ timestamp: null, timestamp_sec: 2.5 }, 2.5],
+    [{ timestamp: 3, timestamp_sec: 8 }, 3],
+    [{ timestamp: ' 2.5 ' }, 2.5],
+    [{ timestamp: true, timestamp_sec: '2.5' }, 2.5],
+    ...[null, '', '  ', true, false, NaN, Infinity, -1, '0x10'].map(timestamp => [{ timestamp }, null]),
+    [{}, null],
+  ]) {
+    const [result] = normalizeResults([{ video_id: '00017', ...fields }], 'v3c');
+    assert.equal(result.timestamp, expected, JSON.stringify(fields));
+    if (expected === null) {
+      assert.throws(() => serializeSubmissionItem(result), /timestamp/i);
+    } else {
+      assert.equal(serializeSubmissionItem(result).timestamp, expected);
+    }
+  }
+});
 
 test('in-video semantic search uses the existing endpoint with exactly one video scope', async () => {
   const originalFetch = globalThis.fetch;

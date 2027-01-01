@@ -1,15 +1,26 @@
 export const KEYFRAME_SLOT_WIDTH = 116;
 export const KEYFRAME_CARD_WIDTH = 108;
 
+function parseTimestampSeconds(value) {
+  if (typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
+    value = Number(value);
+  }
+  return Number.isFinite(value) && value >= 0 && Number.isFinite(value * 1000) ? value : null;
+}
+
+export function readTimestampSeconds(item) {
+  return parseTimestampSeconds(item?.timestamp) ?? parseTimestampSeconds(item?.timestamp_sec);
+}
+
 export function normalizeVideoKeyframes(items = []) {
   const seen = new Set();
-  return items.filter((item) => {
-    const timestamp = Number(item.timestamp);
+  return items.flatMap((item) => {
+    const timestamp = readTimestampSeconds(item);
     const id = item.keyframe_id;
-    if (item.timestamp == null || !Number.isFinite(timestamp) || timestamp < 0 || id == null || seen.has(String(id))) return false;
+    if (timestamp === null || id == null || seen.has(String(id))) return [];
     seen.add(String(id));
-    return true;
-  }).map((item) => ({ ...item, keyframe_id: String(item.keyframe_id), timestamp: Number(item.timestamp) }))
+    return [{ ...item, keyframe_id: String(id), timestamp }];
+  })
     .sort((left, right) => left.timestamp - right.timestamp);
 }
 
@@ -41,5 +52,5 @@ export function initialVideoMilliseconds(result) {
   if (result?.is_preview_frame && fps > 0 && result?.frame_idx != null) {
     return Math.max(0, Math.round(Number(result.frame_idx) / fps * 1000));
   }
-  return Math.max(0, Math.round(Number(result?.timestamp || 0) * 1000));
+  return Math.round((readTimestampSeconds(result) ?? 0) * 1000);
 }
