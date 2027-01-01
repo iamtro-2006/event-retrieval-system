@@ -1,6 +1,6 @@
 ---
 name: video-agentic-search
-description: Find and compare video moments using scoped agentic search, ASR/OCR/object/visual pipelines, visual review, and feedback.
+description: Iterative multimodal video retrieval and VQA using scoped agentic planning, visual/clip review, and progressive feedback.
 ---
 
 # Video Agentic Search
