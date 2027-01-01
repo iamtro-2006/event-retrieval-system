@@ -201,7 +201,7 @@ export function VideoPlayback({ result, dataset, initialMs, onClose, onSubmit, l
           <div className="video-action-row">
             <button type="button" onClick={copyId}><Copy size={16} />{copyState || "Copy ID"}</button>
             <button type="button" disabled={actionBusy} onClick={() => sendCurrent("queue")}><ListPlus size={16} />Queue</button>
-            <button type="button" className="video-submit-button" disabled={actionBusy} onClick={() => sendCurrent("submit")}><Send size={16} />Submit KIS</button>
+            <button type="button" className="video-submit-button" disabled={actionBusy} onClick={() => sendCurrent("submit")}><Send size={16} />Submit</button>
           </div>
         </div>
       </section></div>

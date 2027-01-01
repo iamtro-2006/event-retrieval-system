@@ -1,3 +1,5 @@
+import { serializeSubmissionItem } from "./submissionAPI.js";
+
 const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
 
 export function getGodModeEndpoint() {
@@ -14,7 +16,7 @@ export function godModeSocketUrl(endpoint, evaluationId) {
   return `${base}/ws?evaluation_id=${encodeURIComponent(evaluationId)}`;
 }
 
-export async function submitDresViaGodMode({ endpoint, dresUrl, sessionId, evaluationId, task, items, answer }) {
+export async function submitDresViaGodMode({ endpoint, dresUrl, sessionId, evaluationId, expectedTaskName, expectedTaskType, task, items, answer }) {
   const response = await fetch(`${endpoint}/api/godmode/submit`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...NGROK_HEADER },
@@ -22,8 +24,10 @@ export async function submitDresViaGodMode({ endpoint, dresUrl, sessionId, evalu
       dres_url: dresUrl,
       session_id: sessionId,
       evaluation_id: evaluationId,
+      expected_task_name: expectedTaskName,
+      expected_task_type: expectedTaskType,
       task,
-      items,
+      items: items.map(serializeSubmissionItem),
       answer: answer || null,
       result: items[0] || {},
     }),

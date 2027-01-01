@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +27,13 @@ def _mock_dres_response(submission_status: str, status_code: int = 200) -> Magic
 
 class GodModeTests(unittest.TestCase):
     def setUp(self) -> None:
+        collections = patch.dict(os.environ, {
+            "DRES_MVK_COLLECTION_NAME": "test_mvk_collection",
+            "DRES_LHE_COLLECTION_NAME": "test_lhe_collection",
+            "DRES_V3C_COLLECTION_NAME": "",
+        })
+        collections.start()
+        self.addCleanup(collections.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self._orig_db = godmode.DB_PATH
         godmode.DB_PATH = Path(self._tmp.name) / "godmode.sqlite3"
@@ -32,6 +41,17 @@ class GodModeTests(unittest.TestCase):
         self.app = FastAPI()
         self.app.include_router(godmode.router)
         self.client = TestClient(self.app)
+        current = patch("requests.get")
+        self.get = current.start()
+        self.addCleanup(current.stop)
+        self.get.return_value = MagicMock(ok=True, status_code=200)
+        self.get.return_value.json.return_value = {"name": "test-task", "taskType": "VBS27_KIST_TYPE", "taskGroup": "test", "duration": 420}
+        evaluations = MagicMock(ok=True, status_code=200)
+        evaluations.json.return_value = [
+            {"id": evaluation_id, "status": "ACTIVE"}
+            for evaluation_id in ("eval-1", "eval-wrong", "eval-scoped", "eval-failure")
+        ]
+        self.get.side_effect = lambda url, **kwargs: evaluations if url.endswith("/list") else self.get.return_value
 
     def tearDown(self) -> None:
         godmode.connections.clear()
@@ -48,15 +68,18 @@ class GodModeTests(unittest.TestCase):
             self.assertEqual(snapshot, {"type": "snapshot", "evaluation_id": "eval-1", "results": []})
 
             for idx, ds in enumerate(("mvk", "v3c", "lhe"), start=1):
+                video_id = {"mvk": "Ambon_Apr2012_000001", "v3c": "00007", "lhe": "LHE01"}[ds]
                 payload = {
                     "dres_url": "https://dres.example.com",
                     "session_id": "sess-1",
                     "evaluation_id": "eval-1",
-                    "task": "kis",
-                    "items": [{"video_id": f"vid_{ds}_{idx}", "frame_id": idx * 10, "timestamp": float(idx), "dataset": ds}],
-                    "result": {"video_id": f"vid_{ds}_{idx}", "frame_id": idx * 10, "dataset": ds, "collection": ds},
+                    "task": "kis-t",
+                    "expected_task_name": "test-task",
+                    "expected_task_type": "VBS27_KIST_TYPE",
+                    "items": [{"video_id": video_id, "frame_id": idx * 10, "timestamp": float(idx), "dataset": ds}],
+                    "result": {"video_id": video_id, "video_rel_path": f"{video_id}.mp4", "frame_id": idx * 10, "dataset": ds, "collection": ds},
                 }
-                with patch("src.api.routers.godmode.requests.post", return_value=_mock_dres_response("CORRECT")) as post:
+                with patch("requests.post", return_value=_mock_dres_response("CORRECT")) as post:
                     res = self.client.post("/api/godmode/submit", json=payload)
                 self.assertEqual(res.status_code, 200)
                 data = res.json()
@@ -65,11 +88,21 @@ class GodModeTests(unittest.TestCase):
                 self.assertEqual(data["verified_result"]["collection"], ds)
                 self.assertTrue(data["verified_result"]["godmode_verified"])
                 self.assertIn("headers", post.call_args.kwargs)
+                answer = post.call_args.kwargs["json"]["answerSets"][0]["answers"][0]
+                self.assertEqual(answer["mediaItemName"], "Ambon_Apr2012_0001" if ds == "mvk" else video_id)
+                self.assertEqual(answer["start"], idx * 1000)
+                self.assertEqual(answer["end"], idx * 1000)
+                if ds == "v3c":
+                    self.assertNotIn("mediaItemCollectionName", answer)
+                else:
+                    self.assertEqual(answer["mediaItemCollectionName"], f"test_{ds}_collection")
 
                 pushed = ws.receive_json()
                 self.assertEqual(pushed["type"], "verified_result")
                 self.assertEqual(pushed["evaluation_id"], "eval-1")
                 self.assertEqual(pushed["result"]["dataset"], ds)
+                self.assertEqual(pushed["result"]["video_id"], video_id)
+                self.assertEqual(pushed["result"]["video_rel_path"], f"{video_id}.mp4")
 
         stored = self.client.get("/api/godmode/results", params={"evaluation_id": "eval-1"}).json()
         self.assertEqual(len(stored["results"]), 3)
@@ -82,11 +115,13 @@ class GodModeTests(unittest.TestCase):
                 "dres_url": "https://dres.example.com",
                 "session_id": "sess-1",
                 "evaluation_id": "eval-wrong",
-                "task": "kis",
+                "task": "kis-t",
+                    "expected_task_name": "test-task",
+                    "expected_task_type": "VBS27_KIST_TYPE",
                 "items": [{"video_id": "Ambon_001", "frame_id": 5, "timestamp": 1.5, "dataset": "mvk"}],
                 "result": {"video_id": "Ambon_001", "frame_id": 5, "dataset": "mvk"},
             }
-            with patch("src.api.routers.godmode.requests.post", return_value=_mock_dres_response("WRONG")):
+            with patch("requests.post", return_value=_mock_dres_response("WRONG")):
                 res = self.client.post("/api/godmode/submit", json=payload)
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.json()["status"], "wrong")
@@ -94,6 +129,39 @@ class GodModeTests(unittest.TestCase):
 
         stored = self.client.get("/api/godmode/results", params={"evaluation_id": "eval-wrong"}).json()
         self.assertEqual(stored["results"], [])
+
+    def test_verified_results_are_task_and_timestamp_scoped(self) -> None:
+        payload = {
+            "dres_url": "https://dres.example.com", "session_id": "sess-1",
+            "evaluation_id": "eval-scoped", "task": "avs", "expected_task_type": "VBS27_AVS_TYPE",
+            "items": [{"video_id": "00007", "frame_id": 2, "timestamp": 1.0, "dataset": "v3c"}],
+            "result": {"video_id": "00007", "frame_id": 99, "dataset": "mvk"},
+        }
+        with patch("requests.post", return_value=_mock_dres_response("CORRECT")):
+            for name, timestamp in (("avs-first", 1.0), ("avs-first", 1.5), ("avs-next", 1.0)):
+                self.get.return_value.json.return_value = {"name": name, "taskType": "VBS27_AVS_TYPE", "taskGroup": "v3c"}
+                payload["expected_task_name"] = name
+                payload["items"][0]["timestamp"] = timestamp
+                result = self.client.post("/api/godmode/submit", json=payload)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["verified_result"]["dataset"], "v3c")
+                self.assertEqual(result.json()["verified_result"]["frame_id"], 2)
+        stored = self.client.get("/api/godmode/results", params={"evaluation_id": "eval-scoped"}).json()["results"]
+        self.assertEqual(len(stored), 3)
+        self.assertEqual(len({row["id"] for row in stored}), 3)
+
+    def test_relay_storage_failure_preserves_correct_dres_verdict(self) -> None:
+        payload = {
+            "dres_url": "https://dres.example.com", "session_id": "sess-1",
+            "evaluation_id": "eval-failure", "task": "kis-t", "expected_task_name": "test-task", "expected_task_type": "VBS27_KIST_TYPE",
+            "items": [{"video_id": "00007", "frame_id": 2, "timestamp": 1.0, "dataset": "v3c"}],
+        }
+        with patch("requests.post", return_value=_mock_dres_response("CORRECT")) as post, patch.object(godmode, "connect_db", side_effect=sqlite3.OperationalError("disk unavailable")):
+            result = self.client.post("/api/godmode/submit", json=payload)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["status"], "correct")
+            self.assertIn("relay_error", result.json())
+            post.assert_called_once()
 
     def test_standalone_server_and_main_app_mount(self) -> None:
         import godmode_server

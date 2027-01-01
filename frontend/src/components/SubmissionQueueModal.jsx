@@ -1,38 +1,41 @@
 import KeyframeImage from "./KeyframeImage";
-import { useMemo, useRef, useState } from "react";
-import { GripVertical, Send, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Send, Trash2, X } from "lucide-react";
 import { getVideoPreview } from "../api/retrievalAPI";
+import { previewDresAnswer } from "../api/submissionAPI";
 import VideoModal from "./VideoModal";
 
-const TASKS = ["kis", "trake", "qa"];
-
-function mediaAnswer(item) {
-  const timeMs = Math.round(Number(item.timestamp || 0) * 1000);
-  return { mediaItemName: item.video_id, start: timeMs, end: timeMs };
-}
-
-export default function SubmissionQueueModal({ open, items, onClose, onChange, onSubmit, onVideoAction, submitting, videoSearchOptions }) {
-  const [task, setTask] = useState("kis");
+export default function SubmissionQueueModal({ open, items, activeTask, taskError, verdicts = {}, previewRelay, onClose, onChange, onSubmit, onVideoAction, submitting, videoSearchOptions }) {
+  const task = activeTask?.mode;
+  const isVideo = task === "kis-t" || task === "kis-c" || task === "avs";
   const [answer, setAnswer] = useState("");
-  const [dragIndex, setDragIndex] = useState(null);
+  const [qaVerdict, setQaVerdict] = useState(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [payloadPreview, setPayloadPreview] = useState(null);
   const [videoPreview, setVideoPreview] = useState(null);
   const [previewLoadingId, setPreviewLoadingId] = useState(null);
   const [previewError, setPreviewError] = useState("");
   const previewRequestRef = useRef(0);
-  const preview = useMemo(() => {
-    if (!items.length) return null;
-    if (task === "qa") {
-      return { answerSets: [{ answers: [{ text: answer || "<ANSWER>" }] }] };
-    }
-    if (task === "trake") {
-      const videoId = items[0].video_id;
-      const frameIds = items.map((item) => Number(item.frame_id || 0)).join(",");
-      return { answerSets: [{ answers: [{ text: `TR-${videoId}-${frameIds}` }] }] };
-    }
-    const selected = task === "kis" ? [items[0]] : items;
-    return { answerSets: [{ answers: selected.map(mediaAnswer) }] };
-  }, [answer, items, task]);
-  const invalidTrake = task === "trake" && new Set(items.map((item) => item.video_id)).size > 1;
+  const remaining = items.filter(item => !verdicts[item.queue_id]);
+  const selected = isVideo ? remaining.find(item => item.queue_id === selectedId) || remaining[0] : null;
+  const textAnswer = task === "qa" ? answer.trim() : "";
+  const hasDraft = Boolean(selected || textAnswer);
+  const previewKey = JSON.stringify([task, selected?.queue_id, textAnswer, previewRelay === null ? null : previewRelay || "backend"]);
+  const currentPreview = payloadPreview?.key === previewKey ? payloadPreview : null;
+
+  useEffect(() => {
+    if (!open || !hasDraft || previewRelay === null) return undefined;
+    const controller = new AbortController();
+    previewDresAnswer({ task, item: selected, answer: textAnswer, relay: previewRelay, signal: controller.signal })
+      .then(body => {
+        if (!controller.signal.aborted) setPayloadPreview({ key: previewKey, body });
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setPayloadPreview({ key: previewKey, error: error.message });
+      });
+    return () => controller.abort();
+  }, [open, hasDraft, previewKey, previewRelay, selected, task, textAnswer]);
+
   if (!open) return null;
 
   const closeQueue = () => {
@@ -67,49 +70,50 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
     }
   };
 
-  const move = (from, to) => {
-    if (from == null || from === to) return;
-    const next = [...items];
-    const [item] = next.splice(from, 1);
-    next.splice(to, 0, item);
-    onChange(next);
-  };
-
   return <><div className="submission-queue-backdrop" onClick={closeQueue}>
-    <section className="submission-queue-modal" onClick={(event) => event.stopPropagation()}>
+    <section className="submission-queue-modal" role="dialog" aria-modal="true" aria-labelledby="submission-queue-title"
+      onClick={(event) => event.stopPropagation()}>
       <header>
-        <div><h2>Submission Queue</h2><p>{items.length} frame(s)</p></div>
+        <div><h2 id="submission-queue-title">Submission Queue</h2>{task !== "qa" && <p>{items.length} frame(s)</p>}</div>
         <button type="button" onClick={closeQueue} aria-label="Close"><X size={18} /></button>
       </header>
 
-      <nav className="submission-task-tabs" aria-label="Submission task">
-        {TASKS.map((value) => <button key={value} type="button" className={task === value ? "active" : ""} onClick={() => setTask(value)}>{value.toUpperCase()}</button>)}
-      </nav>
+      <div className="submission-task-tabs" aria-label="Active DRES task">
+        <strong>{task?.toUpperCase() || "No supported active task"}{activeTask?.dataset ? ` · ${activeTask.dataset.toUpperCase()}` : ""}</strong>
+        {activeTask && <span>{activeTask.name}</span>}
+      </div>
+      {!task && <p className="submission-validation-error">{taskError || "Log in and choose an active evaluation in Settings."}</p>}
 
-      <div className="submission-queue-list">
-        {items.map((item, index) => <article key={item.queue_id} draggable
-          onDragStart={() => setDragIndex(index)} onDragOver={(event) => event.preventDefault()}
-          onDrop={() => { move(dragIndex, index); setDragIndex(null); }}>
-          <GripVertical size={18} className="queue-grip" />
+      {task !== "qa" && <div className={`submission-queue-list${isVideo ? " has-selection" : ""}`}>
+        {items.map((item) => <article key={item.queue_id}>
+          {isVideo && <input type="radio" name="submission-candidate" checked={selected?.queue_id === item.queue_id} disabled={submitting || Boolean(verdicts[item.queue_id])} onChange={() => setSelectedId(item.queue_id)} aria-label={`Select ${item.video_id} at ${item.timestamp}s`} />}
           <button type="button" className="queue-preview-button" onClick={() => openVideoPreview(item)}
             aria-label={`Preview ${item.video_id} from frame ${item.frame_id}`}
             title="Preview video from this frame" disabled={previewLoadingId === item.queue_id}>
             <KeyframeImage src={item.image_url} alt={`${item.video_id} frame ${item.frame_id}`} />
           </button>
-          <div><strong>{item.video_id}</strong><span>Frame {item.frame_id}</span><span>{Number(item.timestamp || 0).toFixed(3)}s · {Math.round(Number(item.timestamp || 0) * 1000)}ms</span></div>
-          <button type="button" onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove frame"><Trash2 size={16} /></button>
+          <div><strong>{item.video_id}</strong><span>{String(item.dataset || item.collection || "Unknown dataset").toUpperCase()} · Frame {item.frame_id}</span><span>{Number(item.timestamp || 0).toFixed(3)}s · {Math.round(Number(item.timestamp || 0) * 1000)}ms</span>{verdicts[item.queue_id] && <span role="status">{verdicts[item.queue_id].status.toUpperCase()} · {verdicts[item.queue_id].message}</span>}</div>
+          <button type="button" disabled={submitting} onClick={() => onChange(items.filter(candidate => candidate.queue_id !== item.queue_id))} aria-label="Remove frame"><Trash2 size={16} /></button>
         </article>)}
         {!items.length && <p className="submission-empty">Add a keyframe or queue a position from the video player.</p>}
-      </div>
+      </div>}
       {previewError && <p className="submission-validation-error" role="alert">{previewError}</p>}
 
-      {task === "qa" && <label className="submission-answer">Answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="Enter the QA answer" /></label>}
-      {invalidTrake && <p className="submission-validation-error">TRAKE only accepts frames from the same video.</p>}
-      <div className="submission-preview"><strong>JSON preview</strong><pre>{preview ? JSON.stringify(preview, null, 2) : "Queue is empty"}</pre></div>
+      {task === "qa" && <label className="submission-answer">Answer (no frame required)<textarea value={answer} disabled={submitting} onChange={(event) => { setAnswer(event.target.value); setQaVerdict(null); }} placeholder="Enter the QA answer" /></label>}
+      {task === "qa" && qaVerdict && <p role="status">{qaVerdict.status.toUpperCase()} · {qaVerdict.message}</p>}
+      {hasDraft && <div className="submission-preview">
+        <strong>DRES request</strong>
+        {currentPreview?.body
+          ? <pre>{JSON.stringify(currentPreview.body, null, 2)}</pre>
+          : <p>{previewRelay === null ? "Configure the God Mode endpoint to preview the request." : currentPreview?.error || "Loading request…"}</p>}
+      </div>}
       <footer>
-        <button type="button" onClick={() => onChange([])} disabled={!items.length}>Clear</button>
-        <button type="button" className="submission-send" disabled={!items.length || submitting || invalidTrake || (task === "qa" && !answer.trim())}
-          onClick={() => onSubmit({ task, items, answer })}><Send size={16} />{submitting ? "Submitting…" : `Submit ${task.toUpperCase()}`}</button>
+        {task !== "qa" && <button type="button" onClick={() => onChange([])} disabled={!items.length || submitting}>Clear</button>}
+        <button type="button" className="submission-send" disabled={!hasDraft || submitting || Boolean(qaVerdict) || previewRelay === null}
+          onClick={async () => {
+            const verdict = await onSubmit({ task, item: selected, answer: textAnswer });
+            if (task === "qa" && verdict) setQaVerdict(verdict);
+          }}><Send size={16} />{submitting ? "Submitting…" : "Submit"}</button>
       </footer>
     </section>
   </div>

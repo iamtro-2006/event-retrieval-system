@@ -1,5 +1,5 @@
 const RAW_API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+  import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, "");
 const NGROK_HEADER = { "ngrok-skip-browser-warning": "true" };
@@ -60,10 +60,43 @@ export async function fetchDresEvaluationsViaBackend({ dresUrl, sessionId }) {
   return response.json();
 }
 
+export async function fetchDresCurrentTask({ dresUrl, sessionId, evaluationId }) {
+  const response = await fetch(apiUrl("/api/dres/current-task"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...NGROK_HEADER },
+    body: JSON.stringify({ dres_url: dresUrl, session_id: sessionId, evaluation_id: evaluationId }),
+  });
+  if (!response.ok) throw new Error(extractErrorMessage(await response.text(), "Could not fetch DRES current task"));
+  return response.json();
+}
+
+export function serializeSubmissionItem(item) {
+  return {
+    video_id: item.video_id,
+    dataset: item.dataset || item.collection || "",
+    frame_id: Number(item.frame_id ?? 0),
+    timestamp: item.timestamp == null ? null : Number(item.timestamp),
+  };
+}
+
+export async function previewDresAnswer({ task, item, answer, relay, signal }) {
+  const url = relay ? `${relay}/api/godmode/preview` : apiUrl("/api/dres/preview");
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...NGROK_HEADER },
+    body: JSON.stringify({ task, items: item ? [serializeSubmissionItem(item)] : [], answer }),
+    signal,
+  });
+  if (!response.ok) throw new Error(extractErrorMessage(await response.text(), "Could not build DRES payload"));
+  return response.json();
+}
+
 export async function submitDresViaBackend({
   dresUrl,
   sessionId,
   evaluationId,
+  expectedTaskName,
+  expectedTaskType,
   task,
   items,
   answer,
@@ -77,14 +110,12 @@ export async function submitDresViaBackend({
     body: JSON.stringify({
       dres_url: dresUrl,
       session_id: sessionId,
-      evaluation_id: evaluationId || null,
+      evaluation_id: evaluationId,
+      expected_task_name: expectedTaskName,
+      expected_task_type: expectedTaskType,
       task,
       answer: answer || null,
-      items: items.map((item) => ({
-        video_id: item.video_id,
-        frame_id: Number(item.frame_id ?? 0),
-        timestamp: Number(item.timestamp ?? 0),
-      })),
+      items: items.map(serializeSubmissionItem),
     }),
   });
 

@@ -1,8 +1,8 @@
 """Standalone local mock backend + Codex tool playground.
 
 Run from backend: python -m uvicorn mock_server:app --host 127.0.0.1 --port 8001
-Install only requirements-mock.txt. Real retrieval, DRES and model loading are
-never imported. See docs/MOCK_SERVER.md for frontend and Codex setup.
+Install requirements-mock.txt. Set MOCK_DRES_LIVE=1 to use the real DRES
+and God Mode routers while retrieval stays local to the mock catalog.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,7 +24,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from src.antigravity_bridge import antigravity_status, ensure_agy_server, stream_antigravity
 from src.mock_tools import DATASETS, MODEL, MODES, MockCatalog, MockTools
 from src.mock_workers import stream_parallel
+from src.api.legacy.dres_client import build_submission_payload, validate_submission_task
 from src.api.legacy.video_keyframes import build_video_keyframes
+from src.api.schemas.dres import (
+    DresAnswerRequest,
+    DresCurrentTaskRequest,
+    DresEvaluationsRequest,
+    DresLoginRequest,
+    DresSubmitRequest,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("MOCK_DATA_ROOT", str(ROOT / "data"))).resolve()
@@ -307,36 +315,67 @@ async def translate(request: Request):
     return {"text": body.get("text", ""), "translated_text": body.get("text", ""), "provider": "mock", "mock": True}
 
 
+# Explicit mock-only task names; not claims about real VBS task metadata.
+MOCK_TASKS = {
+    f"mock-{mode}-{dataset}": {
+        "name": f"{mode}-{dataset}-mock", "taskGroup": dataset,
+        "taskType": f"VBS27_{mode.replace('-', '').upper()}_TYPE",
+        "duration": 420, "mode": mode, "dataset": dataset,
+    }
+    for mode, dataset in (("kis-t", "v3c"), ("kis-c", "v3c"),
+                          ("avs", "v3c"), ("qa", "v3c"),
+                          ("kis-t", "mvk"), ("kis-t", "lhe"))
+}
 MOCK_EVALUATIONS = [
-    {"id": "3b3af446-ac5f-46dc-96a5-69a96519008f", "name": "VBS Main Session 1", "status": "ACTIVE"},
-    {"id": "9f1c2e7a-4b8d-4d3a-a12f-8c0e5b6d7a91", "name": "VBS Main Session 2", "status": "ACTIVE"},
-    {"id": "c4d8a102-7e31-49b5-9c12-3f6a0e8b2d45", "name": "AVS Practice Round", "status": "CREATED"},
-    {"id": "7a2e9b14-1f60-4c88-8b53-2d9f1a4e6c70", "name": "KIS-V Rehearsal", "status": "CREATED"},
-    {"id": "e5b3f820-6a94-41d7-b205-9a4c7d1e8f33", "name": "QA Dry Run", "status": "CREATED"},
-    {"id": "1d4a7c89-3b25-4e61-a940-6f2b8d5c1e12", "name": "Warmup Morning", "status": "TERMINATED"},
-    {"id": "8c6f0e31-9d42-47a8-8173-4b5e2a9d6f08", "name": "Warmup Afternoon", "status": "TERMINATED"},
-    {"id": "52ab4d9e-0c73-4f19-9e64-7d1c3b8a2f56", "name": "LHE Test Set", "status": "TERMINATED"},
-    {"id": "a90e3f67-2c51-48b4-86d9-1e4a7c0b5d29", "name": "MVK Test Set", "status": "TERMINATED"},
-    {"id": "6f7d2a18-5e84-42c3-b711-0d3f9e6a4c81", "name": "Legacy Eval Archive", "status": "TERMINATED"},
-]
+    {"id": key, "name": task["name"], "status": "ACTIVE"}
+    for key, task in MOCK_TASKS.items()
+] + [{"id": "mock-archive", "name": "Archive", "status": "TERMINATED"}]
 
 
-@app.post("/api/dres/login")
-def dres_login():
+mock_dres = APIRouter()
+
+
+@mock_dres.post("/api/dres/login")
+def dres_login(payload: DresLoginRequest):
     return {"session_id": "mock-session", "mock": True,
-            "evaluation_id": MOCK_EVALUATIONS[0]["id"], "user": {"username": "mock-user"},
+            "evaluation_id": None, "user": {"username": "mock-user"},
             "evaluations": MOCK_EVALUATIONS, "status": "ok"}
 
 
-@app.post("/api/dres/evaluations")
-def dres_evaluations():
-    return {"status": "ok", "evaluation_id": MOCK_EVALUATIONS[0]["id"],
+@mock_dres.post("/api/dres/evaluations")
+def dres_evaluations(payload: DresEvaluationsRequest):
+    return {"status": "ok", "evaluation_id": None,
             "evaluations": MOCK_EVALUATIONS, "mock": True}
 
 
-@app.post("/api/dres/submit")
-def dres_submit():
-    return {"status": "correct", "message": "MOCK ONLY: no answer sent to DRES.", "mock": True}
+@mock_dres.post("/api/dres/current-task")
+def dres_current_task(payload: DresCurrentTaskRequest):
+    task = MOCK_TASKS.get(payload.evaluation_id)
+    if not task:
+        raise HTTPException(404, "Choose an active mock evaluation")
+    return {"evaluation_id": payload.evaluation_id, "task": task, "mock": True}
+
+
+@mock_dres.post("/api/dres/preview")
+def dres_preview(payload: DresAnswerRequest):
+    return build_submission_payload(payload)
+
+
+@mock_dres.post("/api/dres/submit")
+def dres_submit(payload: DresSubmitRequest):
+    task = dres_current_task(payload)["task"]
+    build_submission_payload(payload)
+    validate_submission_task(payload, task)
+    return {"status": "correct", "message": "MOCK ONLY: no answer sent to DRES.", "task": task, "mock": True}
+
+
+if os.getenv("MOCK_DRES_LIVE") == "1":
+    from src.api.routers import dres, godmode
+
+    app.include_router(dres.router)
+    app.include_router(godmode.router)
+else:
+    app.include_router(mock_dres)
 
 
 @app.get("/api/demo/agent/tools")

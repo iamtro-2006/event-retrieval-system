@@ -44,6 +44,34 @@ class MockServerTests(unittest.TestCase):
         cls.override.stop()
         cls.temp.cleanup()
 
+    def test_task_aware_mock_dres(self):
+        session = self.client.post("/api/dres/login", json={
+            "dres_url": "http://dres.example", "username": "mock", "password": "mock",
+        }).json()
+        self.assertIsNone(session["evaluation_id"])
+        modes = set()
+        for evaluation in session["evaluations"]:
+            if evaluation["status"] != "ACTIVE":
+                continue
+            body = {"dres_url": "http://dres.example", "session_id": session["session_id"], "evaluation_id": evaluation["id"]}
+            current = self.client.post("/api/dres/current-task", json=body).json()["task"]
+            modes.add(current["mode"])
+            body.update(task=current["mode"], expected_task_name=current["name"], expected_task_type=current["taskType"])
+            if current["mode"] == "qa":
+                body.update(answer="blue", items=[])
+            else:
+                body["items"] = [{"video_id": "same_video", "dataset": current["dataset"], "timestamp": 2}]
+            result = self.client.post("/api/dres/submit", json=body)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertTrue(result.json()["mock"])
+            preview = self.client.post("/api/dres/preview", json=body)
+            self.assertEqual(preview.status_code, 200, preview.text)
+            self.assertEqual(len(preview.json()["answerSets"][0]["answers"]), 1)
+            if current["mode"] == "avs":
+                self.assertEqual(self.client.post("/api/dres/submit", json={**body, "items": body["items"] * 2}).status_code, 400)
+            self.assertEqual(self.client.post("/api/dres/submit", json={**body, "expected_task_name": "stale"}).status_code, 409)
+        self.assertEqual(modes, {"kis-t", "kis-c", "avs", "qa"})
+
     def test_all_search_modes_and_dataset_isolation(self):
         for dataset in ("v3c", "lhe"):
             for mode in ("semantic", "temporal", "ocr", "asr", "auto", "fusion", "color", "advanced"):

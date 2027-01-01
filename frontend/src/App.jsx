@@ -44,6 +44,7 @@ import {
   normalizeResults,
 } from "./api/retrievalAPI";
 import {
+  fetchDresCurrentTask,
   fetchDresEvaluationsViaBackend,
   getDefaultSubmissionSettings,
   loginDresViaBackend,
@@ -81,11 +82,11 @@ function toSubmissionItem(result, dataset) {
     .map((value) => String(value || "").trim().toLowerCase());
   const sourceDataset = candidates.find((value) => value === "v3c" || value === "lhe" || value === "mvk") || "";
   const frameId = Number(result?.raw?.frame_idx ?? result?.frame_idx ?? result?.frame_id ?? 0);
-  const timestamp = Number(result?.timestamp ?? result?.timestamp_sec ?? 0);
+  const timestamp = Number(result?.timestamp ?? result?.timestamp_sec ?? NaN);
   return {
     ...result,
     dataset: sourceDataset,
-    queue_id: `${sourceDataset}:${result.video_id}:${frameId}:${Math.round(timestamp * 1000)}`,
+    queue_id: JSON.stringify([sourceDataset, String(result.video_id), Math.round(timestamp * 1000)]),
     frame_id: frameId,
     timestamp,
     image_url: result.image_url || result.raw?.image_url || "",
@@ -315,6 +316,8 @@ function RetrievalApp() {
   const [submissionQueue, setSubmissionQueue] = useState([]);
   const [submissionQueueOpen, setSubmissionQueueOpen] = useState(false);
   const [submissionPending, setSubmissionPending] = useState(false);
+  const [submissionVerdicts, setSubmissionVerdicts] = useState({});
+  const submissionLockRef = useRef(false);
 
   // ── Settings ─────────────────────────────────────────
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -346,6 +349,57 @@ function RetrievalApp() {
     user: null,
     evaluations: [],
   });
+  const currentTaskRef = useRef(null);
+  const dresRequestGeneration = useRef(0);
+  const taskScope = JSON.stringify([settings.submitUrl, dres.sessionId, settings.evaluationId, settings.dataset]);
+  const [taskState, setTaskState] = useState({ scope: taskScope, task: null, error: "" });
+  if (taskState.scope !== taskScope) {
+    setTaskState({ scope: taskScope, task: null, error: "" });
+    setSubmissionQueue([]);
+    setSubmissionVerdicts({});
+    setGodModeResults([]);
+  }
+  const taskError = taskState.error;
+  const activeTask = taskError ? null : taskState.task;
+  const activeTaskKey = taskState.task ? JSON.stringify([taskScope, taskState.task.name, taskState.task.taskType]) : taskScope;
+
+  // Do not auto-select an evaluation, and never use a cached task from a
+  // different selection/session. Recheck periodically and at the server on submit.
+  useEffect(() => {
+    let disposed = false;
+    let timer;
+    let lastKey = "";
+    currentTaskRef.current = null;
+    if (!dres.sessionId || !settings.evaluationId || !settings.submitUrl) return undefined;
+    const refresh = async () => {
+      try {
+        const data = await fetchDresCurrentTask({ dresUrl: settings.submitUrl, sessionId: dres.sessionId, evaluationId: settings.evaluationId });
+        if (disposed) return;
+        const task = data.task;
+        const key = JSON.stringify([settings.evaluationId, task.name, task.taskType]);
+        if (lastKey && key !== lastKey) {
+          setSubmissionQueue([]);
+          setSubmissionVerdicts({});
+          setGodModeResults([]);
+        }
+        lastKey = key;
+        currentTaskRef.current = { scope: taskScope, key, task };
+        setTaskState({ scope: taskScope, task, error: "" });
+      } catch (err) {
+        if (disposed) return;
+        currentTaskRef.current = null;
+        setTaskState(previous => previous.scope === taskScope ? { ...previous, error: getErrorMessage(err) } : previous);
+      } finally {
+        if (!disposed) timer = window.setTimeout(refresh, 5000);
+      }
+    };
+    void refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      currentTaskRef.current = null;
+    };
+  }, [taskScope, dres.sessionId, settings.evaluationId, settings.submitUrl]);
 
   // ── Toasts ───────────────────────────────────────────
   const [toasts, setToasts] = useState([]);
@@ -473,7 +527,7 @@ function RetrievalApp() {
     let retryTimer;
     let socket;
     const merge = (incoming) => setGodModeResults((previous) => {
-      const key = (item) => `${item.evaluation_id}:${item.dataset || item.collection || settings.dataset}:${item.video_id}:${item.frame_id}`;
+      const key = (item) => JSON.stringify([item.evaluation_id, item.task_name, item.task_type, item.dataset || item.collection || settings.dataset, item.video_id, Math.round(Number(item.timestamp) * 1000)]);
       const byId = new Map(previous.map((item) => [key(item), item]));
       normalizeResults(incoming, settings.dataset).forEach((item) => byId.set(key(item), item));
       return [...byId.values()].sort((a, b) => Number(b.verified_at) - Number(a.verified_at));
@@ -488,7 +542,9 @@ function RetrievalApp() {
           if (message.evaluation_id !== settings.evaluationId) return;
           // God Mode is scoped to the current search. Historical relay snapshots
           // belong to older queries and must not be restored after a refresh.
-          if (message.type === "verified_result" && message.result) merge([message.result]);
+          const current = currentTaskRef.current;
+          if (message.type === "verified_result" && message.result && current &&
+              message.result.task_name === current.task.name && message.result.task_type === current.task.taskType) merge([message.result]);
         } catch { /* ignore malformed relay messages */ }
       };
       socket.onclose = () => {
@@ -894,6 +950,15 @@ function RetrievalApp() {
   }, [reset]);
 
   const handleSettingsChange = useCallback((nextSettings) => {
+    const accountChanged = nextSettings.submitUrl !== settings.submitUrl || nextSettings.username !== settings.username || nextSettings.password !== settings.password;
+    if (accountChanged || nextSettings.evaluationId !== settings.evaluationId || nextSettings.dataset !== settings.dataset) {
+      currentTaskRef.current = null;
+    }
+    if (accountChanged) {
+      dresRequestGeneration.current += 1;
+      setDres({ loading: false, evaluationsLoading: false, sessionId: "", user: null, evaluations: [] });
+      nextSettings = { ...nextSettings, evaluationId: "" };
+    }
     if (nextSettings.dataset !== settings.dataset) {
       saveVideoFilter([]);
       setVideoFilterEnabled(false);
@@ -904,7 +969,7 @@ function RetrievalApp() {
       setObjectCanvasOpen(false);
     }
     setSettings(nextSettings);
-  }, [saveVideoFilter, setVideoFilterEnabled, settings.dataset]);
+  }, [saveVideoFilter, setVideoFilterEnabled, settings.dataset, settings.evaluationId, settings.submitUrl, settings.username, settings.password]);
 
   const handleCycleDataset = useCallback(() => {
     if (availableDatasets.length <= 1) return;
@@ -1145,7 +1210,9 @@ function RetrievalApp() {
   );
 
   const handleDresLogin = useCallback(async () => {
-    setDres((prev) => ({ ...prev, loading: true }));
+    const generation = ++dresRequestGeneration.current;
+    currentTaskRef.current = null;
+    setDres((prev) => ({ ...prev, loading: true, sessionId: "", evaluations: [], user: null }));
 
     try {
       const data = await loginDresViaBackend({
@@ -1154,6 +1221,7 @@ function RetrievalApp() {
         password: settings.password,
       });
 
+      if (generation !== dresRequestGeneration.current) return;
       const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
       setDres({
         loading: false,
@@ -1163,21 +1231,17 @@ function RetrievalApp() {
         evaluations,
       });
 
-      if (data.evaluation_id) {
-        setSettings((prev) => ({
-          ...prev,
-          evaluationId: data.evaluation_id,
-        }));
-      }
-
+      setSettings((prev) => ({
+        ...prev,
+        evaluationId: evaluations.some(ev => ev.id === prev.evaluationId && ev.status === "ACTIVE") ? prev.evaluationId : "",
+      }));
       pushToast(
         "correct",
         "DRES logged in",
-        data.evaluation_id
-          ? `Session + evaluation: ${data.evaluation_id}`
-          : "Session ID received."
+        "Select an active evaluation in Settings."
       );
     } catch (err) {
+      if (generation !== dresRequestGeneration.current) return;
       setDres((prev) => ({ ...prev, loading: false }));
       pushToast("warning", "DRES login failed", getErrorMessage(err));
     }
@@ -1185,28 +1249,32 @@ function RetrievalApp() {
 
   const handleDresRefreshEvaluations = useCallback(async () => {
     if (!dres.sessionId || !settings.submitUrl) return;
+    const generation = dresRequestGeneration.current;
     setDres((prev) => ({ ...prev, evaluationsLoading: true }));
     try {
       const data = await fetchDresEvaluationsViaBackend({
         dresUrl: settings.submitUrl,
         sessionId: dres.sessionId,
       });
+      if (generation !== dresRequestGeneration.current) return;
       const evaluations = Array.isArray(data.evaluations) ? data.evaluations : [];
       setDres((prev) => ({ ...prev, evaluationsLoading: false, evaluations }));
       setSettings((prev) => {
-        if (prev.evaluationId && evaluations.some((ev) => ev.id === prev.evaluationId)) {
+        if (prev.evaluationId && evaluations.some((ev) => ev.id === prev.evaluationId && ev.status === "ACTIVE")) {
           return prev;
         }
-        return { ...prev, evaluationId: data.evaluation_id || "" };
+        return { ...prev, evaluationId: "" };
       });
       pushToast("correct", "Evaluations updated", `${evaluations.length} evaluation(s) loaded.`);
     } catch (err) {
+      if (generation !== dresRequestGeneration.current) return;
       setDres((prev) => ({ ...prev, evaluationsLoading: false }));
       pushToast("warning", "Refresh failed", getErrorMessage(err));
     }
   }, [dres.sessionId, pushToast, settings.submitUrl]);
 
   const handleDresLogout = useCallback(() => {
+    dresRequestGeneration.current += 1;
     setDres({
       loading: false,
       evaluationsLoading: false,
@@ -1214,19 +1282,29 @@ function RetrievalApp() {
       user: null,
       evaluations: [],
     });
+    setSettings(prev => ({ ...prev, evaluationId: "" }));
+    currentTaskRef.current = null;
     pushToast("pending", "DRES session cleared");
   }, [pushToast]);
 
   const handleQueueResult = useCallback((result) => {
     if (!result?.video_id) return;
+    if (!activeTask?.mode) {
+      pushToast("warning", "No active supported DRES task", "Log in and select an evaluation first.");
+      return;
+    }
     const item = toSubmissionItem(result, result.dataset || result.collection || settings.dataset);
-    if (submissionQueue.some((queued) => queued.queue_id === item.queue_id)) {
+    if (!Number.isFinite(item.timestamp) || item.timestamp < 0 || !item.dataset || (activeTask.dataset && item.dataset !== activeTask.dataset)) {
+      pushToast("warning", "Cannot queue candidate", "Check its timestamp and dataset against the active task.");
+      return;
+    }
+    if (submissionVerdicts[item.queue_id] || submissionQueue.some((queued) => queued.queue_id === item.queue_id)) {
       pushToast("pending", "Already in queue", `${item.video_id} is already queued.`);
       return;
     }
-    setSubmissionQueue((previous) => [...previous, item]);
+    setSubmissionQueue((previous) => previous.some(queued => queued.queue_id === item.queue_id) ? previous : [...previous, item]);
     pushToast("correct", "Added to queue successfully", `${item.video_id} · ${item.timestamp.toFixed(2)}s`);
-  }, [pushToast, settings.dataset, submissionQueue]);
+  }, [activeTask, pushToast, settings.dataset, submissionQueue, submissionVerdicts]);
 
   // Model indexes are isolated per physical dataset. Refresh the selector on
   // every dataset switch and discard selections that do not exist there.
@@ -1261,84 +1339,58 @@ function RetrievalApp() {
   }, [backendReady, settings.dataset]);
 
   const handleSubmitResult = useCallback(
-    async ({ task, items, answer }) => {
-      if (!items?.length) {
-        pushToast("warning", "Cannot submit", "Submission queue is empty.");
-        return;
+    async ({ task, item, answer }) => {
+      if (submissionLockRef.current) return null;
+      const context = currentTaskRef.current;
+      if (!context || context.scope !== taskScope || !activeTask?.mode || task !== activeTask.mode) {
+        pushToast("warning", "Cannot submit", "Choose an evaluation and wait for its current task.");
+        return null;
       }
-
-      if (items.some((item) => item.dataset && item.dataset !== settings.dataset)) {
-        pushToast("warning", "Cannot submit", "The queue contains frames from another dataset.");
-        return;
+      if (task !== "qa" && (!item || !Number.isFinite(item.timestamp) || item.timestamp < 0 || item.dataset !== settings.dataset || (activeTask.dataset && item.dataset !== activeTask.dataset))) {
+        pushToast("warning", "Cannot submit", "Select a valid candidate from the active dataset.");
+        return null;
       }
-
+      if (task === "qa" && !String(answer || "").trim()) return null;
+      if (settings.godMode && !settings.godModeEndpoint) {
+        pushToast("warning", "Cannot submit", "The God Mode endpoint is not configured.");
+        return null;
+      }
+      const stillCurrent = () => currentTaskRef.current?.key === context.key && currentTaskRef.current?.scope === context.scope;
+      const request = {
+        dresUrl: settings.submitUrl,
+        sessionId: dres.sessionId,
+        evaluationId: settings.evaluationId,
+        expectedTaskName: activeTask.name,
+        expectedTaskType: activeTask.taskType,
+        task,
+        items: task === "qa" ? [] : [item],
+        answer: task === "qa" ? answer : null,
+      };
+      submissionLockRef.current = true;
+      setSubmissionPending(true);
+      let verdict;
       try {
-        setSubmissionPending(true);
-        let sessionId = dres.sessionId;
-        let evaluationId = settings.evaluationId;
-
-        if (!sessionId) {
-          const loginData = await loginDresViaBackend({
-            dresUrl: settings.submitUrl,
-            username: settings.username,
-            password: settings.password,
-          });
-
-          sessionId = loginData.session_id;
-          evaluationId = loginData.evaluation_id || evaluationId;
-
-          setDres({
-            loading: false,
-            evaluationsLoading: false,
-            sessionId,
-            user: loginData.user ?? null,
-            evaluations: Array.isArray(loginData.evaluations) ? loginData.evaluations : [],
-          });
-
-          if (loginData.evaluation_id) {
-            setSettings((prev) => ({
-              ...prev,
-              evaluationId: loginData.evaluation_id,
-            }));
-          }
-        }
-
-        if (settings.godMode && !settings.godModeEndpoint) {
-          throw new Error("The God Mode endpoint is not configured.");
-        }
-        if (settings.godMode && !evaluationId) {
-          throw new Error("God Mode requires an active evaluation ID.");
-        }
-        const response = settings.godMode
-          ? await submitDresViaGodMode({ endpoint: settings.godModeEndpoint, dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer })
-          : await submitDresViaBackend({ dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer });
-
-        const label = `${task.toUpperCase()} · ${items.length} frame(s)`;
-
-        if (response.status === "correct") {
-          if (response.verified_result) {
-            const verified = normalizeResults([response.verified_result], settings.dataset)[0];
-            setGodModeResults((previous) => [verified, ...previous.filter((item) =>
-              item.evaluation_id !== verified.evaluation_id ||
-              (item.dataset || item.collection) !== (verified.dataset || verified.collection) ||
-              item.video_id !== verified.video_id || item.frame_id !== verified.frame_id
-            )]);
-          }
-          pushToast("correct", "Correct", label);
-        } else if (response.status === "wrong") {
-          pushToast("wrong", "Wrong", response.message || label);
-        } else if (response.status === "pending") {
-          pushToast("pending", "Submitted", response.message || label);
-        } else {
-          pushToast("warning", "Cannot submit", response.message || label);
-        }
+        verdict = settings.godMode
+          ? await submitDresViaGodMode({ ...request, endpoint: settings.godModeEndpoint })
+          : await submitDresViaBackend(request);
       } catch (err) {
-        pushToast("warning", "Cannot submit", getErrorMessage(err));
+        verdict = { status: "error", message: getErrorMessage(err) };
       } finally {
+        submissionLockRef.current = false;
         setSubmissionPending(false);
       }
+      const tone = ["correct", "wrong", "pending"].includes(verdict.status) ? verdict.status : "warning";
+      pushToast(tone, `${task.toUpperCase()} · ${verdict.status}`, item ? `${item.video_id}: ${verdict.message || verdict.status}` : verdict.message);
+      if (verdict.relay_error) pushToast("warning", "God Mode relay", verdict.relay_error);
+      if (!stillCurrent()) return null;
+      if (item) setSubmissionVerdicts(previous => ({ ...previous, [item.queue_id]: verdict }));
+      if (item && verdict.verified_result && verdict.status === "correct") {
+        const verified = normalizeResults([verdict.verified_result], settings.dataset)[0];
+        setGodModeResults(previous => [verified, ...previous.filter(result => result.id !== verified.id)]);
+      }
+      return verdict;
     },
-    [dres.sessionId, pushToast, settings]
+    [activeTask, taskScope, dres.sessionId, pushToast, settings]
   );
 
   const handleResultAction = useCallback((result, action = "submit") => {
@@ -1348,8 +1400,20 @@ function RetrievalApp() {
       handleQueueResult(item);
       return;
     }
-    void handleSubmitResult({ task: "kis", items: [item], answer: "" });
-  }, [handleQueueResult, handleSubmitResult, settings.dataset]);
+    if (activeTask?.mode === "qa") {
+      setSubmissionQueueOpen(true);
+      return;
+    }
+    if (!activeTask?.mode) {
+      pushToast("warning", "No active supported DRES task", "Log in and select an evaluation first.");
+      return;
+    }
+    if (submissionVerdicts[item.queue_id]) {
+      pushToast("warning", "Already submitted", "Review the previous verdict before submitting again.");
+      return;
+    }
+    void handleSubmitResult({ task: activeTask.mode, item });
+  }, [activeTask, handleQueueResult, handleSubmitResult, pushToast, settings.dataset, submissionVerdicts]);
 
   const closeAllModals = useCallback(() => {
     surroundReqRef.current += 1;
@@ -1572,6 +1636,8 @@ function RetrievalApp() {
           settings={settings}
           availableDatasets={availableDatasets}
           dres={dres}
+          activeTask={activeTask}
+          taskError={taskError}
           onChange={handleSettingsChange}
           onClose={handleCloseSettings}
           onDresLogin={handleDresLogin}
@@ -1614,9 +1680,14 @@ function RetrievalApp() {
 
         <DraggableQueueButton count={submissionQueue.length} onOpen={() => setSubmissionQueueOpen(true)} />
         <SubmissionQueueModal
+          key={activeTaskKey || "no-active-task"}
           videoSearchOptions={videoSearchOptions}
           open={submissionQueueOpen}
           items={submissionQueue}
+          activeTask={activeTask}
+          taskError={taskError}
+          verdicts={submissionVerdicts}
+          previewRelay={settings.godMode ? settings.godModeEndpoint || null : undefined}
           submitting={submissionPending}
           onClose={() => setSubmissionQueueOpen(false)}
           onChange={setSubmissionQueue}

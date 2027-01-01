@@ -11,31 +11,20 @@ import time
 from pathlib import Path
 from typing import Any
 
-import requests
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import Field
 
-from src.api.legacy.dres_client import (
-    DRES_HEADERS,
-    clean_external_url,
-    normalize_dres_verdict,
-)
+from src.api.legacy.dres_client import build_submission_payload, item_dataset, submit_dres_answer
+from src.api.schemas.dres import DresAnswerRequest, DresSubmitRequest
 
 DB_PATH = Path(os.environ.get("GODMODE_DB_PATH", "data/godmode.sqlite3")).resolve()
 MAX_RESULTS = max(1, int(os.environ.get("GODMODE_MAX_RESULTS", "200")))
-SUPPORTED_DATASETS = {"v3c", "lhe", "mvk"}
 
 router = APIRouter(tags=["godmode"])
 connections: dict[WebSocket, str] = {}
 
 
-class VerifiedSubmit(BaseModel):
-    dres_url: str
-    session_id: str
-    evaluation_id: str
-    task: str = "kis"
-    items: list[dict[str, Any]] = Field(default_factory=list)
-    answer: str | None = None
+class VerifiedSubmit(DresSubmitRequest):
     result: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -70,25 +59,23 @@ def read_results(evaluation_id: str) -> list[dict[str, Any]]:
     return [json.loads(row[0]) for row in rows]
 
 
-def safe_result(payload: VerifiedSubmit) -> dict[str, Any]:
-    source = payload.result
-    item = payload.items[0]
-    video_id = str(item.get("video_id") or "")
-    # Queue items may carry the source video's frame_idx for DRES submission,
-    # while the normalized result's frame_id is the keyframe identifier used
-    # by retrieval endpoints. Keep the latter in the verified-result feed.
-    frame_id = int(source.get("frame_id") or item.get("frame_id") or 0)
-    timestamp = float(item.get("timestamp") or 0)
-    datasets = [
-        str(value or "").strip().lower()
-        for value in (
-            source.get("collection"), source.get("dataset"),
-            item.get("collection"), item.get("dataset"),
-        )
-    ]
-    dataset = next((value for value in datasets if value in SUPPORTED_DATASETS), "")
+def safe_result(payload: VerifiedSubmit, current: dict) -> dict[str, Any]:
+    item = payload.media_items[0]
+    video_id = str(item.get("video_id") or "").strip()
+    dataset = item_dataset(item)
+    metadata_dataset = item_dataset(payload.result)
+    source = payload.result if str(payload.result.get("video_id") or "").strip() == video_id and metadata_dataset == dataset else item
+    # The normalized metadata may contain a keyframe ID rather than frame_idx.
+    try:
+        frame_id = int(source.get("frame_id") or item.get("frame_id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        frame_id = 0
+    timestamp = float(item["timestamp"])
+    raw = source.get("raw") if isinstance(source.get("raw"), dict) else {}
     return {
-        "id": f"godmode:{payload.evaluation_id}:{dataset}:{video_id}:{frame_id}",
+        "id": "godmode:" + json.dumps([payload.evaluation_id, current["name"], current["taskType"], dataset, video_id, round(timestamp * 1000)]),
+        "task_name": current["name"],
+        "task_type": current["taskType"],
         "video_id": video_id,
         "frame_id": frame_id,
         "timestamp": timestamp,
@@ -107,7 +94,7 @@ def safe_result(payload: VerifiedSubmit) -> dict[str, Any]:
         "verified_at": time.time(),
         "raw": {
             "frame_idx": frame_id,
-            "keyframe_path": str((source.get("raw") or {}).get("keyframe_path") or ""),
+            "keyframe_path": str(raw.get("keyframe_path") or ""),
             "dataset": dataset,
             "collection": dataset,
         },
@@ -140,84 +127,47 @@ def godmode_results(evaluation_id: str) -> dict[str, Any]:
 
 @router.post("/api/godmode/submit")
 async def godmode_submit(payload: VerifiedSubmit) -> dict[str, Any]:
-    if not payload.session_id.strip() or not payload.evaluation_id.strip():
-        raise HTTPException(status_code=400, detail="Missing DRES session or evaluation ID")
-    dres_url = clean_external_url(payload.dres_url)
-    task = payload.task.strip().lower()
-    if task not in {"kis", "trake", "qa"} or not payload.items:
-        raise HTTPException(status_code=400, detail="Invalid task or empty submission queue")
-
-    def time_ms(item: dict[str, Any]) -> int:
-        timestamp = item.get("timestamp")
-        if timestamp is None:
-            raise HTTPException(status_code=400, detail="Submission item requires timestamp in seconds")
-        value = float(timestamp)
-        if value < 0:
-            raise HTTPException(status_code=400, detail="Submission item timestamp must be non-negative")
-        return int(round(value * 1000))
-
-    def media(item: dict[str, Any]) -> dict[str, Any]:
-        video_id = str(item.get("video_id") or "").strip()
-        if not video_id:
-            raise HTTPException(status_code=400, detail="Every queue item needs video_id")
-        value = time_ms(item)
-        return {"mediaItemName": video_id, "start": value, "end": value}
-
-    if task == "kis":
-        body = {"answerSets": [{"answers": [media(payload.items[0])]}]}
-    elif task == "trake":
-        video_ids = {str(item.get("video_id") or "").strip() for item in payload.items}
-        if "" in video_ids or len(video_ids) != 1:
-            raise HTTPException(status_code=400, detail="TRAKE requires all queued frames to belong to one video")
-        video_id = next(iter(video_ids))
-        frame_ids = ",".join(str(max(0, int(item.get("frame_id") or 0))) for item in payload.items)
-        body = {"answerSets": [{"answers": [{"text": f"TR-{video_id}-{frame_ids}"}]}]}
-    else:
-        answer = (payload.answer or "").strip()
-        if not answer:
-            raise HTTPException(status_code=400, detail="QA requires an answer")
-        # Standard DRES v2 text answer; adjust if a competition requires a custom prefix.
-        body = {"answerSets": [{"answers": [{"text": answer}]}]}
-
-    try:
-        response = await asyncio.to_thread(
-            requests.post,
-            f"{dres_url}/api/v2/submit/{payload.evaluation_id}",
-            params={"session": payload.session_id},
-            headers=DRES_HEADERS,
-            json=body,
-            timeout=15,
-        )
-    except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"DRES submit connection failed: {exc}") from exc
-
-    verdict = normalize_dres_verdict(response)
-    if verdict.get("status") != "correct":
+    verdict, current = await asyncio.to_thread(submit_dres_answer, payload)
+    verdict = {**verdict, "task": current}
+    # A correct textual answer does not verify a video.
+    # Do not put QA answers into the verified-frame feed.
+    if verdict.get("status") != "correct" or current["mode"] == "qa":
         return verdict
 
-    item = safe_result(payload)
-    database_video_id = f"{item['dataset']}::{item['video_id']}" if item["dataset"] else item["video_id"]
-    with closing(connect_db()) as db:
-        with db:
-            db.execute(
-                "INSERT OR REPLACE INTO verified_results VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    payload.evaluation_id,
-                    database_video_id,
-                    item["frame_id"],
-                    item["timestamp"],
-                    json.dumps(item, ensure_ascii=False),
-                    item["verified_at"],
-                ),
-            )
-            db.execute("""
-                DELETE FROM verified_results WHERE rowid IN (
-                    SELECT rowid FROM verified_results WHERE evaluation_id=?
-                    ORDER BY verified_at DESC LIMIT -1 OFFSET ?
+    item = safe_result(payload, current)
+    # Preserve distinct submitted timestamps even when they share a keyframe.
+    database_video_id = json.dumps([current["name"], current["taskType"], item["dataset"], item["video_id"], round(item["timestamp"] * 1000)])
+    try:
+        with closing(connect_db()) as db:
+            with db:
+                db.execute(
+                    "INSERT OR REPLACE INTO verified_results VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        payload.evaluation_id,
+                        database_video_id,
+                        item["frame_id"],
+                        item["timestamp"],
+                        json.dumps(item, ensure_ascii=False),
+                        item["verified_at"],
+                    ),
                 )
-            """, (payload.evaluation_id, MAX_RESULTS))
+                db.execute("""
+                    DELETE FROM verified_results WHERE rowid IN (
+                        SELECT rowid FROM verified_results WHERE evaluation_id=?
+                        ORDER BY verified_at DESC LIMIT -1 OFFSET ?
+                    )
+                """, (payload.evaluation_id, MAX_RESULTS))
+    except (sqlite3.Error, OSError):
+        # DRES has already accepted the submission. A relay failure must not
+        # disguise that verdict as a failed submission and invite a duplicate.
+        return {**verdict, "verified_result": item, "relay_error": "DRES accepted the answer, but the relay could not save or broadcast the verified frame."}
     await broadcast({"type": "verified_result", "evaluation_id": payload.evaluation_id, "result": item})
     return {**verdict, "verified_result": item}
+
+
+@router.post("/api/godmode/preview")
+def godmode_preview(payload: DresAnswerRequest):
+    return build_submission_payload(payload)
 
 
 @router.websocket("/ws")

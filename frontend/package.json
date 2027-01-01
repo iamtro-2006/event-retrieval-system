@@ -10,6 +10,7 @@
     "test:agent": "node --test scripts/agent-stream.test.mjs scripts/agent-models.test.mjs",
     "test:retrieval": "node --test scripts/retrieval-results.test.mjs",
     "test:video": "node --test scripts/video-keyframes.test.mjs",
+    "test:submission": "node --test scripts/submission.test.mjs",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",

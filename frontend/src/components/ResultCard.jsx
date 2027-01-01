@@ -161,7 +161,7 @@ const ResultCard = memo(function ResultCard({
               <ListPlus size={15} strokeWidth={2.4} />
               <span className="action-label">Queue</span>
             </button>
-            <button type="button" className="result-submit-btn" title="Submit KIS" aria-label="Submit KIS" onClick={handleSubmit}>
+            <button type="button" className="result-submit-btn" title="Submit" aria-label="Submit" onClick={handleSubmit}>
               <Send size={15} strokeWidth={2.4} />
               <span className="action-label">Submit</span>
             </button>

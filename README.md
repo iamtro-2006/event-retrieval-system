@@ -55,6 +55,8 @@ mới, chuẩn bị ảnh, kiểm tra kết nối và hiểu các giới hạn.
 
 Kiểm tra `http://127.0.0.1:8000/api/health`; OpenAPI ở `/docs`. Khi chưa có model/index của một dataset, endpoint tìm kiếm dataset đó có thể trả 503.
 
+Để thử submit VBS 2027 với DRES của BTC và retrieval mock trên máy local, dùng hướng dẫn [DRES live testing](backend/README.md#dres-live-testing-with-mock-retrieval).
+
 ## Luồng hệ thống
 
 ```text

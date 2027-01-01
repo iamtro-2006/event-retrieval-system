@@ -8,6 +8,8 @@ export default function SettingsPanel({
   settings,
   availableDatasets = [],
   dres,
+  activeTask,
+  taskError,
   onChange,
   onClose,
   onDresLogin,
@@ -216,7 +218,7 @@ export default function SettingsPanel({
             >
               <span className="eval-trigger-main">
                 <span className={hasEvalId ? "eval-row-id" : "eval-row-id is-empty"}>
-                  {hasEvalId ? settings.evaluationId : "None"}
+                  {hasEvalId ? selectedEval?.name || settings.evaluationId : "Select evaluation"}
                 </span>
                 {selectedEvalStatus && (
                   <span className={`eval-dot is-${selectedEvalStatus.toLowerCase()}`} aria-hidden="true" />
@@ -249,14 +251,15 @@ export default function SettingsPanel({
                       <button
                         type="button"
                         className={selected ? "active" : ""}
-                        title={ev.name ? `${ev.name} (${status})` : status}
+                        title={`${ev.name || ev.id} (${status}) · ${ev.id}`}
+                        disabled={status !== "ACTIVE"}
                         onClick={() => {
                           updateField("evaluationId", ev.id);
                           setEvalOpen(false);
                         }}
                       >
                         <span className="eval-trigger-main">
-                          <span className="eval-row-id">{ev.id}</span>
+                          <span className="eval-row-id">{ev.name || ev.id}</span>
                           <span className={`eval-dot is-${status.toLowerCase()}`} aria-hidden="true" />
                         </span>
                         {selected && <Check size={14} aria-hidden="true" />}
@@ -273,6 +276,14 @@ export default function SettingsPanel({
             )}
           </div>
         </div>
+
+        {settings.evaluationId && <div className="setting-field">
+          <span>Current DRES task</span>
+          {activeTask ? <>
+            <strong>{activeTask.mode ? activeTask.mode.toUpperCase() : "Unsupported task"}{activeTask.dataset ? ` · ${activeTask.dataset.toUpperCase()}` : ""}</strong>
+            <small>{activeTask.name} · {activeTask.taskType}</small>
+          </> : <small>{taskError || "Waiting for active task…"}</small>}
+        </div>}
 
         <label className="setting-field">
           <span>Team ID</span>
@@ -296,7 +307,7 @@ export default function SettingsPanel({
         <div className={dres?.sessionId ? "dres-status connected" : "dres-status"}>
           <span />
           {dres?.sessionId
-            ? `DRES logged in · ${dres.sessionId.slice(0, 10)}...`
+            ? "DRES logged in"
             : "DRES not logged in"}
         </div>
 

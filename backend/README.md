@@ -65,6 +65,60 @@ Luồng offline chính: video → keyframe → embedding → FAISS; OCR, ASR và
 
 Router lấy hệ thống đã build từ `app.state`. Khi thay đổi response cho UI, đối chiếu `frontend/src/api/retrievalAPI.js` và `frontend/src/App.jsx`. Cấu hình hiện tại dùng `v3c` và `lhe`, mặc định `v3c`.
 
+### DRES task-aware submission (VBS 2027)
+
+Log in, explicitly select an ACTIVE evaluation, and load its current task using
+`POST /api/dres/current-task`. The frontend refreshes the task every five seconds.
+Both submission routes require `evaluation_id`, `expected_task_name` and
+`expected_task_type` in addition to the session. The backend checks evaluation
+status and current task immediately before sending each answer. A mismatch returns HTTP 409.
+
+- KIS-T, KIS-C and AVS submit one video and timestamp per click. Select another queued
+  candidate for each additional AVS answer. Each request displays its own verdict.
+- QA submits one non-empty text answer. God Mode publishes a verified result for a
+  video answer with a `CORRECT` verdict.
+- `INDETERMINATE` / HTTP 202 displays as pending. `UNDECIDABLE` has its own status.
+- KIS-C type matching supports explicit KISC tokens and KIST with a KISC task name;
+  the actual VBS 2027 KIS-C metadata still needs verification.
+
+### DRES collection mapping (VBS 2027)
+
+The outbound payload uses integer milliseconds for both `start` and `end`. MVK
+submission names use four-digit padding, for example
+`Ambon_Apr2012_000001` becomes `Ambon_Apr2012_0001`. V3C and LHE use their original
+IDs. Retrieval, media paths and God Mode verified results use the original IDs for all datasets.
+
+DRES resolves media by name by default. If the organizers require an explicit collection,
+set the corresponding `DRES_V3C_COLLECTION_NAME`, `DRES_MVK_COLLECTION_NAME` or
+`DRES_LHE_COLLECTION_NAME` in the environment of the backend or standalone relay.
+See [`configs/dres.env.example`](configs/dres.env.example). The queue previews the
+same JSON builder used by the selected backend or relay.
+
+### DRES live testing with mock retrieval
+
+Run the lightweight backend from `backend/`. Use a free port such as 8017 and
+point `MOCK_DATA_ROOT` at a local mock keyframe catalog.
+
+```bash
+python -m pip install -r requirements-mock.txt
+MOCK_DRES_LIVE=1 MOCK_DATA_ROOT=/path/to/mock-data GODMODE_DB_PATH=/path/to/test-godmode.sqlite3 \
+  python -m uvicorn mock_server:app --host 127.0.0.1 --port 8017
+```
+
+Run the frontend from `frontend/`.
+
+```bash
+npm ci
+VITE_API_BASE_URL=http://127.0.0.1:8017 VITE_GODMODE_ENDPOINT=http://127.0.0.1:8017 \
+  npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Enter the organizer's URL and credentials in Retrieval Settings. Select an active
+evaluation designated for testing by the organizers. With `MOCK_DRES_LIVE=1`,
+the real DRES routes handle login, evaluation selection, verdicts and God Mode.
+The mock catalog supplies the retrieval candidates. The default mock server
+provides local test evaluations and labels its simulated verdicts `mock: true`.
+
 ## Tài liệu chuyên đề
 
 - [HIERARCHICAL_SEARCH.md](docs/HIERARCHICAL_SEARCH.md): contract scope/mode, pool, mapping, ownership và regression checks.

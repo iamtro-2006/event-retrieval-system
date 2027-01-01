@@ -13,6 +13,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.api.schemas.dres import (
+    DresEvaluationsRequest as DresEvaluationsRequest,
+    DresLoginRequest as DresLoginRequest,
+    DresSubmitRequest as DresSubmitRequest,
+)
 from src.retrieval.retriever.common.orchestrator import SearchMode
 
 
@@ -87,29 +92,6 @@ class FusionSearchRequest(BaseModel):
     weights: dict[str, float] | None = None
     semantic_lambda: float = 0.5
     translate_api_key: str | None = None
-
-
-class DresLoginRequest(BaseModel):
-    dres_url: str
-    username: str
-    password: str
-
-
-class DresEvaluationsRequest(BaseModel):
-    dres_url: str
-    session_id: str
-
-
-class DresSubmitRequest(BaseModel):
-    dres_url: str
-    session_id: str
-    evaluation_id: str | None = None
-    task: str = "kis"
-    items: list[dict] = Field(default_factory=list)
-    answer: str | None = None
-    video_id: str | None = None
-    frame_id: int | None = None
-    timestamp: float | None = None
 
 
 class SimilaritySearchRequest(BaseModel):
