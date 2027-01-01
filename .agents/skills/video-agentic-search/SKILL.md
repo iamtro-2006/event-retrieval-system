@@ -97,6 +97,7 @@ Pipeline actions: `load`, `retrieve`, `map`, `attach_context`, `filter` (`ocr`/`
 2. **Evaluate & Pivot** (stop as soon as clear matches are confirmed):
    - **Clear matches found?** Skip `inspect` and call `shortlist` directly.
    - **Vague / low-specificity query?** Cap at **1–2 hops** — do not chase unmentioned details. Stop early and `shortlist` as many reasonable frames as possible (`plausible`/`weak` as appropriate).
+   - **VQA query (hint + question to answer)?** Search for matching frames as usual; once a promising video is found, lock `scope: "videos"` (`video_ids: [...]`) to find the answer frame inside it (and use `inspect`/`inspect_clip` if needed) before answering.
    - **No clear match yet? Diagnose why first**: identify the bottleneck — query too narrow/wrong phrasing (broaden or reframe visually), strict `object`/`ocr` filter returned 0 (relax or drop it), target ranked deeper than 30 (check pages 2–3 via `overview`), or wrong signal (switch to `ocr`, `asr`/`hierarchical`, `temporal`, or `similarity`) — then pick the highest-leverage next hop.
    - **Near-miss in the same video** (right setup, wrong moment)? Call `surrounding` (`radius: 1..5`, 0 plans spent) for nearby keyframes, or pivot with `scope: "videos"`, `video_ids: [...]` (`semantic`/`ocr`/`asr`/`temporal`) to search the whole suspect video.
    - **Near-miss visually** (similar scene/angle, possibly another video)? Pivot with `mode: "similarity"` (`reference_video`, `reference_frame`, `scope: "dataset"`) using `preview_sheets[].frames`.
